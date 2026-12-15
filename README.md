@@ -38,3 +38,14 @@ labelled training images for a segmentation model. See [synthetic/README.md](syn
 python synthetic/sort_spots.py 1 2 3 4
 python synthetic/make_synthetic.py --n 2000
 ```
+
+## Numpy U-Net (`unet/`)
+
+A small U-Net written in plain numpy, trained on the synthetic data, with a prediction script that
+overlays the spots it finds on real images. Includes a survey of U-Net architectures with
+references. See [unet/README.md](unet/README.md).
+
+```bash
+python unet/train.py --epochs 8
+python unet/predict.py 1 --bias 1.0
+```
