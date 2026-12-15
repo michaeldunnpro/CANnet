@@ -49,3 +49,15 @@ references. See [unet/README.md](unet/README.md).
 python unet/train.py --epochs 8
 python unet/predict.py 1 --bias 1.0
 ```
+
+## PyTorch U-Net (`unet_torch/`)
+
+A PyTorch port of the numpy U-Net that runs on CUDA, Apple Metal or CPU. The device and all other
+settings are in `unet_torch/config.py`. It adds options for picking up faint spots and bundles
+two sets of trained weights, plain and sensitivity-tuned. See
+[unet_torch/README.md](unet_torch/README.md).
+
+```bash
+python unet_torch/train.py                # or --sensitive
+python unet_torch/predict.py 1 --bias 1.0 # or --sensitive
+```
