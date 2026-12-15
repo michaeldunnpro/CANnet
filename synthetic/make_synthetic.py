@@ -75,6 +75,10 @@ def parse_args(argv=None):
                         "fainter than any good real spot, so the model sees the hard cases)")
     g.add_argument("--max-depth", type=float, default=None,
                    help="max depth in pixel-noise units (default: 1.2 x the strongest good spot)")
+    g.add_argument("--faint-fraction", type=float, default=0.0,
+                   help="fraction of spots whose depth is drawn from [--min-depth, --faint-max] "
+                        "instead of the full range (more faint examples for sensitivity)")
+    g.add_argument("--faint-max", type=float, default=4.0, help="upper depth of the faint range")
     g.add_argument("--polarity", choices=["random", "dark", "bright"], default="random")
     g.add_argument("--edge-fraction", type=float, default=0.15,
                    help="fraction of spots allowed to be cut by the image edge")
@@ -290,7 +294,10 @@ def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng):
             prof, mask, info = render_parametric(diam, rng, args.ring_fraction)
         if not mask.any():
             continue
-        depth = float(np.exp(rng.uniform(*np.log(depth_rng))))
+        lo_hi = depth_rng
+        if rng.random() < args.faint_fraction:
+            lo_hi = (depth_rng[0], max(depth_rng[0] * 1.01, args.faint_max))
+        depth = float(np.exp(rng.uniform(*np.log(lo_hi))))
         pol = {"dark": -1, "bright": 1}.get(args.polarity, int(rng.choice([-1, 1])))
         got = place(canvas, labels, prof, mask, pol * depth, k + 1, rng, rng.random() < args.edge_fraction)
         if got is None:
