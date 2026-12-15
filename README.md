@@ -1,2 +1,28 @@
 # TeamCancancanAFM
 Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
+
+## Blob fitting (`blob_fit.py`)
+
+Fits the impurity "current blobs" in the Current channels and plots them for one dataset.
+
+```bash
+pip install -r requirements.txt
+python blob_fit.py 1                 # dataset 1 (any of 1-4, or a folder of .ibw files)
+python blob_fit.py 3 --frame 0491    # detailed data/model/residual figure for MoS2_0491
+python blob_fit.py 2 --channel trace --ring-model never --show
+python blob_fit.py --help            # all options
+```
+
+Per frame: line flattening with the blobs masked, blob detection with the sign set by the bias
+(dark at V > 0, bright at V < 0), tracking across the sweep, and a rotated 2D Gaussian + offset
+fit (`scipy.optimize.curve_fit`) for every tracked blob, plus a core + ring model at about -2 V.
+Frames where a blob is not detected are still fitted at the tracked position, so weak biases get
+an amplitude with an error bar. Results go to `blob_fit_output/dataset_N/`:
+
+- `datasetN_fits.csv`: amplitude (nA), centre and FWHM (nm) with 1-sigma errors, per frame, channel and blob
+- `datasetN_overview.png`: flattened frames with fitted FWHM ellipses
+- `datasetN_fit_<frame>.png`: data, model, residual and radial profile for one frame
+- `datasetN_vs_bias.png`: amplitude, relative contrast, FWHM and centre versus bias
+
+Defaults marked `GUESS` in the script were picked by eye and should be checked. Fit errors come
+from the covariance matrix and are optimistic, because the scan-line noise is correlated.
