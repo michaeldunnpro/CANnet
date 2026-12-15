@@ -26,3 +26,15 @@ an amplitude with an error bar. Results go to `blob_fit_output/dataset_N/`:
 
 Defaults marked `GUESS` in the script were picked by eye and should be checked. Fit errors come
 from the covariance matrix and are optimistic, because the scan-line noise is correlated.
+
+## Synthetic training data (`synthetic/`)
+
+`synthetic/sort_spots.py` sorts the detected current spots into good (well-defined half-max
+border) and bad, and builds a library of spot cut-outs and spot-free backgrounds.
+`synthetic/make_synthetic.py` pastes real and parametric spots onto those backgrounds to make
+labelled training images for a segmentation model. See [synthetic/README.md](synthetic/README.md).
+
+```bash
+python synthetic/sort_spots.py 1 2 3 4
+python synthetic/make_synthetic.py --n 2000
+```
