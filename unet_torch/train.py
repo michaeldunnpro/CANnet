@@ -49,6 +49,9 @@ def parse_args(argv=None):
     p.add_argument("--batch", type=int, default=C.BATCH_SIZE)
     p.add_argument("--lr", type=float, default=C.LR)
     p.add_argument("--loss", default=C.LOSS, choices=LOSSES)
+    p.add_argument("--fp-weight", type=float, default=0.0,
+                   help="weight of the false-spot penalty (peak probability per tile away from true spots); 0 = off")
+    p.add_argument("--fp-window", type=int, default=16, help="tile size of the false-spot penalty, in input px")
     p.add_argument("--arch", default="unet", choices=list(ARCHS), help="architecture (see archs.py)")
     p.add_argument("--base", type=int, default=C.BASE_CHANNELS, help="channels of the first level")
     p.add_argument("--seed", type=int, default=C.SEED)
@@ -181,8 +184,8 @@ def main(argv=None):
     net.to(device)
     print(f"{net.config.get('arch', 'unet')}: {sum(p.numel() for p in net.parameters()):,} parameters, "
           f"{X.shape[1]} input channel(s)")
-    loss_fn = make_loss(args.loss, C.TVERSKY_ALPHA, C.TVERSKY_BETA, C.POS_WEIGHT)
-    print(f"loss {args.loss}, faint oversampling {args.faint_oversample:g}x, noise augmentation p={args.noise_prob:g}, "
+    loss_fn = make_loss(args.loss, C.TVERSKY_ALPHA, C.TVERSKY_BETA, C.POS_WEIGHT, args.fp_weight, args.fp_window)
+    print(f"loss {args.loss} + {args.fp_weight:g} x false-spot penalty, faint oversampling {args.faint_oversample:g}x, noise augmentation p={args.noise_prob:g}, "
           f"checkpoint by {args.select_by}")
     decay = [p for n, p in net.named_parameters() if p.ndim == 4]
     no_decay = [p for n, p in net.named_parameters() if p.ndim != 4]
@@ -222,7 +225,7 @@ def main(argv=None):
               f"false regions/img {ev['false_regions_per_image']:.2f}  {row['minutes']:.1f} min\n"
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
-                    loss=args.loss, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
+                    loss=args.loss, fp_weight=args.fp_weight, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
                     sweep=args.sweep)
         save_model(net, out / "last.pt", **meta)
         score = ev["faint_recall"] if args.select_by == "faint_recall" else ev["dice"]
