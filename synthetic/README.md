@@ -18,10 +18,10 @@ python synthetic/sort_spots.py 1 2 3 4            # dataset numbers, folders or 
 python synthetic/make_synthetic.py --n 2000
 
 # Hold out datasets for validation (spots and backgrounds from the rest only)
-python synthetic/make_synthetic.py --n 2000 --exclude D2 --out synthetic_output/train_noD2
+python synthetic/make_synthetic.py --n 2000 --exclude D2 --out out/train/synthetic/train_noD2
 ```
 
-Everything is written to `synthetic_output/` (git-ignored). Both scripts take `--help`.
+Everything is written to `out/train/synthetic/` (git-ignored). Both scripts take `--help`.
 
 ## 1. Sorter: `sort_spots.py`
 
@@ -44,7 +44,7 @@ each one has an option to change it.
 | Distance to the nearest other spot | `crowded` | at least 1.5 x FWHM guess |
 | Equivalent diameter | `tiny` | at least 6 px |
 
-Outputs in `synthetic_output/library/`:
+Outputs in `out/train/synthetic/library/`:
 
 - `spots.csv`: one row per spot with every metric, `good` and the reasons it failed
 - `spots/<id>.npz`: the cut-out, sign-corrected and divided by the depth (`patch` unsmoothed,
@@ -81,7 +81,7 @@ Each image is built in four steps:
 Labels are the half-max regions of the noise-free spot profiles, as an instance map
 (0 = background, k = spot k). Images are stored in units of the background pixel noise.
 
-Outputs in `synthetic_output/train/`:
+Outputs in `out/train/synthetic/train/`:
 
 - `shard_NNN.npz` containing `images` (N, H, W) float32 and `labels` (N, H, W) uint8
 - `meta.jsonl`: per image, the background used and, for every spot, its kind, source spot,
@@ -92,7 +92,7 @@ Loading for training:
 
 ```python
 import numpy as np
-d = np.load("synthetic_output/train/shard_000.npz")
+d = np.load("out/train/synthetic/train/shard_000.npz")
 x, y = d["images"], d["labels"]  # y > 0 is the spot mask; y == k is spot k
 ```
 

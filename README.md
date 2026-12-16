@@ -1,28 +1,67 @@
 # TeamCancancanAFM
 Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
 
-## Blob fitting (`blob_fit.py`)
+## Quick start (`afm.sh`)
 
-Fits the impurity "current blobs" in the Current channels and plots them for one dataset.
+Everything runs through one script in the repo root; all output goes to `out/`.
+
+```bash
+./afm.sh run "Dataset 1"     # U-Net spots + Gaussian fits for the folder Datasets/Dataset 1 (or: run 1)
+./afm.sh train               # synthetic training data (once) + U-Net training
+./afm.sh clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
+./afm.sh help                # all options and settings
+```
+
+`out/` is split by dataset (the folder name in `Datasets/`, spaces as underscores):
+
+```
+out/
+  Dataset_1/
+    images/   U-Net overlay per bias, overview_D1.png, gaussian_*.png
+    quant/    spots.csv, background.csv, tracks.csv (U-Net), gaussian_fits.csv (Gaussian fit)
+  ...
+  train/      synthetic training data and trained U-Net runs (weights.pt)
+```
+
+Use your own trained weights with `WEIGHTS=out/train/<run>/weights.pt ./afm.sh run "Dataset 2"`;
+`GAUSSIAN=0` skips the Gaussian fit. Extra flags after the dataset go to `unet/predict.py`.
+To analyse a new dataset, put its folder of `.ibw` files in `Datasets/` and run it by name.
+
+## U-Net spot segmentation (`unet/`)
+
+A PyTorch U-Net (CUDA, Apple Metal or CPU) that takes each image with the frames at the
+neighbouring biases (bias ± 0.1 V) as extra input channels, with an optional false-spot penalty in
+the loss. Trained weights are bundled. `spots.csv` gives every spot its mean current with a total
+uncertainty and a `track_id` that follows the same defect through the sweep (`unet/tracking.py`).
+See [unet/README.md](unet/README.md).
+
+```bash
+python unet/predict.py 2       # same as the U-Net part of ./afm.sh run 2
+```
+
+## Gaussian blob fitting (`gaussian/`)
+
+`gaussian/gaussian_fit.py` fits the impurity "current blobs" in the Current channels with 2D
+Gaussians and plots them for one dataset.
 
 ```bash
 pip install -r requirements.txt
-python blob_fit.py 1                 # dataset 1 (any of 1-4, or a folder of .ibw files)
-python blob_fit.py 3 --frame 0491    # detailed data/model/residual figure for MoS2_0491
-python blob_fit.py 2 --channel trace --ring-model never --show
-python blob_fit.py --help            # all options
+python gaussian/gaussian_fit.py 1                 # Datasets/Dataset 1 (or a folder of .ibw files)
+python gaussian/gaussian_fit.py 3 --frame 0491    # detailed data/model/residual figure for MoS2_0491
+python gaussian/gaussian_fit.py 2 --channel trace --ring-model never --show
+python gaussian/gaussian_fit.py --help            # all options
 ```
 
 Per frame: line flattening with the blobs masked, blob detection with the sign set by the bias
 (dark at V > 0, bright at V < 0), tracking across the sweep, and a rotated 2D Gaussian + offset
 fit (`scipy.optimize.curve_fit`) for every tracked blob, plus a core + ring model at about -2 V.
 Frames where a blob is not detected are still fitted at the tracked position, so weak biases get
-an amplitude with an error bar. Results go to `blob_fit_output/dataset_N/`:
+an amplitude with an error bar. Results go to `out/<dataset>/`:
 
-- `datasetN_fits.csv`: amplitude (nA), centre and FWHM (nm) with 1-sigma errors, per frame, channel and blob
-- `datasetN_overview.png`: flattened frames with fitted FWHM ellipses
-- `datasetN_fit_<frame>.png`: data, model, residual and radial profile for one frame
-- `datasetN_vs_bias.png`: amplitude, relative contrast, FWHM and centre versus bias
+- `quant/gaussian_fits.csv`: amplitude (nA), centre and FWHM (nm) with 1-sigma errors, per frame, channel and blob
+- `images/gaussian_overview.png`: flattened frames with fitted FWHM ellipses
+- `images/gaussian_fit_<frame>.png`: data, model, residual and radial profile for one frame
+- `images/gaussian_vs_bias.png`: amplitude, relative contrast, FWHM and centre versus bias
 
 Defaults marked `GUESS` in the script were picked by eye and should be checked. Fit errors come
 from the covariance matrix and are optimistic, because the scan-line noise is correlated.
@@ -35,19 +74,6 @@ border) and bad, and builds a library of spot cut-outs and spot-free backgrounds
 labelled training images for a segmentation model. See [synthetic/README.md](synthetic/README.md).
 
 ```bash
-python synthetic/sort_spots.py 1 2 3 4
-python synthetic/make_synthetic.py --n 2000
-```
-
-## U-Net spot segmentation (`unet_sweep/`)
-
-A PyTorch U-Net (CUDA, Apple Metal or CPU) that takes each image with the frames at the
-neighbouring biases (bias ± 0.1 V) as extra input channels, with an optional false-spot penalty in
-the loss. `train_sweep.sh` makes the data and trains it; trained weights are bundled. See
-[unet_sweep/README.md](unet_sweep/README.md). The earlier numpy (`unet/`) and single-frame
-PyTorch (`unet_torch/`) U-Nets were removed and remain in the git history.
-
-```bash
-./train_sweep.sh                      # FP_WEIGHT=10 SEED=1 ./train_sweep.sh for variants
-python unet_sweep/predict.py 2
+python synthetic/sort_spots.py 1 2 3 4          # -> out/train/synthetic/library
+python synthetic/make_synthetic.py --n 2000     # -> out/train/synthetic/train
 ```

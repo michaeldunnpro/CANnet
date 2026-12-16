@@ -22,9 +22,9 @@ CPU_THREADS = None  # e.g. 4; None leaves PyTorch's default
 # --------------------------------------------------------------------------
 # Data
 # --------------------------------------------------------------------------
-# made by make_synthetic.py --sweep SWEEP_K (see train_sweep.sh in the repo root)
-TRAIN_DIRS = [REPO / "synthetic_output" / "train_sweep"]
-VAL_DIRS = [REPO / "synthetic_output" / "val_sweep"]  # [] -> last 10 % of the training images
+# made by make_synthetic.py --sweep SWEEP_K (see `./afm.sh train` in the repo root)
+TRAIN_DIRS = [REPO / "out" / "train" / "synthetic" / "train_sweep"]
+VAL_DIRS = [REPO / "out" / "train" / "synthetic" / "val_sweep"]  # [] -> last 10 % of the training images
 SWEEP_K = 3  # frames per input: bias - 0.1 V, bias, bias + 0.1 V (odd; must match the data)
 BIN = 2  # block-average inputs 2x2 (256 -> 128 px), as in the numpy version
 
@@ -38,7 +38,7 @@ GROUPS = 8
 # --------------------------------------------------------------------------
 # Training
 # --------------------------------------------------------------------------
-OUT_DIR = REPO / "unet_output" / "sweep_run"
+OUT_DIR = REPO / "out" / "train" / "unet_run"
 EPOCHS = 20
 BATCH_SIZE = 16
 LR = 2e-3
@@ -80,7 +80,7 @@ SENSITIVE = dict(LOSS="bce_tversky", FAINT_OVERSAMPLE=3.0, NOISE_AUG_PROB=0.3,
 # Prediction
 # --------------------------------------------------------------------------
 WEIGHTS = OUT_DIR / "weights.pt"  # falls back to the bundled weights if missing
-BUNDLED_WEIGHTS = REPO / "unet_sweep" / "weights" / "unet_spots_sweep.pt"  # 3-frame model, no penalty
+BUNDLED_WEIGHTS = REPO / "unet" / "weights" / "unet_spots_sweep.pt"  # 3-frame model, no penalty
 BUNDLED_SENSITIVE = BUNDLED_WEIGHTS  # no sensitive variant for the sweep model
 THRESHOLD = 0.5  # a spot must reach this probability somewhere (seed) ...
 THRESHOLD_LOW = 0.3  # ... and extends over the connected pixels above this (hysteresis)

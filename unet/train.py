@@ -3,10 +3,10 @@
 frames at bias - 0.1 V, bias and bias + 0.1 V (config.SWEEP_K = 3), made by
 make_synthetic.py --sweep 3. Settings live in config.py; flags override them.
 
-    ./train_sweep.sh                                   # data + training, from the repo root
-    python unet_sweep/train.py                         # data already made
-    python unet_sweep/train.py --fp-weight 10          # add the false-spot penalty
-    python unet_sweep/train.py --device mps --epochs 40 --seed 1 --out runs/sweep_s1
+    ./afm.sh train                               # data + training, from the repo root
+    python unet/train.py                         # data already made
+    python unet/train.py --fp-weight 10          # add the false-spot penalty
+    python unet/train.py --device mps --epochs 40 --seed 1 --out out/train/sweep_s1
 
 At start it prints "N input channel(s)": 3 means the sweep model. The best
 epoch (config.SELECT_BY, among epochs with at most config.MAX_FALSE_REGIONS
