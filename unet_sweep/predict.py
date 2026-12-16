@@ -9,8 +9,13 @@
 For every image the frames at the neighbouring biases of the same dataset are
 found automatically (the ends of a sweep repeat the end frame), so pass the
 whole dataset even if --bias picks a few images. Flip averaging, hysteresis
-thresholds, overlays and spots.csv (image, source, bias, x_nm, y_nm,
-mean_current_nA, unc_noise_nA) are as in unet_torch/predict.py.
+thresholds and overlays are as in unet_torch/predict.py. Outputs:
+
+  spots.csv       one row per spot: image, source, bias, x_nm, y_nm,
+                  mean_current_nA, unc_noise_nA, background_nA, unc_background_nA
+  background.csv  one row per image (also images without spots): mean current
+                  outside all detected spots (--bg-margin-px around each left out),
+                  its noise, and the fraction of the image it covers
 """
 from __future__ import annotations
 
@@ -53,6 +58,8 @@ def parse_args(argv=None):
     p.add_argument("--no-tta", action="store_true", help="skip the flip averaging")
     p.add_argument("--min-area-px", type=int, default=C.MIN_AREA_PX)
     p.add_argument("--no-compare", action="store_true", help="skip the classical half-max comparison")
+    p.add_argument("--bg-margin-px", type=int, default=3,
+                   help="pixels around each detected spot left out of the background current")
     p.add_argument("--max-figures", type=int, default=12)
     p.add_argument("--out", default=str(REPO / "unet_output" / "sweep_predictions"))
     p.add_argument("--show", action="store_true")
@@ -197,6 +204,35 @@ def region_current(img, reg):
     return dict(mean_current_nA=mean, unc_noise_nA=noise)
 
 
+def background_current(img, lab, margin_px=3):
+    """Mean current of one image outside every detected spot (both nA).
+
+    background_nA      mean of the averaged current map over all pixels that are more
+                       than margin_px from any detected spot (so spot tails are left out)
+    unc_background_nA  noise of that mean, from the half Trace - Retrace map like the spot
+                       noise. The background covers almost the whole image, so moving it
+                       around (as for the spots) would give the same mean every time;
+                       instead each scan line counts as one independent sample: the spread
+                       of the per-line noise means over the background / sqrt(lines)
+    """
+    spots = lab > 0
+    if margin_px > 0 and spots.any():
+        spots = ndimage.binary_dilation(spots, iterations=margin_px)
+    bg = ~spots
+    if not bg.any():
+        return dict(background_nA=float("nan"), unc_background_nA=float("nan"), background_frac=0.0)
+    mean = float(img.raw[bg].mean())
+    unc = float("nan")
+    if img.trace is not None and img.retrace is not None:
+        d = 0.5 * (np.asarray(img.trace, float) - np.asarray(img.retrace, float))
+        n = bg.sum(axis=1)
+        lines = n >= 8
+        if lines.sum() >= 3:
+            line_means = (d * bg).sum(axis=1)[lines] / n[lines]
+            unc = float(line_means.std(ddof=1) / np.sqrt(lines.sum()))
+    return dict(background_nA=mean, unc_background_nA=unc, background_frac=float(bg.mean()))
+
+
 def main(argv=None):
     args = parse_args(argv)
     import matplotlib
@@ -230,7 +266,7 @@ def main(argv=None):
         images = [im for im in images if any(abs(im.bias - v) < 0.051 for v in args.bias)]
     if not images:
         sys.exit("No images match")
-    rows, per_src, ious = [], {}, []
+    rows, per_src, ious, bg_rows = [], {}, [], []
     for n_img, img in enumerate(images):
         fwhm = cm.default_fwhm_nm(img)
         flat, dets, _ = flat_of(img)
@@ -243,6 +279,8 @@ def main(argv=None):
         refs = [] if args.no_compare else classical(img, flat, dets, fwhm, sargs)
         med = np.median(flat)
         start = len(rows)
+        bgc = background_current(img, lab, args.bg_margin_px)
+        bg_rows.append(dict(image=img.name, source=img.source, bias=img.bias, n_spots=int(lab.max()), **bgc))
         for k in range(1, lab.max() + 1):
             reg = lab == k
             yy, xx = np.nonzero(reg)
@@ -255,6 +293,7 @@ def main(argv=None):
                        touches_edge=bool(reg[0].any() or reg[-1].any() or reg[:, 0].any() or reg[:, -1].any()),
                        halfmax_good="", iou_halfmax="")
             row.update(region_current(img, reg))
+            row.update(background_nA=bgc["background_nA"], unc_background_nA=bgc["unc_background_nA"])
             best = max(refs, key=lambda mr: cm.iou(reg, mr[1]), default=None)
             if best is not None and cm.iou(reg, best[1]) > 0:
                 row["halfmax_good"] = best[0]["good"]
@@ -268,7 +307,8 @@ def main(argv=None):
         sizes = ", ".join(f"{r['eq_diam_nm']:.1f}" for r in rows[start:])
         currents = ", ".join(f"{r['mean_current_nA']:.3g} ± {r['unc_noise_nA']:.2g}" for r in rows[start:])
         print(f"  {img.name}: {lab.max()} spot(s)"
-              + (f", sizes {sizes} nm, mean current {currents} nA" if sizes else ""))
+              + (f", sizes {sizes} nm, mean current {currents} nA" if sizes else "")
+              + f"; background {bgc['background_nA']:.3g} ± {bgc['unc_background_nA']:.2g} nA")
         if n_img < args.max_figures:
             figure(img, flat, prob, lab, refs, out / f"{img.name}.png", args.show)
         per_src.setdefault(img.source, []).append((img, flat, lab, refs))
@@ -288,10 +328,17 @@ def main(argv=None):
             plt.close(fig)
 
     with open(out / "spots.csv", "w", newline="") as fh:
-        keys = ["image", "source", "bias", "x_nm", "y_nm", "mean_current_nA", "unc_noise_nA"]
+        keys = ["image", "source", "bias", "x_nm", "y_nm", "mean_current_nA", "unc_noise_nA",
+                "background_nA", "unc_background_nA"]
         w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in rows:
+            w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
+    with open(out / "background.csv", "w", newline="") as fh:  # one row per image, also without spots
+        keys = ["image", "source", "bias", "n_spots", "background_nA", "unc_background_nA", "background_frac"]
+        w = csv.DictWriter(fh, keys)
+        w.writeheader()
+        for r in bg_rows:
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
     n_unmatched = sum(1 for r in rows if r["iou_halfmax"] == "")
     print(f"{len(rows)} predicted spots in {len(images)} image(s), {n_unmatched} without a classical match")
