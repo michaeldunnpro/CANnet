@@ -12,7 +12,8 @@ whole dataset even if --bias picks a few images. Flip averaging, hysteresis
 thresholds (a spot needs one pixel above --threshold and covers the connected
 pixels above --threshold-low) and overlays. Outputs:
 
-  spots.csv       one row per spot: image, source, bias, x_nm, y_nm, area_nm2,
+  spots.csv       one row per spot: image, source, bias, track_id (same defect
+                  across biases, see tracking.py), x_nm, y_nm, area_nm2,
                   eq_diam_nm (diameter of a circle of that area), mean_current_nA,
                   unc_total_nA, background_nA, unc_total_background_nA
                   (unc_total = pixel/line noise and frame-to-frame repeatability
@@ -20,6 +21,8 @@ pixels above --threshold-low) and overlays. Outputs:
   background.csv  one row per image (also images without spots): mean current
                   outside all detected spots (--bg-margin-px around each left out),
                   its total uncertainty, and the fraction of the image it covers
+  tracks.csv      one row per track: source, track_id, how many images it was
+                  detected in, its bias range, median position and size
 """
 from __future__ import annotations
 
@@ -43,6 +46,7 @@ from model import load_numpy_weights  # noqa: E402
 
 import common as cm  # noqa: E402
 import sort_spots as ss  # noqa: E402
+import tracking  # noqa: E402
 
 
 def parse_args(argv=None):
@@ -64,6 +68,11 @@ def parse_args(argv=None):
     p.add_argument("--no-compare", action="store_true", help="skip the classical half-max comparison")
     p.add_argument("--bg-margin-px", type=int, default=3,
                    help="pixels around each detected spot left out of the background current")
+    p.add_argument("--track-gate-scale", type=float, default=tracking.GATE_SCALE,
+                   help="tracking: link spots at neighbouring biases if their centres are within "
+                        "scale x (sum of their radii); see tracking.py")
+    p.add_argument("--track-max-gap", type=int, default=tracking.MAX_GAP,
+                   help="tracking: images a track may skip without a detection (default: no limit)")
     p.add_argument("--max-figures", type=int, default=12)
     p.add_argument("--out", default=str(REPO / "unet_output" / "sweep_predictions"))
     p.add_argument("--show", action="store_true")
@@ -369,8 +378,12 @@ def main(argv=None):
             fig.savefig(out / f"overview_{src}.png", dpi=90)
             plt.close(fig)
 
+    # same defect across biases: track_id per spot (tracking.py), one row per track in tracks.csv
+    track_summary = tracking.assign_tracks(rows, args.track_gate_scale, tracking.MIN_GATE_NM, args.track_max_gap,
+                                           [(r["source"], r["bias"], r["image"]) for r in bg_rows])
+    tracking.write_tracks(track_summary, out / "tracks.csv")
     with open(out / "spots.csv", "w", newline="") as fh:
-        keys = ["image", "source", "bias", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
+        keys = ["image", "source", "bias", "track_id", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
                 "mean_current_nA", "unc_total_nA", "background_nA", "unc_total_background_nA"]
         w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
@@ -384,6 +397,9 @@ def main(argv=None):
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
     n_unmatched = sum(1 for r in rows if r["iou_halfmax"] == "")
     print(f"{len(rows)} predicted spots in {len(images)} image(s), {n_unmatched} without a classical match")
+    for t in sorted(track_summary, key=lambda t: -t["n_spots"])[:8]:
+        print(f"  {t['source']} track {t['track_id']}: {t['n_spots']}/{t['n_images']} images, "
+              f"{t['bias_min']:+.2f}..{t['bias_max']:+.2f} V at ({t['x_nm']:.1f}, {t['y_nm']:.1f}) nm")
     if ious:
         print(f"IoU with the half-max region of {len(ious)} good classical spots: "
               f"median {np.median(ious):.3f}, mean {np.mean(ious):.3f}, missed {sum(i == 0 for i in ious)}")
