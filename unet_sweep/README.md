@@ -38,8 +38,9 @@ python unet_sweep/predict.py 2 --weights unet_output/sweep_k3_fp0_s0/weights.pt 
 The neighbouring frames are found in the dataset automatically. Output, in
 `unet_output/sweep_predictions/`:
 
-- `spots.csv`: one row per spot with `image`, `source`, `bias`, `x_nm`, `y_nm`, `mean_current_nA`,
-  `unc_noise_nA`, and the image's `background_nA`, `unc_background_nA`.
+- `spots.csv`: one row per spot with `image`, `source`, `bias`, `x_nm`, `y_nm`, `area_nm2`,
+  `eq_diam_nm` (diameter of the circle with the same area), `mean_current_nA`, `unc_noise_nA`,
+  and the image's `background_nA`, `unc_background_nA`.
 - `background.csv`: one row per image, also images without spots: the mean current outside all
   detected spots (each spot grown by `--bg-margin-px`, default 3, to leave out its tails), its
   noise, and the fraction of the image it covers. The noise treats each scan line of the half

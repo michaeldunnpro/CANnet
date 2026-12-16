@@ -12,8 +12,9 @@ whole dataset even if --bias picks a few images. Flip averaging, hysteresis
 thresholds (a spot needs one pixel above --threshold and covers the connected
 pixels above --threshold-low) and overlays. Outputs:
 
-  spots.csv       one row per spot: image, source, bias, x_nm, y_nm,
-                  mean_current_nA, unc_noise_nA, background_nA, unc_background_nA
+  spots.csv       one row per spot: image, source, bias, x_nm, y_nm, area_nm2,
+                  eq_diam_nm (diameter of a circle of that area), mean_current_nA,
+                  unc_noise_nA, background_nA, unc_background_nA
   background.csv  one row per image (also images without spots): mean current
                   outside all detected spots (--bg-margin-px around each left out),
                   its noise, and the fraction of the image it covers
@@ -287,7 +288,7 @@ def main(argv=None):
             yy, xx = np.nonzero(reg)
             row = dict(image=img.name, source=img.source, bias=img.bias, spot=k,
                        area_nm2=reg.sum() * img.dx * img.dy,
-                       eq_diam_nm=2 * np.sqrt(reg.sum() / np.pi) * img.dx,
+                       eq_diam_nm=2 * np.sqrt(reg.sum() * img.dx * img.dy / np.pi),
                        x_nm=(xx.mean() + 0.5) * img.dx, y_nm=(yy.mean() + 0.5) * img.dy,
                        polarity="bright" if flat[reg].mean() > med else "dark",
                        max_prob=float(prob[reg].max()), mean_prob=float(prob[reg].mean()),
@@ -329,8 +330,8 @@ def main(argv=None):
             plt.close(fig)
 
     with open(out / "spots.csv", "w", newline="") as fh:
-        keys = ["image", "source", "bias", "x_nm", "y_nm", "mean_current_nA", "unc_noise_nA",
-                "background_nA", "unc_background_nA"]
+        keys = ["image", "source", "bias", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
+                "mean_current_nA", "unc_noise_nA", "background_nA", "unc_background_nA"]
         w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in rows:
