@@ -62,7 +62,33 @@ def per_image_dice(z, y, smooth=1.0):
     return (1 - (2 * inter + smooth) / (p.sum(1) + y.sum(1) + smooth)).mean()
 
 
-def make_loss(name="bce_dice", alpha=0.3, beta=0.7, pos_weight=1.0):
+def false_spot_penalty(z, y, w=None, window=16, margin=3):
+    """Penalty for false spots: the image is cut into window x window tiles, the
+    pixels within `margin` px of a true spot are masked out, and the highest
+    probability left in each tile is averaged. Pixel-wise BCE barely notices a
+    small, faint false blob (few pixels); this term charges it as much as a large
+    one, because it only looks at each tile's peak."""
+    p = torch.sigmoid(z.float())
+    near = F.max_pool2d(y.float(), 2 * margin + 1, stride=1, padding=margin)
+    keep = 1 - near
+    if w is not None:
+        keep = keep * w
+    peak = F.max_pool2d(p * keep, window, stride=window, ceil_mode=True)
+    return peak.mean()
+
+
+def make_loss(name="bce_dice", alpha=0.3, beta=0.7, pos_weight=1.0, fp_weight=0.0, fp_window=16):
+    base = _make_base(name, alpha, beta, pos_weight)
+    if not fp_weight:
+        return base
+
+    def loss(z, y, w=None):
+        l = base(z, y, w) if w is not None else base(z, y)
+        return l + fp_weight * false_spot_penalty(z, y, w, fp_window)
+    return loss
+
+
+def _make_base(name, alpha, beta, pos_weight):
     if name == "focal_dice":
         return lambda z, y: focal(z, y) + soft_dice(z, y)
     if name == "bce_focal_tversky":
