@@ -46,7 +46,6 @@ class Image:
     trace: np.ndarray | None = None  # Trace-only average (for consistency checks)
     retrace: np.ndarray | None = None
     frames: list = field(default_factory=list)  # names of the frames averaged
-    scans: list = field(default_factory=list)  # every Trace and Retrace map averaged, nA (independent repeats)
 
     @property
     def shape(self):
@@ -90,9 +89,8 @@ def load_images(sources, average=True) -> list[Image]:
             tr = np.mean([f.raw["trace"] for f in fs], axis=0)
             rt = np.mean([f.raw["retrace"] for f in fs], axis=0)
             name = f"{tag}_{f0.bias:+.2f}V" if average else f"{tag}_{f0.name}"
-            scans = [np.asarray(f.raw[d], np.float32) for f in fs for d in ("trace", "retrace")]
             images.append(Image(name, tag, f0.bias, f0.dx, f0.dy, 0.5 * (tr + rt), tr, rt,
-                                [f.name for f in fs], scans))
+                                [f.name for f in fs]))
     return images
 
 

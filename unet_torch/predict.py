@@ -57,9 +57,6 @@ def parse_args(argv=None):
     p.add_argument("--no-tta", action="store_true", help="skip the flip averaging")
     p.add_argument("--min-area-px", type=int, default=C.MIN_AREA_PX)
     p.add_argument("--no-compare", action="store_true", help="skip the classical half-max comparison")
-    p.add_argument("--tip-radius-nm", type=float, default=None,
-                   help="tip contact radius; if given, the current density (A/cm^2) is reported as the "
-                        "region's mean current over the contact area pi r^2")
     p.add_argument("--max-figures", type=int, default=12)
     p.add_argument("--out", default=str(REPO / "unet_output" / "torch_predictions"))
     p.add_argument("--show", action="store_true")
@@ -185,62 +182,23 @@ def sweep_neighbours(images, k):
     return out
 
 
-def region_current(img, reg, lab, tip_radius_nm=None, ring=(3, 8)):
-    """Current read-off for one predicted region (all currents in nA).
+def region_current(img, reg):
+    """Mean current over one predicted region and its noise (both nA).
 
-    mean_current_nA   mean of the averaged current map over the region
-    unc_repeat_nA     standard error from the repeats: every Trace and Retrace map
-                      that was averaged (4 per bias, 2 per frame), std of the
-                      per-scan region means / sqrt(n). Catches drift between scans.
-    unc_noise_nA      noise of a mean over this region's shape: the region is moved
-                      to 64 random places on the half Trace - Retrace difference map
-                      (spots cancel, noise and scan-line streaks stay) and the spread
-                      of those means is taken. Catches correlated noise that 2-4
-                      repeats cannot estimate.
-    unc_stat_nA       the larger of the two
-    unc_border_nA     how much the mean moves if the border moves by 1 px: half the
-                      difference between the 1-px-dilated and 1-px-eroded regions
-    unc_total_nA      the two added in quadrature
-    std_in_region_nA  pixel spread inside the region (how uneven the spot is, not an error)
-    background_nA     mean in a ring 3-8 px outside the region, other spots excluded
-    contrast_nA       region mean minus background, with its own uncertainty
-    current_density_A_cm2  mean current / (pi r_tip^2), only with tip_radius_nm
+    mean_current_nA  mean of the averaged current map (Trace and Retrace) over the region
+    unc_noise_nA     noise of a mean over this region's shape: the region is moved to 64
+                     random places on the half Trace - Retrace difference map (spots
+                     cancel there; pixel noise and scan-line streaks stay) and the robust
+                     spread of those means is taken. Each spot is treated as an
+                     independent measurement.
     """
-    scans = img.scans or [img.raw]
-    others = ndimage.binary_dilation((lab > 0) & ~reg, iterations=2)
-    bg = (ndimage.binary_dilation(reg, iterations=ring[1]) & ~ndimage.binary_dilation(reg, iterations=ring[0])
-          & ~others)
-    raw = img.raw
-    mean = float(raw[reg].mean())
-    n = len(scans)
-    per_scan = np.array([s[reg].mean() for s in scans])
-    repeat = float(per_scan.std(ddof=1) / np.sqrt(n)) if n > 1 else 0.0
-    noise = 0.0
+    mean = float(img.raw[reg].mean())
+    noise = float("nan")
     if img.trace is not None and img.retrace is not None:
         d = 0.5 * (np.asarray(img.trace, float) - np.asarray(img.retrace, float))
-        rng = np.random.default_rng(0)
-        sh = rng.integers(0, d.shape, size=(64, 2))
-        noise = cm.robust_std([d[np.roll(reg, tuple(v), (0, 1))].mean() for v in sh])
-    stat = max(repeat, noise)
-    grown = ndimage.binary_dilation(reg) & ~others
-    shrunk = ndimage.binary_erosion(reg)
-    border = 0.5 * abs(float(raw[grown].mean()) - float(raw[shrunk].mean())) if shrunk.any() else float("nan")
-    out = dict(mean_current_nA=mean, unc_repeat_nA=repeat, unc_noise_nA=noise, unc_stat_nA=stat, unc_border_nA=border,
-               unc_total_nA=float(np.hypot(stat, border)) if np.isfinite(border) else stat,
-               std_in_region_nA=float(raw[reg].std()), n_scans=n,
-               background_nA="", contrast_nA="", unc_contrast_nA="", current_density_A_cm2="",
-               unc_density_A_cm2="")
-    if bg.sum() >= 10:
-        b = float(raw[bg].mean())
-        per_c = np.array([s[reg].mean() - s[bg].mean() for s in scans])
-        cs = max(float(per_c.std(ddof=1) / np.sqrt(n)) if n > 1 else 0.0, noise)
-        out.update(background_nA=b, contrast_nA=mean - b,
-                   unc_contrast_nA=float(np.hypot(cs, border)) if np.isfinite(border) else cs)
-    if tip_radius_nm:
-        area_cm2 = np.pi * (tip_radius_nm * 1e-7) ** 2
-        out.update(current_density_A_cm2=mean * 1e-9 / area_cm2,
-                   unc_density_A_cm2=out["unc_total_nA"] * 1e-9 / area_cm2)
-    return out
+        shifts = np.random.default_rng(0).integers(0, d.shape, size=(64, 2))
+        noise = cm.robust_std([d[np.roll(reg, tuple(v), (0, 1))].mean() for v in shifts])
+    return dict(mean_current_nA=mean, unc_noise_nA=noise)
 
 
 def main(argv=None):
@@ -298,7 +256,7 @@ def main(argv=None):
                        max_prob=float(prob[reg].max()), mean_prob=float(prob[reg].mean()),
                        touches_edge=bool(reg[0].any() or reg[-1].any() or reg[:, 0].any() or reg[:, -1].any()),
                        halfmax_good="", iou_halfmax="")
-            row.update(region_current(img, reg, lab, args.tip_radius_nm))
+            row.update(region_current(img, reg))
             best = max(refs, key=lambda mr: cm.iou(reg, mr[1]), default=None)
             if best is not None and cm.iou(reg, best[1]) > 0:
                 row["halfmax_good"] = best[0]["good"]
@@ -310,7 +268,7 @@ def main(argv=None):
                 ks = ks[ks > 0]
                 ious.append(max([cm.iou(lab == k, reg) for k in ks], default=0.0))
         sizes = ", ".join(f"{r['eq_diam_nm']:.1f}" for r in rows[start:])
-        currents = ", ".join(f"{r['mean_current_nA']:.3f} ± {r['unc_total_nA']:.3f}" for r in rows[start:])
+        currents = ", ".join(f"{r['mean_current_nA']:.3g} ± {r['unc_noise_nA']:.2g}" for r in rows[start:])
         print(f"  {img.name}: {lab.max()} spot(s)"
               + (f", sizes {sizes} nm, mean current {currents} nA" if sizes else ""))
         if n_img < args.max_figures:
@@ -332,12 +290,8 @@ def main(argv=None):
             plt.close(fig)
 
     with open(out / "spots.csv", "w", newline="") as fh:
-        keys = ["image", "source", "bias", "spot", "area_nm2", "eq_diam_nm", "x_nm", "y_nm", "polarity",
-                "max_prob", "mean_prob", "touches_edge", "halfmax_good", "iou_halfmax",
-                "mean_current_nA", "unc_repeat_nA", "unc_noise_nA", "unc_stat_nA", "unc_border_nA", "unc_total_nA", "std_in_region_nA",
-                "n_scans", "background_nA", "contrast_nA", "unc_contrast_nA",
-                "current_density_A_cm2", "unc_density_A_cm2"]
-        w = csv.DictWriter(fh, keys)
+        keys = ["image", "source", "bias", "x_nm", "y_nm", "mean_current_nA", "unc_noise_nA"]
+        w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in rows:
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
