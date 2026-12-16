@@ -12,19 +12,26 @@ import torch
 import torch.nn.functional as F
 
 
-def bce(z, y, pos_weight=1.0):
+def bce(z, y, pos_weight=1.0, w=None):
     pw = torch.tensor(pos_weight, device=z.device, dtype=z.dtype)
-    return F.binary_cross_entropy_with_logits(z, y, pos_weight=pw)
+    if w is None:
+        return F.binary_cross_entropy_with_logits(z, y, pos_weight=pw)
+    l = F.binary_cross_entropy_with_logits(z, y, pos_weight=pw, reduction="none")
+    return (l * w).sum() / w.sum().clamp_min(1)
 
 
-def soft_dice(z, y, smooth=1.0):
+def soft_dice(z, y, smooth=1.0, w=None):
     p = torch.sigmoid(z)
+    if w is not None:
+        p, y = p * w, y * w
     inter = (p * y).sum()
     return 1 - (2 * inter + smooth) / (p.sum() + y.sum() + smooth)
 
 
-def tversky(z, y, alpha=0.3, beta=0.7, smooth=1.0):
+def tversky(z, y, alpha=0.3, beta=0.7, smooth=1.0, w=None):
     p = torch.sigmoid(z)
+    if w is not None:
+        p, y = p * w, y * w
     tp = (p * y).sum()
     fp = (p * (1 - y)).sum()
     fn = ((1 - p) * y).sum()
@@ -62,10 +69,10 @@ def make_loss(name="bce_dice", alpha=0.3, beta=0.7, pos_weight=1.0):
         return lambda z, y: bce(z, y, pos_weight) + focal_tversky(z, y, alpha, beta)
     if name == "bce_dice_img":
         return lambda z, y: bce(z, y, pos_weight) + per_image_dice(z, y)
-    if name == "bce_dice":
-        return lambda z, y: bce(z, y, pos_weight) + soft_dice(z, y)
+    if name == "bce_dice":  # w: optional pixel weights, 0 = ignore (pseudo-labelled real images)
+        return lambda z, y, w=None: bce(z, y, pos_weight, w) + soft_dice(z, y, w=w)
     if name == "bce_tversky":
-        return lambda z, y: bce(z, y, pos_weight) + tversky(z, y, alpha, beta)
+        return lambda z, y, w=None: bce(z, y, pos_weight, w) + tversky(z, y, alpha, beta, w=w)
     raise ValueError(f"unknown loss {name!r}")
 
 

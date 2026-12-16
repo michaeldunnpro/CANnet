@@ -52,7 +52,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(REPO / "synthetic"))
 import config as C  # noqa: E402
 from archs import load_model  # noqa: E402
-from data import flip, load_shards, pad_to_multiple, prepare, prepare_pair  # noqa: E402
+from data import flip, load_shards, pad_to_multiple, prepare, prepare_pair, prepare_stack  # noqa: E402
 from model import load_numpy_weights  # noqa: E402
 
 FLIPS = [(), (-1,), (-2,), (-2, -1)]
@@ -244,12 +244,19 @@ def real_cache(path):
 
 def score_real(net, meta, cache, high=C.THRESHOLD, low=C.THRESHOLD_LOW, min_area=C.MIN_AREA_PX):
     b = meta.get("bin", 2)
-    two = net.config["in_ch"] == 2
+    two = net.config["in_ch"] == 2 and not meta.get("sweep", False)
     res = {}
     for src in ("D1", "D2"):
-        its = [it for it in cache["items"] if it["source"] == src]
-        X = np.stack([prepare_pair(it["flat"], it["diff"], b) if two else prepare(it["flat"], b)[None]
-                      for it in its])
+        its = sorted([it for it in cache["items"] if it["source"] == src], key=lambda it: it["bias"])
+        sweep = meta.get("sweep", False)
+        if sweep:
+            K = net.config["in_ch"]
+            h = K // 2
+            X = np.stack([prepare_stack([its[min(max(i + d, 0), len(its) - 1)]["flat"] for d in range(-h, h + 1)], b)
+                          for i in range(len(its))])
+        else:
+            X = np.stack([prepare_pair(it["flat"], it["diff"], b) if two else prepare(it["flat"], b)[None]
+                          for it in its])
         probs = predict(net, X)
         ious, hits, off, nreg = [], 0, 0, 0
         for it, p in zip(its, probs):
@@ -321,12 +328,13 @@ def main(argv=None):
         print(" ".join(f"{k}={v:.3f}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()), flush=True)
     for w in a.weights:
         net, meta = load_any(w)
-        two = net.config["in_ch"] == 2
+        sweep = bool(meta.get("sweep", False))
+        two = net.config["in_ch"] == 2 and not sweep
         b = meta.get("bin", 2)
-        if (two, b) not in val:
-            X, Y, inst, dep = load_shards(a.val, b, two_channel=two)
-            val[(two, b)] = (X, Y, inst, dep)
-        X, Y, inst, dep = val[(two, b)]
+        if (two, sweep, b) not in val:
+            X, Y, inst, dep = load_shards(a.val, b, two_channel=two, sweep=sweep)
+            val[(two, sweep, b)] = (X, Y, inst, dep)
+        X, Y, inst, dep = val[(two, sweep, b)]
         probs = predict(net, X)
         min_area = max(1, C.MIN_AREA_PX // (b * b))
         row = dict(model=str(w), arch=net.config.get("arch", "unet"), in_ch=net.config["in_ch"],

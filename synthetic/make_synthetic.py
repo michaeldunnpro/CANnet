@@ -92,6 +92,22 @@ def parse_args(argv=None):
                    help="max std of extra per-line offsets, in pixel-noise units (0 = off)")
     g.add_argument("--white-noise", type=float, default=1.0,
                    help="max std of extra white noise, in pixel-noise units (0 = off)")
+    g = p.add_argument_group("broader backgrounds")
+    g.add_argument("--extra-backgrounds", nargs="*", default=[],
+                   help="more library folders whose backgrounds/ are added (e.g. a --per-frame library)")
+    g.add_argument("--broad", action="store_true",
+                   help="randomise backgrounds further: rescaling (other scan sizes), a simulated "
+                        "atomic lattice, slow undulations, correlated noise, tip-change steps and "
+                        "drift shear")
+    g = p.add_argument_group("bias sweeps")
+    g.add_argument("--sweep", type=int, default=0,
+                   help="also store a stack of this many frames at neighbouring biases (odd, e.g. 3): "
+                        "backgrounds from the neighbouring biases of the same source, the same spots "
+                        "with depths that vary from bias to bias; images/labels stay the centre frame")
+    g.add_argument("--sweep-jitter", type=float, default=0.3,
+                   help="std of the log depth change from one bias to the next")
+    g.add_argument("--sweep-vanish", type=float, default=0.1,
+                   help="chance that a spot is absent in a neighbouring frame (e.g. near 0 V)")
     p.add_argument("--no-preview", action="store_true")
     return p.parse_args(argv)
 
@@ -126,7 +142,20 @@ def load_library(args):
         img = d["image"].astype(float)
         noise = float(d["noise_px"]) or cm.robust_std(img) or 1.0
         diff = d["diff"].astype(float) / noise if "diff" in d.files else None
-        bgs.append(dict(id=f.stem, image=(img - np.median(img)) / noise, diff=diff, source=str(d["source"])))
+        bgs.append(dict(id=f.stem, image=(img - np.median(img)) / noise, diff=diff, source=str(d["source"]),
+                        bias=float(d["bias"])))
+    for extra in args.extra_backgrounds:
+        n0 = len(bgs)
+        for f in sorted((Path(extra) / "backgrounds").glob("*.npz")):
+            d = np.load(f)
+            if not _pick_sources(str(d["source"]), args):
+                continue
+            img = d["image"].astype(float)
+            noise = float(d["noise_px"]) or cm.robust_std(img) or 1.0
+            diff = d["diff"].astype(float) / noise if "diff" in d.files else None
+            bgs.append(dict(id=f"{Path(extra).name}/{f.stem}", image=(img - np.median(img)) / noise, diff=diff,
+                            source=str(d["source"])))
+        print(f"  {len(bgs) - n0} extra backgrounds from {extra}")
     if not bgs:
         sys.exit("No backgrounds left after --include/--exclude")
     return spots, bgs
@@ -271,6 +300,50 @@ def background(bgs, size, rng, args, rng_diff=None):
     return np.ascontiguousarray(img), diff, bg["id"], extra
 
 
+def broaden(img, rng):
+    """Extra background variety (--broad); img is in pixel-noise units. Draws
+    from its own generator so the rest of the image stays reproducible."""
+    size = img.shape[0]
+    extra = {}
+    if rng.random() < 0.4:  # other scan sizes / pixel scales: rescale, then restore unit pixel noise
+        z = float(np.exp(rng.uniform(np.log(0.6), np.log(1.7))))
+        sub = ndimage.zoom(img, z, order=1)
+        if sub.shape[0] < size:
+            sub = np.pad(sub, ((0, size - sub.shape[0]), (0, size - sub.shape[1])), mode="reflect")
+        r0, c0 = rng.integers(sub.shape[0] - size + 1), rng.integers(sub.shape[1] - size + 1)
+        img = sub[r0:r0 + size, c0:c0 + size]
+        hp = cm.robust_std(img - ndimage.gaussian_filter(img, 1.0)) or 1.0
+        img = img / hp
+        extra["zoom"] = round(z, 2)
+    yy, xx = np.mgrid[:size, :size].astype(float)
+    if rng.random() < 0.3:  # atomic lattice: three plane waves at 120 degrees
+        period, ang, amp = rng.uniform(3, 14), rng.uniform(0, np.pi), rng.uniform(0.2, 1.5)
+        lat = sum(np.cos(2 * np.pi / period * (xx * np.cos(ang + k * 2 * np.pi / 3) + yy * np.sin(ang + k * 2 * np.pi / 3)))
+                  for k in range(3))
+        img = img + amp * lat / 3
+        extra["lattice"] = [round(period, 1), round(amp, 2)]
+    if rng.random() < 0.3:  # slow undulations of the background current
+        sig, amp = rng.uniform(15, 60), rng.uniform(1, 4)
+        u = ndimage.gaussian_filter(rng.normal(size=img.shape), sig)
+        img = img + amp * u / (u.std() or 1)
+        extra["undulation"] = round(amp, 2)
+    if rng.random() < 0.3:  # spatially correlated noise
+        sig, amp = rng.uniform(0.7, 2.0), rng.uniform(0.3, 1.0)
+        c = ndimage.gaussian_filter(rng.normal(size=img.shape), sig)
+        img = img + amp * c / (c.std() or 1)
+        extra["correlated_noise"] = round(amp, 2)
+    if rng.random() < 0.15:  # tip change: the current level jumps from one scan line on
+        j = rng.integers(size // 8, size - size // 8)
+        img = img.copy()
+        img[j:] += rng.normal(0, 3)
+        extra["tip_step_row"] = int(j)
+    if rng.random() < 0.2:  # thermal drift: lines shifted progressively along the fast axis
+        shift = rng.uniform(-6, 6)
+        img = np.stack([ndimage.shift(row, shift * i / size, order=1, mode="reflect") for i, row in enumerate(img)])
+        extra["drift_px"] = round(shift, 1)
+    return img, extra
+
+
 def place(canvas, labels, prof, mask, amp, k, rng, edge_ok, max_tries=60):
     """Paste amp * prof with its mask somewhere free; returns the centre or None."""
     H, W = canvas.shape
@@ -308,6 +381,9 @@ def place(canvas, labels, prof, mask, amp, k, rng, edge_ok, max_tries=60):
 def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng, rng_diff=None):
     size = args.size
     img, diff, bg_id, extra = background(bgs, size, rng, args, rng_diff)
+    if args.broad:
+        img, more = broaden(img, rng_diff)
+        extra.update(more)
     canvas = np.zeros_like(img)
     labels = np.zeros(img.shape, np.uint8)
     n = rng.integers(args.min_spots, args.max_spots + 1)
@@ -334,6 +410,92 @@ def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng, rng_diff=None):
         meta["spots"].append(dict(label=k, row=r, col=c, cut_by_edge=cut, eq_diam_px=round(diam, 2),
                                   depth=round(depth, 3), polarity=pol, **info))
     return (img + canvas).astype(np.float32), labels, meta, (None if diff is None else diff.astype(np.float32))
+
+
+def sweep_neighbours(bgs, k):
+    """For each background, the indices of the k backgrounds of the same source
+    at the nearest biases in sweep order (itself in the middle; ends repeat)."""
+    by = {}
+    for i, bg in enumerate(bgs):
+        by.setdefault(bg["source"], []).append(i)
+    out = {}
+    h = k // 2
+    for idx in by.values():
+        idx = sorted(idx, key=lambda i: bgs[i].get("bias", 0.0))
+        for n, i in enumerate(idx):
+            out[i] = [idx[min(max(n + d, 0), len(idx) - 1)] for d in range(-h, h + 1)]
+    return out
+
+
+def make_sweep(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
+    """A stack of args.sweep frames at neighbouring biases: same crop and flips
+    of the neighbouring backgrounds, the same spots at the same places (with up
+    to 1 px drift), depths varying from frame to frame. Returns the centre
+    frame, its labels, meta and the stack."""
+    size, K = args.size, args.sweep
+    c = K // 2
+    j0 = int(rng.integers(len(bgs)))
+    ids = nbrs[j0]
+    shape = bgs[j0]["image"].shape
+    r0 = rng.integers(max(1, shape[0] - size + 1))
+    c0 = rng.integers(max(1, shape[1] - size + 1))
+    fx, fy = rng.random() < 0.5, rng.random() < 0.5
+    frames = []
+    for j in ids:
+        img = bgs[j]["image"]
+        if img.shape[0] < size or img.shape[1] < size:
+            img = np.pad(img, ((0, max(0, size - img.shape[0])), (0, max(0, size - img.shape[1]))), mode="reflect")
+        img = img[r0:r0 + size, c0:c0 + size].copy()
+        if fx:
+            img = img[:, ::-1]
+        if fy:
+            img = img[::-1]
+        if args.line_noise > 0 and rng.random() < 0.5:
+            img = img + rng.normal(0, rng.uniform(0, args.line_noise), size)[:, None]
+        if args.white_noise > 0 and rng.random() < 0.3:
+            img = img + rng.normal(0, rng.uniform(0, args.white_noise), img.shape)
+        frames.append(img)
+    canvas = np.zeros((size, size))
+    labels = np.zeros((size, size), np.uint8)
+    stack_spots = []
+    n = rng.integers(args.min_spots, args.max_spots + 1)
+    meta = dict(index=i, background=bgs[ids[c]]["id"], sweep=[bgs[j]["id"] for j in ids], spots=[])
+    k = 0
+    for _ in range(n):
+        diam = float(np.exp(rng.uniform(*np.log(diam_rng))))
+        if spots and rng.random() < args.real_fraction:
+            prof, mask, info = render_real(spots[rng.integers(len(spots))], diam, rng)
+        else:
+            prof, mask, info = render_parametric(diam, rng, args.ring_fraction)
+        if not mask.any():
+            continue
+        lo_hi = depth_rng
+        if rng.random() < args.faint_fraction:
+            lo_hi = (depth_rng[0], max(depth_rng[0] * 1.01, args.faint_max))
+        depth = float(np.exp(rng.uniform(*np.log(lo_hi))))
+        pol = {"dark": -1, "bright": 1}.get(args.polarity, int(rng.choice([-1, 1])))
+        before = canvas.copy()
+        got = place(canvas, labels, prof, mask, pol * depth, k + 1, rng, rng.random() < args.edge_fraction)
+        if got is None:
+            continue
+        k += 1
+        single = canvas - before
+        canvas = before + single
+        stack_spots.append(single / depth)  # unit-depth profile in place
+        r, cc, cut = got
+        meta["spots"].append(dict(label=k, row=r, col=cc, cut_by_edge=cut, eq_diam_px=round(diam, 2),
+                                  depth=round(depth, 3), polarity=pol, **info))
+    stack = []
+    for f, img in enumerate(frames):
+        add = np.zeros((size, size))
+        for s_i, unit in enumerate(stack_spots):
+            d = meta["spots"][s_i]["depth"]
+            if f != c:
+                d = 0.0 if rng.random() < args.sweep_vanish else d * float(np.exp(rng.normal(0, args.sweep_jitter)))
+                unit = np.roll(unit, tuple(rng.integers(-1, 2, 2)), axis=(0, 1))
+            add += d * unit
+        stack.append((img + add).astype(np.float32))
+    return stack[c], labels, meta, np.stack(stack)
 
 
 def plot_preview(images, labels, path, n=12):
@@ -377,19 +539,27 @@ def main(argv=None):
     depth_rng = (args.min_depth, args.max_depth or 1.2 * max(depths))
     print(f"  diameters {dmin:.1f}-{dmax:.1f} px, depths {depth_rng[0]:.1f}-{depth_rng[1]:.1f} x pixel noise")
 
+    nbrs = sweep_neighbours(bgs, args.sweep) if args.sweep else None
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     meta_f = open(out / "meta.jsonl", "w")
     preview = None
     for s0 in range(0, args.n, args.shard):
-        imgs, labs, diffs = [], [], []
+        imgs, labs, diffs, stacks = [], [], [], []
         for i in range(s0, min(args.n, s0 + args.shard)):
-            img, lab, meta, diff = make_one(i, spots, bgs, args, rng, (dmin, dmax), depth_rng, rng_diff)
+            if args.sweep:
+                img, lab, meta, st = make_sweep(i, spots, bgs, nbrs, args, rng, (dmin, dmax), depth_rng)
+                stacks.append(st)
+                diff = None
+            else:
+                img, lab, meta, diff = make_one(i, spots, bgs, args, rng, (dmin, dmax), depth_rng, rng_diff)
             imgs.append(img)
             labs.append(lab)
             diffs.append(diff)
             meta_f.write(json.dumps(meta) + "\n")
         extra = {} if any(d is None for d in diffs) else dict(diffs=np.stack(diffs))
+        if stacks:
+            extra["stacks"] = np.stack(stacks)
         np.savez_compressed(out / f"shard_{s0 // args.shard:03d}.npz", images=np.stack(imgs),
                             labels=np.stack(labs), **extra)
         if preview is None:

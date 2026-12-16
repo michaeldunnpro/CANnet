@@ -51,11 +51,16 @@ def flip(x, dims):
     return y
 
 
-def load_shards(dirs, b=2, limit=None, two_channel=False):
+def prepare_stack(frames, b=2):
+    """Sweep input: each frame (neighbouring biases, centre in the middle) prepared on its own."""
+    return np.stack([prepare(f, b) for f in frames]).astype(np.float32)
+
+
+def load_shards(dirs, b=2, limit=None, two_channel=False, sweep=False):
     """-> X (N,C,h,w) float32 (C = 2 with two_channel: image and Trace - Retrace
     difference), Y (N,1,h,w) float32 binary, inst (N,h,w) int instance labels at
     the binned resolution, depths: list of {label: depth} per image."""
-    xs, ys, insts, depths = [], [], [], []
+    xs, ys, insts, depths, ws = [], [], [], [], []
     for d in dirs:
         d = Path(d)
         files = sorted(d.glob("shard_*.npz"))
@@ -68,21 +73,40 @@ def load_shards(dirs, b=2, limit=None, two_channel=False):
             if two_channel and "diffs" not in z.files:
                 raise ValueError(f"{f} has no Trace - Retrace diffs; regenerate with the current "
                                  "sort_spots.py and make_synthetic.py")
+            if sweep and "stacks" not in z.files:
+                raise ValueError(f"{f} has no bias-sweep stacks; make it with make_synthetic.py --sweep 3")
+            stacks = z["stacks"] if sweep else None
             diffs = z["diffs"] if two_channel else [None] * len(z["images"])
-            for img, lab, dif in zip(z["images"], z["labels"], diffs):
-                xs.append(prepare_pair(img, dif, b) if two_channel else prepare(img, b)[None])
+            ignores = z["ignore"] if "ignore" in z.files else [None] * len(z["images"])
+            for n_img, (img, lab, dif, ign) in enumerate(zip(z["images"], z["labels"], diffs, ignores)):
+                ws.append(np.ones(1, np.float32) if ign is None else
+                          (np_data.bin_image(ign.astype(float), b) < 0.5).astype(np.float32))
+                if sweep:
+                    xs.append(prepare_stack(stacks[n_img], b))
+                else:
+                    xs.append(prepare_pair(img, dif, b) if two_channel else prepare(img, b)[None])
                 ys.append(bin_labels(lab, b))
                 insts.append(lab[b // 2::b, b // 2::b][:xs[-1].shape[-2], :xs[-1].shape[-1]].astype(np.int16))
                 spots = meta[k]["spots"] if k < len(meta) else []
                 depths.append({s["label"]: s["depth"] for s in spots})
                 k += 1
                 if limit and len(xs) >= limit:
-                    return _stack(xs, ys, insts, depths)
-    return _stack(xs, ys, insts, depths)
+                    return _stack(xs, ys, insts, depths, ws)
+    return _stack(xs, ys, insts, depths, ws)
 
 
-def _stack(xs, ys, insts, depths):
-    return (np.stack(xs), np.stack(ys)[:, None], np.stack(insts), depths)
+LAST_WEIGHTS = None  # pixel weights of the last load_shards call (None: all ones)
+
+
+def _stack(xs, ys, insts, depths, ws):
+    """Also sets LAST_WEIGHTS (N,1,h,w) when any shard had an ignore mask."""
+    global LAST_WEIGHTS
+    Y = np.stack(ys)[:, None]
+    LAST_WEIGHTS = None
+    if any(w.ndim == 2 for w in ws):
+        LAST_WEIGHTS = np.stack([np.broadcast_to(w, Y.shape[-2:]) if w.ndim == 1 else w for w in ws])[:, None]
+        LAST_WEIGHTS = np.ascontiguousarray(LAST_WEIGHTS, dtype=np.float32)
+    return (np.stack(xs), Y, np.stack(insts), depths)
 
 
 def sample_weights(depths, faint_depth, factor):
@@ -99,8 +123,9 @@ class SpotDataset(torch.utils.data.Dataset):
     noise, which makes every spot fainter relative to the background while
     keeping its label, teaching the network to call fainter spots."""
 
-    def __init__(self, X, Y, augment=True, noise_prob=0.0, noise_max=0.0, seed=0):
+    def __init__(self, X, Y, augment=True, noise_prob=0.0, noise_max=0.0, seed=0, W=None):
         self.X, self.Y = X, Y
+        self.W = W if W is not None else np.ones((len(X), 1, 1, 1), np.float32)
         self.augment = augment
         self.noise_prob, self.noise_max = noise_prob, noise_max
         self.rng = np.random.default_rng(seed)
@@ -109,12 +134,12 @@ class SpotDataset(torch.utils.data.Dataset):
         return len(self.X)
 
     def __getitem__(self, i):
-        x, y = self.X[i], self.Y[i]
+        x, y, w = self.X[i], self.Y[i], self.W[i]
         if self.augment:
             if self.rng.random() < 0.5:
-                x, y = flip(x, (-1,)), y[..., ::-1]
+                x, y, w = flip(x, (-1,)), y[..., ::-1], w[..., ::-1]
             if self.rng.random() < 0.5:
-                x, y = x[..., ::-1, :], y[..., ::-1, :]
+                x, y, w = x[..., ::-1, :], y[..., ::-1, :], w[..., ::-1, :]
             if self.noise_max > 0 and self.rng.random() < self.noise_prob:
                 s = self.rng.uniform(0, self.noise_max)
                 # independent noise in every channel (the two scans' noise is independent too)
@@ -122,7 +147,9 @@ class SpotDataset(torch.utils.data.Dataset):
                 if self.rng.random() < 0.5:  # extra scan-line offsets too
                     x = x + self.rng.normal(0, s, (x.shape[0], x.shape[-2], 1)).astype(np.float32)
                 x = (x / np.sqrt(1 + s * s)).astype(np.float32)  # keep unit pixel noise, as prepare() would
-        return torch.from_numpy(np.ascontiguousarray(x)), torch.from_numpy(np.ascontiguousarray(y))
+        w = np.broadcast_to(w, y.shape)
+        return (torch.from_numpy(np.ascontiguousarray(x)), torch.from_numpy(np.ascontiguousarray(y)),
+                torch.from_numpy(np.ascontiguousarray(w)))
 
 
 def object_recall(prob, inst, depths, thr=0.5, cover=0.3,
