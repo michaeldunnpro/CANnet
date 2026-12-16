@@ -36,22 +36,16 @@ python unet_torch/predict.py 3 --bin 4          # 10 nm zooms
 
 ### Current in each region
 
-`predict.py` writes one row per predicted region to `spots.csv`, including a current read-off
-(all in nA, from the raw current map, Trace and Retrace averaged):
+`predict.py` writes `spots.csv` with one row per predicted spot (an image can hold several):
 
 | Column | Meaning |
 |---|---|
-| `mean_current_nA` | mean current over the region |
-| `unc_repeat_nA` | standard error from the repeated scans that were averaged (Trace and Retrace of each frame: 4 per bias, 2 with `--per-frame`); catches drift between scans |
-| `unc_noise_nA` | noise of a mean over this region's shape: the region is placed at 64 random spots on the half Trace − Retrace map and the spread of those means is taken; catches correlated noise and scan-line streaks |
-| `unc_border_nA` | half the change in the mean when the border moves out or in by 1 px |
-| `unc_total_nA` | the larger of the first two, added in quadrature to the border term |
-| `std_in_region_nA` | pixel spread inside the region (how uneven the spot is, not an error) |
-| `background_nA`, `contrast_nA`, `unc_contrast_nA` | mean in a ring 3–8 px outside the region (other spots excluded), the region minus that, and its uncertainty |
-| `current_density_A_cm2`, `unc_density_A_cm2` | only with `--tip-radius-nm R`: mean current over the tip contact area πR² |
+| `image`, `source`, `bias` | the image (one per bias, or per frame with `--per-frame`), dataset and bias (V) |
+| `x_nm`, `y_nm` | spot centroid |
+| `mean_current_nA` | mean current over the spot region (Trace and Retrace averaged) |
+| `unc_noise_nA` | noise of that mean: the region is placed at 64 random spots on the half Trace − Retrace map (spots cancel there, noise and scan-line streaks stay) and the robust spread of those means is taken |
 
-The absolute current can drift between frames at the same bias (up to ~0.4 nA at +1.5 V in D1),
-which shows up in `unc_repeat_nA`; the contrast against the local background is much steadier.
+Each spot is treated as an independent measurement, also when several share an image or a bias.
 
 The numpy weights load unchanged. `predict.py --weights unet/weights/unet_spots_v1.npz` reproduces
 the numpy model's output: logits agree to 2e-6, and on D2 both give the same 63 spots and a median
