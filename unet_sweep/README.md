@@ -39,12 +39,18 @@ The neighbouring frames are found in the dataset automatically. Output, in
 `unet_output/sweep_predictions/`:
 
 - `spots.csv`: one row per spot with `image`, `source`, `bias`, `x_nm`, `y_nm`, `area_nm2`,
-  `eq_diam_nm` (diameter of the circle with the same area), `mean_current_nA`, `unc_noise_nA`,
-  and the image's `background_nA`, `unc_background_nA`.
+  `eq_diam_nm` (diameter of the circle with the same area), `mean_current_nA`, `unc_total_nA`,
+  and the image's `background_nA`, `unc_total_background_nA`.
 - `background.csv`: one row per image, also images without spots: the mean current outside all
   detected spots (each spot grown by `--bg-margin-px`, default 3, to leave out its tails), its
-  noise, and the fraction of the image it covers. The noise treats each scan line of the half
-  Trace − Retrace map as one independent sample.
+  total uncertainty, and the fraction of the image it covers.
+- Uncertainties: each `unc_total` is two components added in quadrature,
+  `sqrt(noise² + repeat²)`. *Noise* is pixel noise and scan-line streaks within the image,
+  measured on the half Trace − Retrace map (spots: the region moved to 64 random places;
+  background: each scan line one independent sample). *Repeat* is the frame-to-frame
+  repeatability: the same mean taken in each of the frames at that bias (two runs), standard
+  error `std / sqrt(n)`, i.e. half their difference for two frames. Repeat is 0 with
+  `--per-frame`. Only the total is written.
 - overlays per image and per dataset.
 
 ## Files

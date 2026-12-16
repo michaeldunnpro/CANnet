@@ -14,10 +14,12 @@ pixels above --threshold-low) and overlays. Outputs:
 
   spots.csv       one row per spot: image, source, bias, x_nm, y_nm, area_nm2,
                   eq_diam_nm (diameter of a circle of that area), mean_current_nA,
-                  unc_noise_nA, background_nA, unc_background_nA
+                  unc_total_nA, background_nA, unc_total_background_nA
+                  (unc_total = pixel/line noise and frame-to-frame repeatability
+                  added in quadrature; see the comment above repeat_unc)
   background.csv  one row per image (also images without spots): mean current
                   outside all detected spots (--bg-margin-px around each left out),
-                  its noise, and the fraction of the image it covers
+                  its total uncertainty, and the fraction of the image it covers
 """
 from __future__ import annotations
 
@@ -187,52 +189,90 @@ def sweep_neighbours(images, k):
     return out
 
 
-def region_current(img, reg):
-    """Mean current over one predicted region and its noise (both nA).
+# --------------------------------------------------------------------------
+# Uncertainties of a mean current (all in nA)
+#
+# Two independent components are estimated for every mean current, and only
+# their sum in quadrature is written to the CSV files:
+#
+#   noise   pixel noise and scan-line streaks inside one image, measured on the
+#           half Trace - Retrace map (the spots cancel there, the noise does not)
+#   repeat  frame-to-frame repeatability: each bias has two frames (two runs);
+#           the same mean is taken in every frame and the standard error of
+#           those per-frame means is used, std(ddof=1) / sqrt(n_frames). For the
+#           usual two frames this is half their difference. It holds tip-state
+#           changes and drift between the runs, which the noise term cannot see,
+#           and is usually the larger of the two at forward bias. With
+#           --per-frame (one frame per image) it is 0.
+#
+#   total = sqrt(noise**2 + repeat**2)
+# --------------------------------------------------------------------------
 
-    mean_current_nA  mean of the averaged current map (Trace and Retrace) over the region
-    unc_noise_nA     noise of a mean over this region's shape: the region is moved to 64
-                     random places on the half Trace - Retrace difference map (spots
-                     cancel there; pixel noise and scan-line streaks stay) and the robust
-                     spread of those means is taken. Each spot is treated as an
-                     independent measurement.
+def repeat_unc(img, mask):
+    """Frame-to-frame (repeat) uncertainty of the mean over mask: standard error of
+    the per-frame means. 0 when the image holds a single frame."""
+    maps = getattr(img, "frame_maps", None) or []
+    if len(maps) < 2:
+        return 0.0
+    m = np.array([np.asarray(f, float)[mask].mean() for f in maps])
+    return float(m.std(ddof=1) / np.sqrt(len(m)))
+
+
+def region_current(img, reg):
+    """Mean current over one predicted region and its total uncertainty (both nA).
+
+    mean_current_nA  mean of the averaged current map (Trace and Retrace, all frames at
+                     this bias) over the region
+    unc_total_nA     sqrt(noise**2 + repeat**2), see the block above:
+                       noise  - the region is moved to 64 random places on the half
+                                Trace - Retrace map and the robust spread of those
+                                means is taken (noise of a mean over this region's shape)
+                       repeat - standard error of the region's mean over the frames
+                     Each spot is treated as an independent measurement.
     """
     mean = float(img.raw[reg].mean())
-    noise = float("nan")
+    noise = 0.0
     if img.trace is not None and img.retrace is not None:
         d = 0.5 * (np.asarray(img.trace, float) - np.asarray(img.retrace, float))
         shifts = np.random.default_rng(0).integers(0, d.shape, size=(64, 2))
         noise = cm.robust_std([d[np.roll(reg, tuple(v), (0, 1))].mean() for v in shifts])
-    return dict(mean_current_nA=mean, unc_noise_nA=noise)
+    repeat = repeat_unc(img, reg)
+    return dict(mean_current_nA=mean, unc_total_nA=float(np.hypot(noise, repeat)))
 
 
 def background_current(img, lab, margin_px=3):
-    """Mean current of one image outside every detected spot (both nA).
+    """Mean current of one image outside every detected spot and its total uncertainty (nA).
 
-    background_nA      mean of the averaged current map over all pixels that are more
-                       than margin_px from any detected spot (so spot tails are left out)
-    unc_background_nA  noise of that mean, from the half Trace - Retrace map like the spot
-                       noise. The background covers almost the whole image, so moving it
-                       around (as for the spots) would give the same mean every time;
-                       instead each scan line counts as one independent sample: the spread
-                       of the per-line noise means over the background / sqrt(lines)
+    background_nA            mean of the averaged current map over all pixels that are
+                             more than margin_px from any detected spot (spot tails left out)
+    unc_total_background_nA  sqrt(noise**2 + repeat**2), see the block above:
+                               noise  - from the half Trace - Retrace map, but the
+                                        background covers almost the whole image, so it
+                                        cannot be moved around as for the spots; instead
+                                        each scan line is one independent sample: the
+                                        spread of the per-line noise means over the
+                                        background / sqrt(lines)
+                               repeat - standard error of the background mean over the
+                                        frames (same pixels in every frame)
     """
     spots = lab > 0
     if margin_px > 0 and spots.any():
         spots = ndimage.binary_dilation(spots, iterations=margin_px)
     bg = ~spots
     if not bg.any():
-        return dict(background_nA=float("nan"), unc_background_nA=float("nan"), background_frac=0.0)
+        return dict(background_nA=float("nan"), unc_total_background_nA=float("nan"), background_frac=0.0)
     mean = float(img.raw[bg].mean())
-    unc = float("nan")
+    noise = 0.0
     if img.trace is not None and img.retrace is not None:
         d = 0.5 * (np.asarray(img.trace, float) - np.asarray(img.retrace, float))
         n = bg.sum(axis=1)
         lines = n >= 8
         if lines.sum() >= 3:
             line_means = (d * bg).sum(axis=1)[lines] / n[lines]
-            unc = float(line_means.std(ddof=1) / np.sqrt(lines.sum()))
-    return dict(background_nA=mean, unc_background_nA=unc, background_frac=float(bg.mean()))
+            noise = float(line_means.std(ddof=1) / np.sqrt(lines.sum()))
+    repeat = repeat_unc(img, bg)
+    return dict(background_nA=mean, unc_total_background_nA=float(np.hypot(noise, repeat)),
+                background_frac=float(bg.mean()))
 
 
 def main(argv=None):
@@ -295,7 +335,7 @@ def main(argv=None):
                        touches_edge=bool(reg[0].any() or reg[-1].any() or reg[:, 0].any() or reg[:, -1].any()),
                        halfmax_good="", iou_halfmax="")
             row.update(region_current(img, reg))
-            row.update(background_nA=bgc["background_nA"], unc_background_nA=bgc["unc_background_nA"])
+            row.update(background_nA=bgc["background_nA"], unc_total_background_nA=bgc["unc_total_background_nA"])
             best = max(refs, key=lambda mr: cm.iou(reg, mr[1]), default=None)
             if best is not None and cm.iou(reg, best[1]) > 0:
                 row["halfmax_good"] = best[0]["good"]
@@ -307,10 +347,10 @@ def main(argv=None):
                 ks = ks[ks > 0]
                 ious.append(max([cm.iou(lab == k, reg) for k in ks], default=0.0))
         sizes = ", ".join(f"{r['eq_diam_nm']:.1f}" for r in rows[start:])
-        currents = ", ".join(f"{r['mean_current_nA']:.3g} ± {r['unc_noise_nA']:.2g}" for r in rows[start:])
+        currents = ", ".join(f"{r['mean_current_nA']:.3g} ± {r['unc_total_nA']:.2g}" for r in rows[start:])
         print(f"  {img.name}: {lab.max()} spot(s)"
               + (f", sizes {sizes} nm, mean current {currents} nA" if sizes else "")
-              + f"; background {bgc['background_nA']:.3g} ± {bgc['unc_background_nA']:.2g} nA")
+              + f"; background {bgc['background_nA']:.3g} ± {bgc['unc_total_background_nA']:.2g} nA")
         if n_img < args.max_figures:
             figure(img, flat, prob, lab, refs, out / f"{img.name}.png", args.show)
         per_src.setdefault(img.source, []).append((img, flat, lab, refs))
@@ -331,13 +371,13 @@ def main(argv=None):
 
     with open(out / "spots.csv", "w", newline="") as fh:
         keys = ["image", "source", "bias", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
-                "mean_current_nA", "unc_noise_nA", "background_nA", "unc_background_nA"]
+                "mean_current_nA", "unc_total_nA", "background_nA", "unc_total_background_nA"]
         w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in rows:
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
     with open(out / "background.csv", "w", newline="") as fh:  # one row per image, also without spots
-        keys = ["image", "source", "bias", "n_spots", "background_nA", "unc_background_nA", "background_frac"]
+        keys = ["image", "source", "bias", "n_spots", "background_nA", "unc_total_background_nA", "background_frac"]
         w = csv.DictWriter(fh, keys)
         w.writeheader()
         for r in bg_rows:
