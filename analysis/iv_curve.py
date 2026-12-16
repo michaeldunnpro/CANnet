@@ -2,17 +2,17 @@
 """I-V curve of one defect from the neighbouring-bias U-Net read-off.
 
     python analysis/iv_curve.py 1 2 --xy 55 55            # defect near (55, 55) nm in D1 and D2
-    python analysis/iv_curve.py 1 2 --xy 22 26 --pred-dir unet_output/sweep_predictions_iv
+    python analysis/iv_curve.py 1 2 --xy 22 26 --rerun   # re-run the U-Net first
 
-For every dataset: runs unet_sweep/predict.py (unless its spots.csv/background.csv are
-already in --pred-dir/<dataset>), takes the detected spots within --radius-nm of --xy,
+For every dataset: uses out/<dataset>/quant/spots.csv and background.csv (from
+./afm.sh run or unet/predict.py; runs unet/predict.py first if they are missing), takes the detected spots within --radius-nm of --xy,
 re-centres on their median position and follows the defect through the sweep. At each
 bias the spot current is the mean over a fixed disk (median detected diameter) at the
 detected position, or at the position interpolated over bias where the U-Net found no
 spot, so every bias gets a point with the same footprint. Background is predict.py's
 background_nA (mean outside all detected spots).
 
-Uncertainties (only totals are written; all from unet_sweep/predict.py):
+Uncertainties (only totals are written; all from unet/predict.py):
   unc_total_spot_nA        sqrt(noise**2 + repeat**2) of the disk mean. noise = pixel/line
                            noise from the half Trace - Retrace map; repeat = frame-to-frame
                            repeatability, the standard error of the disk mean over the two
@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(REPO / "unet_sweep"), str(REPO / "synthetic")]
+sys.path[:0] = [str(REPO / "unet"), str(REPO / "synthetic")]
 import common as cm  # noqa: E402
 import predict  # noqa: E402
 
@@ -47,12 +47,12 @@ def parse_args(argv=None):
     p.add_argument("--xy", type=float, nargs=2, required=True, metavar=("X_NM", "Y_NM"),
                    help="rough defect position (x_nm, y_nm as in spots.csv)")
     p.add_argument("--radius-nm", type=float, default=10.0, help="match radius around the defect")
-    p.add_argument("--pred-dir", default=str(REPO / "unet_output" / "sweep_predictions_iv"),
-                   help="where predict.py writes (or has written) <dataset>/spots.csv")
+    p.add_argument("--pred-dir", default=None,
+                   help="folder holding <dataset>/quant/spots.csv (default: out/, as ./afm.sh run writes it)")
     p.add_argument("--weights", default=None, help="passed to predict.py")
     p.add_argument("--rerun", action="store_true", help="run predict.py even if its CSVs exist")
     p.add_argument("--ratio-min-pA", type=float, default=3.0)
-    p.add_argument("--out", default=str(REPO / "unet_output" / "iv_curve"))
+    p.add_argument("--out", default=str(REPO / "out" / "iv_curve"))
     p.add_argument("--show", action="store_true")
     return p.parse_args(argv)
 
@@ -64,8 +64,8 @@ def disk_mask(im, x, y, diam):
 
 
 def track(src, pred, xy, radius, ratio_min):
-    spots = pd.read_csv(pred / "spots.csv")
-    bg = pd.read_csv(pred / "background.csv").set_index("image")
+    spots = pd.read_csv(pred / "quant" / "spots.csv")
+    bg = pd.read_csv(pred / "quant" / "background.csv").set_index("image")
     near = spots[np.hypot(spots.x_nm - xy[0], spots.y_nm - xy[1]) < radius]
     if near.empty:
         sys.exit(f"{src}: no detected spot within {radius} nm of {xy}")
@@ -164,9 +164,8 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     tables = []
     for src in args.sources:
-        tag = cm._ibw_paths(str(src))[0]
-        pred = Path(args.pred_dir) / tag
-        if args.rerun or not (pred / "spots.csv").exists():
+        pred = Path(args.pred_dir) / cm.dataset_name(src) if args.pred_dir else cm.out_dir(src)
+        if args.rerun or not (pred / "quant" / "spots.csv").exists():
             argv_p = [str(src), "--out", str(pred), "--max-figures", "0"]
             if args.weights:
                 argv_p += ["--weights", args.weights]
