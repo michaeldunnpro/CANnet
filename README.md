@@ -61,3 +61,14 @@ two sets of trained weights, plain and sensitivity-tuned. See
 python unet_torch/train.py                # or --sensitive
 python unet_torch/predict.py 1 --bias 1.0 # or --sensitive
 ```
+
+## Neighbouring-bias U-Net (`unet_sweep/`)
+
+A U-Net that takes each image with the frames at the neighbouring biases (bias ± 0.1 V) as extra
+input channels, with an optional false-spot penalty in the loss. `train_sweep.sh` makes the data
+and trains it. See [unet_sweep/README.md](unet_sweep/README.md).
+
+```bash
+./train_sweep.sh                      # FP_WEIGHT=10 SEED=1 ./train_sweep.sh for variants
+python unet_sweep/predict.py 2
+```
