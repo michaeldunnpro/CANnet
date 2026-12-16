@@ -99,6 +99,8 @@ def parse_args(argv=None):
                    help="randomise backgrounds further: rescaling (other scan sizes), a simulated "
                         "atomic lattice, slow undulations, correlated noise, tip-change steps and "
                         "drift shear")
+    g.add_argument("--broad-parts", default="zoom,lattice,undulation,correlated,step,drift",
+                   help="which --broad randomisations to use (comma-separated)")
     g = p.add_argument_group("bias sweeps")
     g.add_argument("--sweep", type=int, default=0,
                    help="also store a stack of this many frames at neighbouring biases (odd, e.g. 3): "
@@ -300,12 +302,12 @@ def background(bgs, size, rng, args, rng_diff=None):
     return np.ascontiguousarray(img), diff, bg["id"], extra
 
 
-def broaden(img, rng):
+def broaden(img, rng, parts=("zoom", "lattice", "undulation", "correlated", "step", "drift")):
     """Extra background variety (--broad); img is in pixel-noise units. Draws
     from its own generator so the rest of the image stays reproducible."""
     size = img.shape[0]
     extra = {}
-    if rng.random() < 0.4:  # other scan sizes / pixel scales: rescale, then restore unit pixel noise
+    if "zoom" in parts and rng.random() < 0.4:  # other scan sizes / pixel scales: rescale, then restore unit pixel noise
         z = float(np.exp(rng.uniform(np.log(0.6), np.log(1.7))))
         sub = ndimage.zoom(img, z, order=1)
         if sub.shape[0] < size:
@@ -316,28 +318,28 @@ def broaden(img, rng):
         img = img / hp
         extra["zoom"] = round(z, 2)
     yy, xx = np.mgrid[:size, :size].astype(float)
-    if rng.random() < 0.3:  # atomic lattice: three plane waves at 120 degrees
+    if "lattice" in parts and rng.random() < 0.3:  # atomic lattice: three plane waves at 120 degrees
         period, ang, amp = rng.uniform(3, 14), rng.uniform(0, np.pi), rng.uniform(0.2, 1.5)
         lat = sum(np.cos(2 * np.pi / period * (xx * np.cos(ang + k * 2 * np.pi / 3) + yy * np.sin(ang + k * 2 * np.pi / 3)))
                   for k in range(3))
         img = img + amp * lat / 3
         extra["lattice"] = [round(period, 1), round(amp, 2)]
-    if rng.random() < 0.3:  # slow undulations of the background current
+    if "undulation" in parts and rng.random() < 0.3:  # slow undulations of the background current
         sig, amp = rng.uniform(15, 60), rng.uniform(1, 4)
         u = ndimage.gaussian_filter(rng.normal(size=img.shape), sig)
         img = img + amp * u / (u.std() or 1)
         extra["undulation"] = round(amp, 2)
-    if rng.random() < 0.3:  # spatially correlated noise
+    if "correlated" in parts and rng.random() < 0.3:  # spatially correlated noise
         sig, amp = rng.uniform(0.7, 2.0), rng.uniform(0.3, 1.0)
         c = ndimage.gaussian_filter(rng.normal(size=img.shape), sig)
         img = img + amp * c / (c.std() or 1)
         extra["correlated_noise"] = round(amp, 2)
-    if rng.random() < 0.15:  # tip change: the current level jumps from one scan line on
+    if "step" in parts and rng.random() < 0.15:  # tip change: the current level jumps from one scan line on
         j = rng.integers(size // 8, size - size // 8)
         img = img.copy()
         img[j:] += rng.normal(0, 3)
         extra["tip_step_row"] = int(j)
-    if rng.random() < 0.2:  # thermal drift: lines shifted progressively along the fast axis
+    if "drift" in parts and rng.random() < 0.2:  # thermal drift: lines shifted progressively along the fast axis
         shift = rng.uniform(-6, 6)
         img = np.stack([ndimage.shift(row, shift * i / size, order=1, mode="reflect") for i, row in enumerate(img)])
         extra["drift_px"] = round(shift, 1)
@@ -382,7 +384,7 @@ def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng, rng_diff=None):
     size = args.size
     img, diff, bg_id, extra = background(bgs, size, rng, args, rng_diff)
     if args.broad:
-        img, more = broaden(img, rng_diff)
+        img, more = broaden(img, rng_diff, args.broad_parts.split(","))
         extra.update(more)
     canvas = np.zeros_like(img)
     labels = np.zeros(img.shape, np.uint8)

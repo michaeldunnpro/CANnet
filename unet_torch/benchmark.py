@@ -33,6 +33,8 @@ Real data (default thresholds, full resolution)
                        through the sweep, so this counts faint real detections
                        even where the classical detector gives no label
   D2_off               predicted regions away from both defects (likely false)
+  D2f_hits, D2f_off    the same on the 82 single D2 frames (--frames): noisier
+                       than the averages, so a stricter test of faint detection
 """
 from __future__ import annotations
 
@@ -59,7 +61,7 @@ FLIPS = [(), (-1,), (-2,), (-2, -1)]
 DEFECT_RADIUS_PX = 20
 FIELDS = ["model", "arch", "in_ch", "params", "epoch", "recall", "recall_faint", "recall_lt1.5", "false_per_img",
           "iou_deep", "iou_faint", "dice", "faint@0.25fp", "faint@0.1fp", "peak_faint@0.25fp", "peak_faint@0.1fp",
-          "D1_iou", "D1_missed", "D1_hits", "D1_off", "D2_iou", "D2_missed", "D2_hits", "D2_off"]  # a region within this distance of a defect position counts as on it
+          "D1_iou", "D1_missed", "D1_hits", "D1_off", "D2_iou", "D2_missed", "D2_hits", "D2_off", "D2f_hits", "D2f_off"]  # a region within this distance of a defect position counts as on it
 
 
 class Ensemble(torch.nn.Module):
@@ -242,6 +244,45 @@ def real_cache(path):
     return out
 
 
+def frame_cache(path):
+    """Single frames of D2 (Trace and Retrace averaged, frames not): noisier
+    than the per-bias averages, so defect hits there probe faint detection."""
+    path = Path(path)
+    if path.exists():
+        return pickle.loads(path.read_bytes())
+    import common as cm
+    items = []
+    for img in cm.load_images([2], average=False):
+        flat, _, _ = cm.flatten_and_detect(img, cm.default_fwhm_nm(img))
+        items.append(dict(name=img.name, bias=img.bias, flat=flat.astype(np.float32)))
+    items.sort(key=lambda it: (it["bias"], it["name"]))
+    path.write_bytes(pickle.dumps(items))
+    return items
+
+
+def score_frames(net, meta, frames, defects, high=C.THRESHOLD, low=C.THRESHOLD_LOW, min_area=C.MIN_AREA_PX):
+    """D2 single-frame defect hits (of 2 x n frames) and off-defect regions."""
+    b = meta.get("bin", 2)
+    if meta.get("sweep", False):
+        K = net.config["in_ch"]
+        h = K // 2  # two frames per bias: the same frame at the neighbouring bias is 2 places away
+        X = np.stack([prepare_stack([frames[min(max(i + 2 * d, 0), len(frames) - 1)]["flat"] for d in range(-h, h + 1)], b)
+                      for i in range(len(frames))])
+    else:
+        X = np.stack([prepare(it["flat"], b)[None] for it in frames])
+    probs = predict(net, X)
+    hits = off = 0
+    for it, p in zip(frames, probs):
+        p = ndimage.zoom(p, b, order=1)[:it["flat"].shape[0], :it["flat"].shape[1]]
+        lab = hysteresis(p, high, low, min_area)
+        if lab.max():
+            cents = ndimage.center_of_mass(lab > 0, lab, np.arange(1, lab.max() + 1))
+            near = [[np.hypot(c[0] - d[0], c[1] - d[1]) < DEFECT_RADIUS_PX for d in defects] for c in cents]
+            hits += sum(any(n[j] for n in near) for j in range(len(defects)))
+            off += sum(not any(n) for n in near)
+    return dict(D2f_hits=hits, D2f_off=off)
+
+
 def score_real(net, meta, cache, high=C.THRESHOLD, low=C.THRESHOLD_LOW, min_area=C.MIN_AREA_PX):
     b = meta.get("bin", 2)
     two = net.config["in_ch"] == 2 and not meta.get("sweep", False)
@@ -311,10 +352,13 @@ def main(argv=None):
     p.add_argument("--out", default=None, help="append rows to this CSV")
     p.add_argument("--no-real", action="store_true")
     p.add_argument("--matched-filter", action="store_true", help="also score the classical matched filter")
+    p.add_argument("--frames", action="store_true",
+                   help="also count defect hits on the 82 single D2 frames (D2f_hits / D2f_off)")
     a = p.parse_args(argv)
     torch.set_num_threads(max(1, torch.get_num_threads()))
     val = {}
     cache = None if a.no_real else real_cache(a.cache)
+    frames = None
     rows = []
     if a.matched_filter:
         X, Y, inst, dep = load_shards(a.val, 2)
@@ -347,6 +391,9 @@ def main(argv=None):
         row.update(peak_curve(probs, inst, dep))
         if cache is not None:
             row.update(score_real(net, meta, cache))
+            if a.frames:
+                frames = frames or frame_cache(Path(a.cache).with_name("real_frames_D2.pkl"))
+                row.update(score_frames(net, meta, frames, cache["defects"]["D2"]))
         rows.append(row)
         print(" ".join(f"{k}={v:.3f}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()), flush=True)
     if a.out:
