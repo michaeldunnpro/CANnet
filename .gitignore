@@ -2,3 +2,4 @@ blob_fit_output/
 __pycache__/
 synthetic_output/
 unet_output/
+runs/

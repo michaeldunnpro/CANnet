@@ -29,8 +29,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import config as C  # noqa: E402
 from data import SpotDataset, load_shards, object_recall, sample_weights  # noqa: E402
-from losses import make_loss  # noqa: E402
-from model import UNet, load_numpy_weights  # noqa: E402
+from archs import ARCHS, build, load_model, save_model  # noqa: E402
+from losses import LOSSES, make_loss  # noqa: E402
+from model import load_numpy_weights  # noqa: E402
 
 
 def parse_args(argv=None):
@@ -47,7 +48,16 @@ def parse_args(argv=None):
     p.add_argument("--epochs", type=int, default=C.EPOCHS)
     p.add_argument("--batch", type=int, default=C.BATCH_SIZE)
     p.add_argument("--lr", type=float, default=C.LR)
-    p.add_argument("--loss", default=C.LOSS, choices=["bce_dice", "bce_tversky"])
+    p.add_argument("--loss", default=C.LOSS, choices=LOSSES)
+    p.add_argument("--arch", default="unet", choices=list(ARCHS), help="architecture (see archs.py)")
+    p.add_argument("--base", type=int, default=C.BASE_CHANNELS, help="channels of the first level")
+    p.add_argument("--seed", type=int, default=C.SEED)
+    p.add_argument("--two-channel", action="store_true",
+                   help="input the image and the Trace - Retrace difference (needs shards with diffs)")
+    p.add_argument("--sweep", action="store_true",
+                   help="input the frames at neighbouring biases as channels (shards from make_synthetic.py --sweep)")
+    p.add_argument("--init-encoder", default=None,
+                   help="copy matching weights (e.g. a pretext model from pretrain_n2n.py) before training")
     p.add_argument("--faint-oversample", type=float, default=C.FAINT_OVERSAMPLE)
     p.add_argument("--noise-prob", type=float, default=C.NOISE_AUG_PROB)
     p.add_argument("--select-by", default=C.SELECT_BY, choices=["dice", "faint_recall"])
@@ -128,24 +138,26 @@ def main(argv=None):
     args = parse_args(argv)
     C.setup_threads()
     device = C.get_device(args.device)
-    torch.manual_seed(C.SEED)
+    torch.manual_seed(args.seed)
     print(f"device: {device}")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    X, Y, inst, depths = load_shards(args.train, C.BIN, args.limit)
+    X, Y, inst, depths = load_shards(args.train, C.BIN, args.limit, args.two_channel, args.sweep)
+    import data as _data
+    W = _data.LAST_WEIGHTS
     if args.val:
-        Xv, Yv, instv, depv = load_shards(args.val, C.BIN)
+        Xv, Yv, instv, depv = load_shards(args.val, C.BIN, two_channel=args.two_channel, sweep=args.sweep)
     else:
         n = max(1, len(X) // 10)
         X, Xv, Y, Yv = X[:-n], X[-n:], Y[:-n], Y[-n:]
         inst, instv, depths, depv = inst[:-n], inst[-n:], depths[:-n], depths[-n:]
     print(f"train {X.shape}, validation {Xv.shape}")
 
-    ds = SpotDataset(X, Y, True, args.noise_prob, C.NOISE_AUG_MAX, C.SEED)
+    ds = SpotDataset(X, Y, True, args.noise_prob, C.NOISE_AUG_MAX, args.seed, W)
     w = sample_weights(depths, C.FAINT_DEPTH, args.faint_oversample)
     sampler = torch.utils.data.WeightedRandomSampler(torch.from_numpy(w), len(ds), replacement=True,
-                                                     generator=torch.Generator().manual_seed(C.SEED))
+                                                     generator=torch.Generator().manual_seed(args.seed))
     dl = torch.utils.data.DataLoader(ds, args.batch, sampler=sampler, num_workers=C.NUM_WORKERS,
                                      drop_last=True, pin_memory=device.type == "cuda")
     n_faint = sum(any(v < C.FAINT_DEPTH for v in d.values()) for d in depths)
@@ -155,11 +167,20 @@ def main(argv=None):
     if args.init and args.init.endswith(".npz"):
         net, _ = load_numpy_weights(args.init)
     elif args.init:
-        net, _ = UNet.load(args.init)
+        net, _ = load_model(args.init)
     else:
-        net = UNet(1, 1, C.BASE_CHANNELS, C.DEPTH, C.GROUPS, C.SEED)
+        net = build(args.arch, in_ch=X.shape[1], out_ch=1, base=args.base, depth=C.DEPTH, groups=C.GROUPS,
+                    seed=args.seed)
+    if args.init_encoder:
+        src = torch.load(args.init_encoder, map_location="cpu", weights_only=False)["state_dict"]
+        own = net.state_dict()
+        same = {k: v for k, v in src.items() if k in own and own[k].shape == v.shape and not k.startswith("head")}
+        own.update(same)
+        net.load_state_dict(own)
+        print(f"initialised {len(same)} of {len(own)} tensors from {args.init_encoder}")
     net.to(device)
-    print(f"U-Net: {sum(p.numel() for p in net.parameters()):,} parameters")
+    print(f"{net.config.get('arch', 'unet')}: {sum(p.numel() for p in net.parameters()):,} parameters, "
+          f"{X.shape[1]} input channel(s)")
     loss_fn = make_loss(args.loss, C.TVERSKY_ALPHA, C.TVERSKY_BETA, C.POS_WEIGHT)
     print(f"loss {args.loss}, faint oversampling {args.faint_oversample:g}x, noise augmentation p={args.noise_prob:g}, "
           f"checkpoint by {args.select_by}")
@@ -172,14 +193,15 @@ def main(argv=None):
     use_amp = C.AMP and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
-    rows, best, start = [], -1.0, time.time()
+    rows, best, start = [], -float("inf"), time.time()
     for epoch in range(1, args.epochs + 1):
         net.train()
         tl, n = 0.0, 0
-        for x, y in dl:
+        for x, y, w in dl:
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            w = w.to(device, non_blocking=True) if W is not None else None
             with torch.autocast(device.type, enabled=use_amp):
-                loss = loss_fn(net(x), y)
+                loss = loss_fn(net(x), y, w) if w is not None else loss_fn(net(x), y)
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.unscale_(opt)
@@ -200,14 +222,15 @@ def main(argv=None):
               f"false regions/img {ev['false_regions_per_image']:.2f}  {row['minutes']:.1f} min\n"
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
-                    loss=args.loss, train_dirs=args.train, val_dirs=args.val)
-        net.save(out / "last.pt", **meta)
+                    loss=args.loss, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
+                    sweep=args.sweep)
+        save_model(net, out / "last.pt", **meta)
         score = ev["faint_recall"] if args.select_by == "faint_recall" else ev["dice"]
         if ev["false_regions_per_image"] > C.MAX_FALSE_REGIONS:
             score -= 10  # only epochs with few false regions compete on recall
         if score > best:
             best = score
-            net.save(out / "weights.pt", **meta)
+            save_model(net, out / "weights.pt", **meta)
             print(f"    saved {out / 'weights.pt'} ({args.select_by} {score:.3f})")
         with open(out / "log.csv", "w", newline="") as fh:
             wr = csv.DictWriter(fh, list(rows[0]))
