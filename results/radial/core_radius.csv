@@ -1,0 +1,7 @@
+dataset,defect,r_core_nm,r_core_err_nm,bias_V_max_z,channel,repeat,z_max,surface_kind,method,r_core_negV_nm,r_core_negV_err_nm,bias_V_negV,channel_negV,repeat_negV,z_negV,block_rows
+1,A,2.7131,0.0977221,1.8,trace,0,-60.9662,same_rows,half_contrast_at_max_abs_z,2.41978,0.333799,-0.3,retrace,1,7.79501,16
+1,B,4.67454,0.242501,1.3,trace,0,-43.5475,same_rows,half_contrast_at_max_abs_z,6.40526,0.469963,-2,retrace,0,-8.39163,16
+2,A,3.14337,0.12147,2,retrace,1,-57.1525,same_rows,half_contrast_at_max_abs_z,2.04952,0.174297,-2,trace,0,-12.453,16
+2,B,4.49667,0.223961,2,retrace,1,-51.4265,same_rows,half_contrast_at_max_abs_z,7.99815,0.249439,-2,trace,1,-30.0217,16
+3,C,2.43267,0.182245,1.4,retrace,0,-30.4253,frame_edge,half_contrast_at_max_abs_z,1.49065,0.438498,-0.4,retrace,0,5.3615,16
+4,C,1.68483,0.141057,1.3,trace,1,-13.5904,frame_edge,half_contrast_at_max_abs_z,1.7417,0.216671,-0.6,trace,1,8.91441,16

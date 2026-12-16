@@ -1,0 +1,264 @@
+{
+ "n_cases": 320,
+ "seed": 0,
+ "n_defect_fits": 640,
+ "n_failed": 0,
+ "extractor": "radial.core_current",
+ "dbic_threshold": 6.0,
+ "block_rows": 16,
+ "n_boot": 2000,
+ "frame": "simulate.default_surface_iv(MEASURED_ZERO_BIAS_NA), CaseRanges(offset_nA=(-0.024, -0.017)), kind=null",
+ "coverage": [
+  {
+   "param": "T",
+   "true_model": "all",
+   "n": 323,
+   "covered": 313,
+   "coverage": 0.9690402476780186,
+   "lo95": 0.9439564266762848,
+   "hi95": 0.9830981465481762
+  },
+  {
+   "param": "T",
+   "true_model": "M1",
+   "n": 97,
+   "covered": 97,
+   "coverage": 1.0,
+   "lo95": 0.9619046107955446,
+   "hi95": 0.9999999999999998
+  },
+  {
+   "param": "T",
+   "true_model": "M1+M2",
+   "n": 121,
+   "covered": 114,
+   "coverage": 0.9421487603305785,
+   "lo95": 0.885388492644203,
+   "hi95": 0.9716976068610899
+  },
+  {
+   "param": "T",
+   "true_model": "M1+M3",
+   "n": 105,
+   "covered": 102,
+   "coverage": 0.9714285714285714,
+   "lo95": 0.9193423526396465,
+   "hi95": 0.9902363378610443
+  },
+  {
+   "param": "dV_V",
+   "true_model": "all",
+   "n": 223,
+   "covered": 210,
+   "coverage": 0.9417040358744395,
+   "lo95": 0.9028285724843327,
+   "hi95": 0.9656188375145389
+  },
+  {
+   "param": "dV_V",
+   "true_model": "M2",
+   "n": 102,
+   "covered": 96,
+   "coverage": 0.9411764705882353,
+   "lo95": 0.8775625496622302,
+   "hi95": 0.9727647318603471
+  },
+  {
+   "param": "dV_V",
+   "true_model": "M1+M2",
+   "n": 121,
+   "covered": 114,
+   "coverage": 0.9421487603305785,
+   "lo95": 0.885388492644203,
+   "hi95": 0.9716976068610899
+  },
+  {
+   "param": "alpha",
+   "true_model": "all",
+   "n": 211,
+   "covered": 206,
+   "coverage": 0.976303317535545,
+   "lo95": 0.9457361554479072,
+   "hi95": 0.9898368434498854
+  },
+  {
+   "param": "alpha",
+   "true_model": "M3",
+   "n": 106,
+   "covered": 102,
+   "coverage": 0.9622641509433962,
+   "lo95": 0.9069644581631097,
+   "hi95": 0.9852293918900578
+  },
+  {
+   "param": "alpha",
+   "true_model": "M1+M3",
+   "n": 105,
+   "covered": 104,
+   "coverage": 0.9904761904761905,
+   "lo95": 0.9480124705673877,
+   "hi95": 0.998316874094947
+  }
+ ],
+ "threshold_scan": [
+  {
+   "dbic_threshold": 2.0,
+   "n": 640,
+   "unique": 638,
+   "not_distinguishable": 2,
+   "wrong_unique": 17,
+   "wrong_rate": 0.02664576802507837,
+   "wrong_rate_hi95": 0.042256230783272015,
+   "set_contains_true": 0.9703125
+  },
+  {
+   "dbic_threshold": 4.0,
+   "n": 640,
+   "unique": 638,
+   "not_distinguishable": 2,
+   "wrong_unique": 11,
+   "wrong_rate": 0.017241379310344827,
+   "wrong_rate_hi95": 0.030607660431143203,
+   "set_contains_true": 0.9796875
+  },
+  {
+   "dbic_threshold": 6.0,
+   "n": 640,
+   "unique": 640,
+   "not_distinguishable": 0,
+   "wrong_unique": 8,
+   "wrong_rate": 0.0125,
+   "wrong_rate_hi95": 0.02447033418066648,
+   "set_contains_true": 0.9875
+  },
+  {
+   "dbic_threshold": 8.0,
+   "n": 640,
+   "unique": 640,
+   "not_distinguishable": 0,
+   "wrong_unique": 8,
+   "wrong_rate": 0.0125,
+   "wrong_rate_hi95": 0.02447033418066648,
+   "set_contains_true": 0.9875
+  },
+  {
+   "dbic_threshold": 10.0,
+   "n": 640,
+   "unique": 640,
+   "not_distinguishable": 0,
+   "wrong_unique": 7,
+   "wrong_rate": 0.0109375,
+   "wrong_rate_hi95": 0.022403214916393875,
+   "set_contains_true": 0.9890625
+  },
+  {
+   "dbic_threshold": 12.0,
+   "n": 640,
+   "unique": 640,
+   "not_distinguishable": 0,
+   "wrong_unique": 7,
+   "wrong_rate": 0.0109375,
+   "wrong_rate_hi95": 0.022403214916393875,
+   "set_contains_true": 0.9890625
+  },
+  {
+   "dbic_threshold": 15.0,
+   "n": 640,
+   "unique": 640,
+   "not_distinguishable": 0,
+   "wrong_unique": 7,
+   "wrong_rate": 0.0109375,
+   "wrong_rate_hi95": 0.022403214916393875,
+   "set_contains_true": 0.9890625
+  },
+  {
+   "dbic_threshold": 20.0,
+   "n": 640,
+   "unique": 640,
+   "not_distinguishable": 0,
+   "wrong_unique": 6,
+   "wrong_rate": 0.009375,
+   "wrong_rate_hi95": 0.020301339425783074,
+   "set_contains_true": 0.990625
+  },
+  {
+   "dbic_threshold": 30.0,
+   "n": 640,
+   "unique": 640,
+   "not_distinguishable": 0,
+   "wrong_unique": 4,
+   "wrong_rate": 0.00625,
+   "wrong_rate_hi95": 0.015959032460196053,
+   "set_contains_true": 0.99375
+  }
+ ],
+ "confusion": [
+  {
+   "true_model": "M0",
+   "M0": 109,
+   "M1": 0,
+   "M2": 0,
+   "M3": 0,
+   "M1+M2": 0,
+   "M1+M3": 0,
+   "not distinguishable": 0
+  },
+  {
+   "true_model": "M1",
+   "M0": 0,
+   "M1": 97,
+   "M2": 0,
+   "M3": 0,
+   "M1+M2": 0,
+   "M1+M3": 0,
+   "not distinguishable": 0
+  },
+  {
+   "true_model": "M2",
+   "M0": 0,
+   "M1": 0,
+   "M2": 95,
+   "M3": 0,
+   "M1+M2": 7,
+   "M1+M3": 0,
+   "not distinguishable": 0
+  },
+  {
+   "true_model": "M3",
+   "M0": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 105,
+   "M1+M2": 0,
+   "M1+M3": 1,
+   "not distinguishable": 0
+  },
+  {
+   "true_model": "M1+M2",
+   "M0": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 0,
+   "M1+M2": 121,
+   "M1+M3": 0,
+   "not distinguishable": 0
+  },
+  {
+   "true_model": "M1+M3",
+   "M0": 0,
+   "M1": 0,
+   "M2": 0,
+   "M3": 0,
+   "M1+M2": 0,
+   "M1+M3": 105,
+   "not distinguishable": 0
+  }
+ ],
+ "figures": [
+  "results\\mechanism\\calibration.png",
+  "results\\mechanism\\fit_demo_case0_B.png",
+  "results\\mechanism\\fit_demo_case1_B.png",
+  "results\\mechanism\\fit_demo_case2_A.png"
+ ],
+ "runtime_s": 810.2681732177734
+}

@@ -30,6 +30,78 @@ don't own.
 | Field of view | D1/D2: XOffset 1.2154 µm, YOffset -1.1731 µm. D3/D4: 1.1910 µm, -1.2004 µm, about (-24.4, -27.3) nm from the D1/D2 centre, i.e. near (18.6, 15.7) nm in D1 frame coordinates **if** the offsets are frame centres with +x = +col and +y = +row (unverified) |
 | Raw surface level (frame median, trace) | 0 V: about -0.020 nA in all four datasets (-0.0208, -0.0197, -0.0198, -0.0192). -1 V: -0.051 (D1), -0.055 (D2), -0.061 (D3), -0.068 (D4). +1 V: +0.74 (D1), +0.13 (D2), +0.05 (D3), -0.005 (D4). Trace and retrace agree to < 0.002 nA |
 
+## Decisions for Waves 2-4 (user, 2026-12-16; these override anything below)
+
+1. **Errors: circular block bootstrap over 16 consecutive scan rows** (`audit.row_bootstrap_mean(...,
+   block=16)`), 2000 resamples, seed 0, everywhere Wave 2+ computes an uncertainty (radial
+   profiles, core current, surface, likelihoods). Row means are correlated (lag 1 = 0.7-0.9), so
+   the single-row bootstrap underestimates errors 2.6-5x. Column names stay the same; outputs
+   record `block_rows = 16`. (The auditor's tables keep block = 1; don't reuse their errors.)
+2. **Offset: raw for the maps, corrected for the mechanism fit.** Radial maps and ΔI use raw
+   current (the offset cancels in ΔI). The M0-M3 fits use `S - I0` and `D - I0`, where `I0` and
+   its error come from the `combined` row of `results/audit/offsets.csv` (value = the `zero_bias`
+   estimate), with the error added in quadrature to S and D (correlated: the same I0 shifts both).
+   Fit outputs carry `offset_corrected = True` and `I_offset_nA`. Read it via
+   `mechanism.fit_offset_nA(dataset) -> (I0_nA, err_nA)`; don't change the `adopted` row.
+3. **Radial range: bins of 0.5 nm out to 30 nm** for the 86 nm scans (B's contrast reaches about
+   26 nm); 0.1 nm to the frame edge for the 10 nm scans. The surface reference excludes the
+   auditor's dataset mask (`audit.mask_spec(d, scans)` + `audit.mask_from_spec`: about 15 nm
+   around A, 29 nm around B) and the other defect's disc.
+4. **Centres at the enhanced-|I| biases are the feature's own fit.** Tracking marks good fits whose
+   contrast adds |I| (amplitude sign = bias sign) with reason suffix `+enhanced_absI`: status
+   `fitted`, centre = fit, excluded from the drift fit and jump test. Interpolated D1 centres at
+   -0.5..-1.8 V can be off by up to about 3.5 nm (drift extrapolation; see
+   `docs/notes_tracking.md`): the ring test uses only `fitted` centres.
+5. Real-data mechanism fits, anomaly scan and fingerprints wait until the user has seen the
+   radius-vs-bias maps.
+
+6. **Maps approved; real-data fits of D1/D2 may run** (user, after seeing the maps). Ring threshold
+   stays **z >= 5** (fixed before looking); sub-threshold reproducible annuli are reported, not
+   claimed. Core radius: the contract rule is primary, plus 0.5x and 1.5x, **plus one run at the
+   strongest negative-bias radius** (`core_radius.csv` -> `r_core_negV_nm`). Surface: same-row is
+   primary; **a local-annulus reference is a sensitivity check** (`core_current(...,
+   surface="annulus")`), and the report shows where the two differ. Bins spanning few rows use
+   max(block, single-row) errors plus a pixel-noise floor (radial agent's choice, accepted).
+
+7. **Mechanism likelihood errors = block-16 bootstrap + two repeat-measured terms per bias branch**
+   (one shared by D and S, one D-only; `docs/notes_mechanism.md`). User accepted 2026-12-16. The
+   anomaly scan uses the same error model. `DBIC_THRESHOLD = 6` (calibrated, 400 synthetic defects).
+   Fits run per (channel, repeat) series; trace and retrace are 0.8-0.97 correlated and never
+   count as independent evidence.
+
+8. **REVERTED. Defect A at D2 -2.0..-1.8 V keeps its own fit; "A = B + separation" is a
+   sensitivity only** (user, 2026-12-16). It was first anchored to B on the physics review's
+   reading (Q1). The code review (finding 3) and a follow-up check showed the reverse: the D1/D2
+   drift tracks agree at the boundary (A 54.3 -> 54.7 nm, B 21.9 -> 22.3 nm), and at -1.6..-2 V
+   the dark features sit ~+3 nm in x off the sites (A and B in D1, B in D2). A's own D2 fit (the
+   dark lobe) is on A's site; the bright spot sits at the shifted position. Sensitivity table:
+   `results/tracking/dataset2_anchored_sensitivity.csv` (`tracking.anchor_enhanced_to_partner`).
+
+9. **D2 acq 0 and 1 (-2.0 V) are an anomalous junction state** (surface current +25-35% for 80 s,
+   frame-wide x-gradient, gone by -1.9 V). The **main** mechanism fit and anomaly scan exclude them;
+   a sensitivity run **with** them is reported alongside. The radial maps keep them (raw maps) but
+   the figures/report flag them.
+
+10. **Negative-bias core radius stays the max-|z| scan** (`r_core_negV_nm`, D1 B 6.4, D2 B 8.0 nm).
+    The median over -2..-1.6 V (~5.2 nm for B) is reported as a check only.
+
+11. **Interpolated centres get a gap-length error floor; enhanced fits are NOT drift points**
+    (user, after code review finding 1). `drift_err = sqrt(model_err^2 + (k * gap)^2)`, where
+    gap = time to the nearest drift point and k per axis comes from leave-block-out refits
+    (`tracking.calibrate_gap_floor`, least squares of excess = k^2 gap^2). Downstream (mechanism,
+    anomaly) reports a sensitivity with interpolated centres moved by +/- their x error. Using
+    "rigid" enhanced fits as drift points was tried and **reverted**: it pulled the D1 track
+    1.3 nm the wrong way and gave 6 false jump rejections, because the -2 V features are shifted,
+    not the sites (`tracking.RIGID_AS_DRIFT = False`). Decision 4 stands for all enhanced frames.
+
+Reporting rules from the reviews (no user decision needed): the -1.6..-2 V enhanced features of
+both defects appear ~+3 nm in x from the defect sites (likely a tip/image shift, e.g. a second
+conducting apex); say so wherever -2 V maps, radii or fits are quoted. Quote bias windows both in
+absolute V and relative to the surface onset (the onset moves -0.2 V D1->D2 and the tip degrades
+on the positive branch D1->D4, so between-dataset comparisons at fixed V are confounded); no ring
+meets the pre-registered criterion; C is "probably B by position, not shown by signature" and is
+not pooled with B; B's same-row reference carries a 2-4 % fast-axis conductance gradient.
+
 ## Sign convention and units
 
 - **Current is signed everywhere**, as stored by the amplifier, converted to nA. Positive bias
@@ -204,7 +276,7 @@ surface_kind, valid, reason
   labelled "relative to frame edge").
 - `dI_err_nA` comes from **one joint bootstrap over whole scan rows** that resamples annulus
   and surface together (so their row-correlated noise cancels correctly), 2000 resamples,
-  seed 0. `z = dI_nA / dI_err_nA`.
+  seed 0, in blocks of 16 consecutive rows (decision 1). `z = dI_nA / dI_err_nA`.
 - `valid` is False when `cover_frac < 0.5` (angular coverage), when `clipped_frac > 0.05`, or
   when the bin overlaps the other defect's mask; `reason` says why.
 
@@ -222,7 +294,7 @@ ring_minus_centre_nA, ring_z, survives_centre_shift, ring`.
 Python (all of these must work on `SimSweep.scans` as well as real scans):
 
 ```python
-def radial_edges_nm(scan) -> ndarray                    # 0.5 nm to 20 nm (85 nm scans); 0.1 nm to frame edge (10 nm)
+def radial_edges_nm(scan) -> ndarray                    # 0.5 nm to 30 nm (86 nm scans); 0.1 nm to frame edge (10 nm)
 def radial_profile(scan, channel, centre_nm, *, edges_nm=None, exclude=(), n_boot=2000, seed=0) -> dict
     # exclude: iterable of (x_nm, y_nm, radius_nm) discs (the other defect). Returns arrays keyed like the CSV.
 def core_current(scan, channel, centre_nm, r_core_nm, *, exclude=(), n_boot=2000, seed=0) -> dict

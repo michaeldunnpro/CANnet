@@ -1,0 +1,85 @@
+{
+ "case": "preview",
+ "kind": "custom",
+ "seed": 0,
+ "dataset": 100,
+ "size_nm": 86.0,
+ "n_px": 256,
+ "direction": "down",
+ "drop_first_scan": false,
+ "offset_nA": 0.0,
+ "clip_nA": 20.0,
+ "drift": {
+  "vx_nm_s": -0.0032,
+  "vy_nm_s": 0.0005,
+  "ax_nm_s2": 1e-06,
+  "ay_nm_s2": 0.0,
+  "rw_nm_sqrt_s": 0.001
+ },
+ "noise": {
+  "px_a_nA": 0.00663088,
+  "px_b_frac": 0.0723775,
+  "px_b_neg_frac": 0.000358122,
+  "px_a_neg_nA": 0.0066504,
+  "row_a_nA": 0.00254105,
+  "row_b_frac": 0.123847,
+  "row_b_neg_frac": 0.00924359,
+  "row_a_neg_nA": 0.000257344,
+  "row_scan_jitter": 0.35,
+  "row_rho": 0.7,
+  "tr_row_corr": 0.9,
+  "px_floor_theta": -0.5,
+  "px_prop_rho": 0.9,
+  "burst_rate": 0.3,
+  "burst_rows": [
+   1,
+   8
+  ],
+  "burst_factor": [
+   3.0,
+   8.0
+  ],
+  "step_rate": 0.15,
+  "step_frac": 0.1,
+  "scale": 1.0,
+  "background_dir": null
+ },
+ "defects": [
+  {
+   "x_nm": 58.0,
+   "y_nm": 56.0,
+   "sigma_nm": 3.6,
+   "model": "M3",
+   "sigma_neg_nm": 1.5,
+   "T": 1.0,
+   "dV_V": 0.0,
+   "alpha": 0.75,
+   "ring": null,
+   "in_gap": null,
+   "label": "A"
+  },
+  {
+   "x_nm": 25.0,
+   "y_nm": 28.0,
+   "sigma_nm": 3.4,
+   "model": "M3",
+   "sigma_neg_nm": 1.2,
+   "T": 1.0,
+   "dV_V": 0.0,
+   "alpha": 0.8,
+   "ring": {
+    "radius_nm": 2.6,
+    "width_nm": 0.6,
+    "amp_frac": 0.3,
+    "biases_V": [
+     -1.9,
+     -2.0
+    ]
+   },
+   "in_gap": null,
+   "label": "B"
+  }
+ ],
+ "has_in_gap": false,
+ "max_clipped_frac": 0.0
+}

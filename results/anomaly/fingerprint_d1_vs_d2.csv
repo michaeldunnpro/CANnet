@@ -1,0 +1,31 @@
+defect,quantity,D1_sweep_down,D2_sweep_up,comparison
+A,preferred_model,M2 (bright window -0.7..-0.1 V); none over -2..+2 V,M2 (bright window -0.7..-0.1 V); none over -2..+2 V,same
+A,dV_V,"-0.0855 [-0.0929, -0.0783]","-0.0753 [-0.0826, -0.0683]","95 % intervals overlap; per review Q5, between-dataset differences in dV/alpha depend on the parametrisation (window M3 alpha and dV/V_onset differ, absolute dV overlaps); no defect change is claimed"
+A,bw_M2_dV_by_series,"trace rep0: -0.0855 [-0.0929, -0.0783]; trace rep1: -0.0939 [-0.1068, -0.0810]; retrace rep0: -0.0783 [-0.0856, -0.0711]; retrace rep1: -0.0836 [-0.0965, -0.0708]","trace rep0: -0.0753 [-0.0826, -0.0683]; trace rep1: -0.0864 [-0.0947, -0.0789]; retrace rep0: -0.0753 [-0.0845, -0.0668]; retrace rep1: -0.0908 [-0.1000, -0.0820]","differs; per review Q5, between-dataset differences in dV/alpha depend on the parametrisation (window M3 alpha and dV/V_onset differ, absolute dV overlaps); no defect change is claimed"
+A,neg_model,M1+M2,M1+M2,same
+A,neg_params,"M1+M2: T 1.028 [1.022, 1.035]; dV -0.09148 [-0.09934, -0.08389] V","M1+M2: T 1.026 [1.019, 1.032]; dV -0.08647 [-0.09452, -0.07908] V","differs; per review Q5, between-dataset differences in dV/alpha depend on the parametrisation (window M3 alpha and dV/V_onset differ, absolute dV overlaps); no defect change is claimed"
+A,pos_model,M1+M2,M1,differs
+A,pos_params,"M1+M2: T 0.5887 [0.4982, 0.6818]; dV 0.1012 [0.06001, 0.1362] V","M1: T 0.3673 [0.3378, 0.3965]","differs; per review Q5, between-dataset differences in dV/alpha depend on the parametrisation (window M3 alpha and dV/V_onset differ, absolute dV overlaps); no defect change is claimed"
+A,full_range_chi2n,6.2-7.1,7.2-10.5,differs
+A,r_core_nm,2.71,3.14,differs (no interval)
+A,r_apparent_nm,3.1,3.42,differs (no interval)
+A,r_apparent_brightwin_nm,2.04,2.55,differs (no interval)
+A,r_apparent_m2V_nm,nan,2.18,differs (no interval)
+A,ring,none,none,same
+A,ring_r_nm,nan,nan,
+A,label,"onset displacement / local gap widening: bright-window dV = -0.085 [-0.093, -0.078] V; neg branch M1+M2 (T>1, onset away from 0 V (dV -0.091 V)); pos branch M1+M2 (T<1, onset away from 0 V (dV +0.101 V)); no model fits the full range (chi2/n 6.2-7.1); series disagree (window trace rep0: M2, trace rep1: not distinguishable, retrace rep0: M2, retrace rep1: M2); +14 candidate window(s) in 1 cluster(s): - enhanced |I| -2.0..-1.3 V (14 windows) (strict: 0)","onset displacement / local gap widening: bright-window dV = -0.075 [-0.083, -0.068] V; neg branch M1+M2 (T>1, onset away from 0 V (dV -0.086 V)); pos branch M1 (T<1); no model fits the full range (chi2/n 7.2-10.5); series disagree (neg trace rep0: M1+M2, trace rep1: M1+M2, retrace rep0: M1+M2, retrace rep1: M1+M3; pos trace rep0: M1, trace rep1: ambiguous: M1 or M3, retrace rep0: ambiguous: M1+M2 or M1+M3, retrace rep1: ambiguous: M1 or M3); +14 candidate window(s) in 1 cluster(s): - enhanced |I| -2.0..-1.3 V (14 windows) (strict: 0)",differs
+B,preferred_model,M2 (bright window -0.7..-0.1 V); none over -2..+2 V,M2 (bright window -0.7..-0.1 V); none over -2..+2 V,same
+B,dV_V,"-0.0449 [-0.0511, -0.0390]","-0.0661 [-0.0732, -0.0593]",95 % intervals do not overlap; within systematics (review Q5: interval gap ~0.005 V < systematics ~0.01 V); no defect change is claimed
+B,bw_M2_dV_by_series,"trace rep0: -0.0449 [-0.0511, -0.0390]; trace rep1: -0.0442 [-0.0505, -0.0380]; retrace rep0: -0.0447 [-0.0524, -0.0372]; retrace rep1: -0.0448 [-0.0507, -0.0391]","trace rep0: -0.0661 [-0.0732, -0.0593]; trace rep1: -0.0636 [-0.0699, -0.0576]; retrace rep0: -0.0641 [-0.0719, -0.0563]; retrace rep1: -0.0637 [-0.0721, -0.0557]",differs; within systematics (review Q5: interval gap ~0.005 V < systematics ~0.01 V); no defect change is claimed
+B,neg_model,M2,M1+M3,differs
+B,neg_params,"M2: dV -0.04712 [-0.05323, -0.04118] V","M1+M3: T 1.047 [1.028, 1.068]; alpha 0.8256 [0.8097, 0.8421]",differs; within systematics (review Q5: interval gap ~0.005 V < systematics ~0.01 V); no defect change is claimed
+B,pos_model,M1+M3,M1+M3,same
+B,pos_params,"M1+M3: T 0.1718 [0.1498, 0.2317]; alpha 1.254 [1.163, 1.296]","M1+M3: T 0.3885 [0.3422, 0.429]; alpha 1.029 [1.011, 1.056]",differs; within systematics (review Q5: interval gap ~0.005 V < systematics ~0.01 V); no defect change is claimed
+B,full_range_chi2n,7.4-8.3,7.6-12.3,differs
+B,r_core_nm,4.67,4.5,differs (no interval)
+B,r_apparent_nm,4.79,5.01,differs (no interval)
+B,r_apparent_brightwin_nm,3.3,4.19,differs (no interval)
+B,r_apparent_m2V_nm,5.67,5.17,differs (no interval)
+B,ring,not confirmed; reproducible sub-threshold annulus,none,differs
+B,ring_r_nm,2.25,nan,differs (no interval)
+B,label,"onset displacement / local gap widening: bright-window dV = -0.045 [-0.051, -0.039] V; neg branch M2 (onset away from 0 V (dV -0.047 V)); pos branch M1+M3 (T<1, alpha>1); no model fits the full range (chi2/n 7.4-8.3); series disagree (pos trace rep0: M1+M3, trace rep1: M1+M2, retrace rep0: M1+M3, retrace rep1: M1+M2); +14 candidate window(s) in 1 cluster(s): - enhanced |I| -2.0..-1.3 V (14 windows) (strict: 0); sub-threshold annulus","onset displacement / local gap widening: bright-window dV = -0.066 [-0.073, -0.059] V; neg branch M1+M3 (T>1, alpha<1); pos branch M1+M3 (T<1, alpha>1); no model fits the full range (chi2/n 7.6-12.3); series disagree (neg trace rep0: M1+M3, trace rep1: ambiguous: M2 or M1+M3, retrace rep0: M1+M3, retrace rep1: M1+M3; pos trace rep0: M1+M3, trace rep1: M1, retrace rep0: ambiguous: M1+M2 or M1+M3, retrace rep1: M1); +14 candidate window(s) in 1 cluster(s): - enhanced |I| -2.0..-1.3 V (14 windows) (strict: 0)",differs

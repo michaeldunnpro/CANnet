@@ -1,0 +1,7 @@
+dataset,file,acq_index,step_index,repeat,bias_V,defect,blob_track,t_s,x_nm,y_nm,x_err_nm,y_err_nm,x_fit_nm,y_fit_nm,x_fit_err_nm,y_fit_err_nm,x_drift_nm,y_drift_nm,drift_err_nm,trace_minus_retrace_x_nm,status,reason
+2,MoS2_0106,0,0,0,-2,A,0,6.3321,57.0367,52.1949,0.254007,0.771553,54.2452,52.7627,0.171651,0.323598,54.3332,52.3039,2.87538,0.58927,fitted,refit_dark_core+enhanced_absI+anchored_to_partner
+2,MoS2_0107,1,0,1,-2,A,0,26.0308,57.0612,52.5774,0.253929,0.771537,53.9353,52.6521,0.190371,0.328079,54.3052,52.2663,2.75907,0.0742027,fitted,refit_dark_core+enhanced_absI+anchored_to_partner
+2,MoS2_0108,2,1,0,-1.9,A,0,44.4692,57.2258,52.3159,0.257464,0.772516,55.0343,52.0428,0.363765,0.38321,54.2782,52.2323,2.65023,0.552836,fitted,refit_dark_core+enhanced_absI+anchored_to_partner
+2,MoS2_0109,3,1,1,-1.9,A,0,64.0433,57.3184,52.0813,0.25619,0.772315,54.9,52.7177,0.230156,0.358832,54.2488,52.1975,2.53473,0.0363247,fitted,refit_dark_core+enhanced_absI+anchored_to_partner
+2,MoS2_0110,4,2,0,-1.8,A,0,81.3782,57.0531,52.5075,0.263523,0.775126,54.5521,52.5209,0.710726,0.567736,54.2221,52.1677,2.43248,-0.626999,fitted,refit_dark_core+enhanced_absI+anchored_to_partner
+2,MoS2_0111,5,2,1,-1.8,A,0,101.024,56.9107,52.9521,0.260932,0.774291,53.9513,52.6148,0.373,0.436347,54.1911,52.1351,2.31664,0.158426,fitted,refit_dark_core+enhanced_absI+anchored_to_partner

@@ -1,0 +1,161 @@
+{
+ "threshold": 4.2480664941334645,
+ "q": 0.95,
+ "n_series": 800,
+ "boot_lo": 3.9552038752778045,
+ "boot_hi": 4.396812868532184,
+ "statistic": "max over windows (3-7 biases) of |sum r| / sqrt(1' C 1), leave-window-out",
+ "seed": 0,
+ "calibration_cases": [
+  0,
+  200
+ ],
+ "holdout_cases": [
+  200,
+  300
+ ],
+ "ingap_cases": [
+  200,
+  300
+ ],
+ "holdout": {
+  "threshold": 4.2480664941334645,
+  "n_series": 800,
+  "series_false": 40,
+  "n_defects": 200,
+  "defects_any_series": 21,
+  "defects_candidate": 1,
+  "rate_series": 0.05,
+  "rate_series_lo95": 0.03693118116155933,
+  "rate_series_hi95": 0.06736996473584136,
+  "rate_defect_any": 0.105,
+  "rate_defect_any_lo95": 0.06970696246193729,
+  "rate_defect_any_hi95": 0.15518138221353622,
+  "rate_defect_candidate": 0.005,
+  "rate_defect_candidate_lo95": 0.0008831459893662051,
+  "rate_defect_candidate_hi95": 0.02777439986977148
+ },
+ "matched_null_of_features": {
+  "threshold": 4.2480664941334645,
+  "n_series": 400,
+  "series_false": 29,
+  "n_defects": 100,
+  "defects_any_series": 16,
+  "defects_candidate": 1,
+  "rate_series": 0.0725,
+  "rate_series_lo95": 0.050950188450061766,
+  "rate_series_hi95": 0.1021831192626652,
+  "rate_defect_any": 0.16,
+  "rate_defect_any_lo95": 0.10095202349473717,
+  "rate_defect_any_hi95": 0.24420444558894416,
+  "rate_defect_candidate": 0.01,
+  "rate_defect_candidate_lo95": 0.0017673865655472639,
+  "rate_defect_candidate_hi95": 0.05448752476093461
+ },
+ "ring_split": {
+  "n_ring": 214,
+  "n_no_ring": 586,
+  "thr_no_ring": 4.105553793712418,
+  "thr_ring_only": 4.385922785218629
+ },
+ "n_failed_series": 0,
+ "holdout_quantile95": 4.2751266996110395,
+ "power": [
+  {
+   "snr_lo": 3,
+   "snr_hi": 5,
+   "n": 18,
+   "found_any": 7,
+   "found_candidate": 4,
+   "mean_series_frac": 0.3055555555555556,
+   "false_elsewhere": 5
+  },
+  {
+   "snr_lo": 5,
+   "snr_hi": 10,
+   "n": 33,
+   "found_any": 21,
+   "found_candidate": 15,
+   "mean_series_frac": 0.5227272727272727,
+   "false_elsewhere": 16
+  },
+  {
+   "snr_lo": 10,
+   "snr_hi": 20,
+   "n": 33,
+   "found_any": 18,
+   "found_candidate": 15,
+   "mean_series_frac": 0.49242424242424243,
+   "false_elsewhere": 15
+  },
+  {
+   "snr_lo": 20,
+   "snr_hi": 30,
+   "n": 16,
+   "found_any": 14,
+   "found_candidate": 12,
+   "mean_series_frac": 0.828125,
+   "false_elsewhere": 10
+  }
+ ],
+ "holdout_branch_scan": {
+  "threshold": 4.2480664941334645,
+  "both_branches": {
+   "threshold": 4.2480664941334645,
+   "n_series": 400,
+   "series_false": 41,
+   "n_defects": 100,
+   "defects_any_series": 23,
+   "defects_candidate": 1,
+   "rate_series": 0.1025,
+   "rate_series_lo95": 0.07645843910823481,
+   "rate_series_hi95": 0.13610411016851134,
+   "rate_defect_any": 0.23,
+   "rate_defect_any_lo95": 0.15843154746876406,
+   "rate_defect_any_hi95": 0.321545648568277,
+   "rate_defect_candidate": 0.01,
+   "rate_defect_candidate_lo95": 0.0017673865655472639,
+   "rate_defect_candidate_hi95": 0.05448752476093461
+  },
+  "holdout_quantile95_both": 6.262177854950564,
+  "neg_only": {
+   "threshold": 4.2480664941334645,
+   "n_series": 400,
+   "series_false": 38,
+   "n_defects": 100,
+   "defects_any_series": 21,
+   "defects_candidate": 1,
+   "rate_series": 0.095,
+   "rate_series_lo95": 0.06999621717007981,
+   "rate_series_hi95": 0.12770902171566156,
+   "rate_defect_any": 0.21,
+   "rate_defect_any_lo95": 0.14165549531645785,
+   "rate_defect_any_hi95": 0.2998014930196232,
+   "rate_defect_candidate": 0.01,
+   "rate_defect_candidate_lo95": 0.0017673865655472639,
+   "rate_defect_candidate_hi95": 0.05448752476093461
+  },
+  "holdout_quantile95_neg": 6.262177854950564,
+  "pos_only": {
+   "threshold": 4.2480664941334645,
+   "n_series": 395,
+   "series_false": 3,
+   "n_defects": 99,
+   "defects_any_series": 2,
+   "defects_candidate": 0,
+   "rate_series": 0.007594936708860759,
+   "rate_series_lo95": 0.0025862113779409465,
+   "rate_series_hi95": 0.0220892487546029,
+   "rate_defect_any": 0.020202020202020204,
+   "rate_defect_any_lo95": 0.0055576036255231024,
+   "rate_defect_any_hi95": 0.07069169626868313,
+   "rate_defect_candidate": 0.0,
+   "rate_defect_candidate_lo95": 0.0,
+   "rate_defect_candidate_hi95": 0.03735453357396229
+  },
+  "holdout_quantile95_pos": 3.2852185764043558,
+  "n_failed_branch_series": 5,
+  "n_cases": 50,
+  "note": "indicative: only the cached held-out cases (partial run); threshold not recalibrated"
+ }
+}
