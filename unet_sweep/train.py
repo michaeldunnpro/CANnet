@@ -67,7 +67,7 @@ def parse_args(argv=None):
     p.add_argument("--val", nargs="*", default=[str(d) for d in C.VAL_DIRS])
     p.add_argument("--out", default=str(C.OUT_DIR))
     p.add_argument("--limit", type=int, default=None, help="use at most this many training images")
-    p.add_argument("--init", default=None, help="start from weights (.pt, or numpy .npz from unet/)")
+    p.add_argument("--init", default=None, help="start from weights (.pt, or numpy-format .npz)")
     p.add_argument("--max-minutes", type=float, default=None)
     p.add_argument("--sweep-k", type=int, default=C.SWEEP_K,
                    help="frames per input stack; must match make_synthetic.py --sweep")
