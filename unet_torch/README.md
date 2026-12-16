@@ -170,7 +170,7 @@ two D2 defects in all 82 single D2 frames (`D2f_hits`, out of 164) and regions a
 python synthetic/make_synthetic.py --n 2000 --exclude D2 --sweep 3 --out synthetic_output/train_sweep
 python synthetic/make_synthetic.py --n 200 --include D2 --seed 1 --sweep 3 --out synthetic_output/val_sweep
 python unet_torch/train.py --sweep --train synthetic_output/train_sweep --val synthetic_output/val_sweep --out runs/sweep
-python unet_torch/predict.py 2 --weights runs/sweep/weights.pt      # neighbours are found automatically
+python unet_torch/predict.py 2 --weights unet_torch/weights/unet_spots_sweep.pt   # bundled; neighbours found automatically
 
 # 2. self-training: pseudo-label real D1/D3/D4 frames, keep spots that recur at neighbouring biases
 python unet_torch/pseudo_label.py --teacher runs/epochs40/weights.pt+runs/epochs40_seed1/weights.pt
