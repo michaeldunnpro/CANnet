@@ -81,6 +81,8 @@ SENSITIVE = dict(LOSS="bce_tversky", FAINT_OVERSAMPLE=3.0, NOISE_AUG_PROB=0.3,
 # --------------------------------------------------------------------------
 WEIGHTS = OUT_DIR / "weights.pt"  # falls back to the bundled weights if missing
 BUNDLED_WEIGHTS = REPO / "unet" / "weights" / "unet_spots_sweep.pt"  # 3-frame model, no penalty
+BUNDLED_WEIGHTS_NPZ = BUNDLED_WEIGHTS.with_suffix(".npz")  # the same weights for numpy prediction
+BACKEND = "numpy"  # prediction: "numpy" (no PyTorch needed) or "torch" (GPU / Metal)
 BUNDLED_SENSITIVE = BUNDLED_WEIGHTS  # no sensitive variant for the sweep model
 THRESHOLD = 0.5  # a spot must reach this probability somewhere (seed) ...
 THRESHOLD_LOW = 0.3  # ... and extends over the connected pixels above this (hysteresis)

@@ -37,7 +37,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import torch
 from scipy import ndimage
 
 HERE = Path(__file__).resolve().parent
@@ -45,9 +44,8 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(REPO / "synthetic"))
 import config as C  # noqa: E402
-from archs import load_model as load_arch  # noqa: E402
 from data import flip, pad_to_multiple, prepare, prepare_pair, prepare_stack  # noqa: E402
-from model import load_numpy_weights  # noqa: E402
+import numpy_unet  # noqa: E402
 
 import common as cm  # noqa: E402
 import sort_spots as ss  # noqa: E402
@@ -62,7 +60,10 @@ def parse_args(argv=None):
                         "else the bundled weights)")
     p.add_argument("--sensitive", action="store_true",
                    help="use the bundled sensitivity-tuned weights (finds more faint spots, larger regions)")
-    p.add_argument("--device", default=None, help=f"cuda / mps / cpu / auto (config: {C.DEVICE})")
+    p.add_argument("--backend", choices=["numpy", "torch"], default=C.BACKEND,
+                   help="numpy (default, no PyTorch needed; uses .npz weights) or torch "
+                        "(.pt weights, can use a GPU / Apple Metal via --device)")
+    p.add_argument("--device", default=None, help=f"torch backend only: cuda / mps / cpu / auto (config: {C.DEVICE})")
     p.add_argument("--bias", type=float, nargs="*", default=None, help="only these biases (V)")
     p.add_argument("--per-frame", action="store_true", help="one image per frame instead of per bias")
     p.add_argument("--bin", type=int, default=None, help="input binning (default: as trained)")
@@ -86,20 +87,50 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
-def load_model(path, device, sensitive=False):
+def load_model(path, device, sensitive=False, backend="numpy"):
+    """Load weights for one of the two prediction backends.
+
+    numpy: a .npz from export_numpy.py (default: the bundled unet_spots_sweep.npz). A .pt
+           is converted on the fly if PyTorch is installed.
+    torch: a .pt checkpoint (default: config WEIGHTS if trained, else the bundled .pt).
+    """
     if path is None and sensitive:
         path = C.BUNDLED_SENSITIVE
+    if backend == "numpy":
+        if path is None:
+            path = C.BUNDLED_WEIGHTS_NPZ
+        path = Path(path)
+        if path.suffix == ".pt":
+            npz = path.with_suffix(".npz")
+            if not npz.exists() or npz.stat().st_mtime < path.stat().st_mtime:
+                try:
+                    from export_numpy import export
+                except ImportError:  # pragma: no cover
+                    raise SystemExit(f"{path} is a PyTorch file; export it with unet/export_numpy.py "
+                                     f"(needs PyTorch) or use the .npz") from None
+                export(path, npz)
+                print(f"Exported {path} -> {npz}")
+            path = npz
+        net = numpy_unet.NumpyUNet.load(path)
+        return net, net.meta, str(path)
+    from archs import load_model as load_arch
+    from model import load_numpy_weights
     if path is None:
         path = C.WEIGHTS if Path(C.WEIGHTS).exists() else C.BUNDLED_WEIGHTS
     path = str(path)
-    if path.endswith(".npz"):
-        net, meta = load_numpy_weights(path)
-    else:
-        net, meta = load_arch(path)
+    net, meta = load_numpy_weights(path) if path.endswith(".npz") else load_arch(path)
     return net.to(device).eval(), meta, path
 
 
-@torch.no_grad()
+def _forward(net, x, device):
+    """Logits of a (N, C, H, W) float32 batch with either backend, as numpy."""
+    if isinstance(net, numpy_unet.NumpyUNet):
+        return net(x)
+    import torch
+    with torch.no_grad():
+        return net(torch.from_numpy(np.ascontiguousarray(x)).to(device)).float().cpu().numpy()
+
+
 def run_model(net, flat, b, device, tta=True, diff=None, stack=None):
     """diff: half the Trace - Retrace difference, for two-channel models.
     stack: flattened frames at neighbouring biases (centre in the middle), for sweep models."""
@@ -108,13 +139,12 @@ def run_model(net, flat, b, device, tta=True, diff=None, stack=None):
     else:
         x = prepare_pair(flat, diff, b) if net.config["in_ch"] == 2 else prepare(flat, b)[None]
     xp, (h, w) = pad_to_multiple(x[None], 2 ** net.config["depth"])
-    t = torch.from_numpy(np.ascontiguousarray(xp)).to(device)
     flips = [(), (-1,), (-2,), (-2, -1)] if tta else [()]
-    prob = 0
-    for f in flips:
-        z = net(flip(t, f))
-        prob = prob + (torch.flip(z, f) if f else z).sigmoid()
-    prob = (prob / len(flips))[0, 0, :h, :w].float().cpu().numpy()
+    # the flipped copies go through the network as one batch, then are flipped back and averaged
+    z = _forward(net, np.concatenate([np.ascontiguousarray(flip(xp, f)) for f in flips]).astype(np.float32), device)
+    prob = np.mean([numpy_unet.sigmoid(np.flip(z[i:i + 1], f) if f else z[i:i + 1])
+                    for i, f in enumerate(flips)], axis=0)
+    prob = prob[0, 0, :h, :w].astype(np.float32)
     if b > 1:
         prob = ndimage.zoom(prob, b, order=1)
     full = np.zeros(flat.shape, np.float32)
@@ -298,9 +328,12 @@ def main(argv=None):
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    C.setup_threads()
-    device = C.get_device(args.device)
-    net, meta, wpath = load_model(args.weights, device, args.sensitive)
+    if args.backend == "torch":
+        C.setup_threads()
+        device = C.get_device(args.device)
+    else:
+        device = "cpu (numpy)"
+    net, meta, wpath = load_model(args.weights, device, args.sensitive, args.backend)
     b = args.bin or meta.get("bin", C.BIN)
     print(f"Loaded {wpath} on {device} (epoch {meta.get('epoch')}), input bin {b}, "
           f"thresholds {args.threshold}/{args.threshold_low}, flip TTA {'off' if args.no_tta else 'on'}")

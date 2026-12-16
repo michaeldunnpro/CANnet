@@ -8,8 +8,12 @@ import json
 from pathlib import Path
 
 import numpy as np
-import torch
 from scipy import ndimage
+
+try:  # training needs PyTorch; numpy-only prediction does not
+    import torch
+except ImportError:  # pragma: no cover
+    torch = None
 
 
 def robust_std(a):
@@ -64,7 +68,7 @@ def flip(x, dims):
     flip swaps Trace and Retrace, so the difference channel (index 1) changes sign."""
     if not dims:
         return x
-    if isinstance(x, torch.Tensor):
+    if torch is not None and isinstance(x, torch.Tensor):
         y = torch.flip(x, dims)
         if -1 in dims and x.shape[-3] == 2:
             y = torch.cat([y[..., :1, :, :], -y[..., 1:, :, :]], -3)
@@ -142,7 +146,7 @@ def sample_weights(depths, faint_depth, factor):
     return w
 
 
-class SpotDataset(torch.utils.data.Dataset):
+class SpotDataset(torch.utils.data.Dataset if torch is not None else object):
     """Flips (never transposes: scan lines are horizontal) and optional extra
     noise, which makes every spot fainter relative to the background while
     keeping its label, teaching the network to call fainter spots."""

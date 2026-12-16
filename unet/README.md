@@ -32,10 +32,23 @@ Check that it is the sweep model: training prints `unet: 1,942,577 parameters, 3
 ## Predict
 
 ```bash
-./afm.sh run "Dataset 2"                                   # bundled weights, + Gaussian fits
-WEIGHTS=out/train/unet_k3_fp0_s0/weights.pt ./afm.sh run 2 --per-frame
-python unet/predict.py 2                                   # the U-Net part only
+./afm.sh run "Dataset 2"                                   # bundled weights, numpy
+WEIGHTS=out/train/unet_k3_fp0_s0/weights.npz ./afm.sh run 2 --per-frame
+./afm.sh run 2 --torch --device mps                        # PyTorch on Apple Metal
+python unet/predict.py 2                                   # the same as ./afm.sh run 2
 ```
+
+Prediction backends (`--backend`, default `numpy`):
+
+- `numpy`: `numpy_unet.py` runs the forward pass with numpy alone, from `.npz` weights
+  (`weights/unet_spots_sweep.npz` is the bundled model). No PyTorch needed. On Datasets 1 and 2
+  its probability maps differ from PyTorch's by at most 1.4e-6, and `spots.csv`,
+  `background.csv` and `tracks.csv` are identical.
+- `torch`: the PyTorch model from `.pt` weights, on CPU, CUDA or Apple Metal (`--device`).
+
+`python unet/export_numpy.py <weights.pt> --check` converts trained weights to `.npz` (and
+compares both outputs); `./afm.sh train` does this after training, and the numpy backend also
+converts a `.pt` you pass with `--weights` if PyTorch is installed.
 
 The neighbouring frames are found in the dataset automatically. Output, in
 `out/<dataset>/` (CSV files in `quant/`, figures in `images/`):
