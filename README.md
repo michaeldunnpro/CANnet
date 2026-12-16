@@ -6,8 +6,10 @@ Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
 Everything runs through one script in the repo root; all output goes to `out/`.
 
 ```bash
-./afm.sh run "Dataset 1"     # U-Net spots + Gaussian fits for the folder Datasets/Dataset 1 (or: run 1)
-./afm.sh train               # synthetic training data (once) + U-Net training
+./afm.sh run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 1 (or: run 1); numpy only
+./afm.sh run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
+./afm.sh run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
+./afm.sh train               # synthetic training data (once) + U-Net training (needs PyTorch)
 ./afm.sh clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
 ./afm.sh help                # all options and settings
 ```
@@ -17,21 +19,23 @@ Everything runs through one script in the repo root; all output goes to `out/`.
 ```
 out/
   Dataset_1/
-    images/   U-Net overlay per bias, overview_D1.png, gaussian_*.png
-    quant/    spots.csv, background.csv, tracks.csv (U-Net), gaussian_fits.csv (Gaussian fit)
+    images/   U-Net overlay per bias (with the half-max comparison contours), overview_D1.png;
+              gaussian_*.png with --gaussian
+    quant/    spots.csv, background.csv, tracks.csv (U-Net); gaussian_fits.csv with --gaussian
   ...
-  train/      synthetic training data and trained U-Net runs (weights.pt)
+  train/      synthetic training data and trained U-Net runs (weights.pt and weights.npz)
 ```
 
-Use your own trained weights with `WEIGHTS=out/train/<run>/weights.pt ./afm.sh run "Dataset 2"`;
-`GAUSSIAN=0` skips the Gaussian fit. Extra flags after the dataset go to `unet/predict.py`.
+Use your own trained weights with `WEIGHTS=out/train/<run>/weights.npz ./afm.sh run "Dataset 2"`.
+Extra flags after the dataset go to `unet/predict.py`.
 To analyse a new dataset, put its folder of `.ibw` files in `Datasets/` and run it by name.
 
 ## U-Net spot segmentation (`unet/`)
 
-A PyTorch U-Net (CUDA, Apple Metal or CPU) that takes each image with the frames at the
-neighbouring biases (bias ± 0.1 V) as extra input channels, with an optional false-spot penalty in
-the loss. Trained weights are bundled. `spots.csv` gives every spot its mean current with a total
+A U-Net that takes each image with the frames at the neighbouring biases (bias ± 0.1 V) as extra
+input channels, with an optional false-spot penalty in the loss. It is trained with PyTorch (CUDA,
+Apple Metal or CPU); predictions run in plain numpy by default (`unet/numpy_unet.py`, same output
+as PyTorch), so running needs no PyTorch. Trained weights are bundled in both formats. `spots.csv` gives every spot its mean current with a total
 uncertainty and a `track_id` that follows the same defect through the sweep (`unet/tracking.py`).
 See [unet/README.md](unet/README.md).
 

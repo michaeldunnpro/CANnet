@@ -2,3 +2,4 @@ numpy
 scipy
 matplotlib
 igor2
+# torch  (only for training, ./afm.sh train, or --torch prediction)
