@@ -38,7 +38,7 @@ python unet_sweep/predict.py 2 --weights unet_output/sweep_k3_fp0_s0/weights.pt 
 The neighbouring frames are found in the dataset automatically. Output, in
 `unet_output/sweep_predictions/`:
 
-- `spots.csv`: one row per spot with `image`, `source`, `bias`, `x_nm`, `y_nm`, `area_nm2`,
+- `spots.csv`: one row per spot with `image`, `source`, `bias`, `track_id`, `x_nm`, `y_nm`, `area_nm2`,
   `eq_diam_nm` (diameter of the circle with the same area), `mean_current_nA`, `unc_total_nA`,
   and the image's `background_nA`, `unc_total_background_nA`.
 - `background.csv`: one row per image, also images without spots: the mean current outside all
@@ -51,6 +51,14 @@ The neighbouring frames are found in the dataset automatically. Output, in
   repeatability: the same mean taken in each of the frames at that bias (two runs), standard
   error `std / sqrt(n)`, i.e. half their difference for two frames. Repeat is 0 with
   `--per-frame`. Only the total is written.
+- `tracks.csv`: one row per track (the same defect followed through the sweep): `source`,
+  `track_id`, number of images it was detected in, bias range, median position and size.
+- Tracking (`tracking.py`): images are taken in bias order; a spot joins a track if its circle
+  (radius `eq_diam_nm / 2`) overlaps the circle of the track's last detection, and among those
+  pairs the closest win (Hungarian assignment). Tracks stay open through biases where the spot
+  was not detected (near 0 V). Options `--track-gate-scale` (default 1: circles touch) and
+  `--track-max-gap` (default: no limit). Re-track an existing file with
+  `python unet_sweep/tracking.py unet_output/sweep_predictions/spots.csv`. Ids are per dataset.
 - overlays per image and per dataset.
 
 ## Files
