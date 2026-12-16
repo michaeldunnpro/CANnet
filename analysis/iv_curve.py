@@ -165,7 +165,10 @@ def main(argv=None):
     tables = []
     for src in args.sources:
         pred = Path(args.pred_dir) / cm.dataset_name(src) if args.pred_dir else cm.out_dir(src)
-        if args.rerun or not (pred / "quant" / "spots.csv").exists():
+        bg_csv = pred / "quant" / "background.csv"
+        n_have = len(pd.read_csv(bg_csv)) if bg_csv.exists() else 0
+        n_need = len(cm.load_images([src], average=True))
+        if args.rerun or n_have < n_need:  # missing, or an earlier run on only some biases
             argv_p = [str(src), "--out", str(pred), "--max-figures", "0"]
             if args.weights:
                 argv_p += ["--weights", args.weights]
