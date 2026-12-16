@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # One entry point for the project. Run from anywhere:
 #
-#   ./afm.sh run "Dataset 1"          # U-Net spots + Gaussian fits for Datasets/Dataset 1
+#   ./afm.sh run "Dataset 1"          # U-Net spots for Datasets/Dataset 1 (numpy, no PyTorch needed)
 #   ./afm.sh run 1                    # same (a dataset number works too)
+#   ./afm.sh run 1 --gaussian         # also the full Gaussian fits (slower: ~30 s more per dataset)
+#   ./afm.sh run 1 --torch            # predict with PyTorch instead (GPU / Metal: add --device mps)
 #   ./afm.sh run "Dataset 2" --per-frame --threshold 0.6   # extra flags go to unet/predict.py
-#   WEIGHTS=out/train/unet_k3_fp10_s0/weights.pt ./afm.sh run "Dataset 2"   # your own weights
+#   WEIGHTS=out/train/unet_k3_fp10_s0/weights.npz ./afm.sh run "Dataset 2"   # your own weights
 #   ./afm.sh train                    # synthetic data (once) + U-Net training
 #   FP_WEIGHT=10 SEED=1 EPOCHS=40 DEVICE=mps ./afm.sh train --batch 32
 #   ./afm.sh clean "Dataset 1"        # delete out/Dataset_1
@@ -12,16 +14,17 @@
 #   ./afm.sh clean --all              # also delete out/train (synthetic data, trained models)
 #
 # Layout of out/:
-#   out/<dataset>/images/   figures: U-Net overlays per bias, overview_*.png, gaussian_*.png
-#   out/<dataset>/quant/    numbers: spots.csv, background.csv, tracks.csv (U-Net),
-#                           gaussian_fits.csv (Gaussian fit)
+#   out/<dataset>/images/   figures: U-Net overlay per bias (with the half-max comparison
+#                           contours), overview_*.png; gaussian_*.png with --gaussian
+#   out/<dataset>/quant/    numbers: spots.csv, background.csv, tracks.csv (U-Net);
+#                           gaussian_fits.csv with --gaussian
 #   out/train/              synthetic training data and trained U-Net runs
 # <dataset> is the folder name in Datasets/ with spaces as underscores ("Dataset 1" -> Dataset_1).
 #
 # Settings read from the environment:
 #   all     PYTHON (default python3)
-#   run     WEIGHTS (default: bundled unet/weights/unet_spots_sweep.pt), GAUSSIAN=0 to skip the
-#           Gaussian fit
+#   run     WEIGHTS (default: bundled unet/weights/unet_spots_sweep.npz; a .pt is exported to
+#           .npz automatically when PyTorch is installed), GAUSSIAN=1 (same as --gaussian)
 #   train   EPOCHS (20), SEED (0), FP_WEIGHT (0 = off; 10 recommended), DEVICE (auto|mps|cuda|cpu),
 #           SWEEP_K (3), N_TRAIN (2000), N_VAL (200), FORCE_DATA=1 to rebuild the synthetic data
 set -euo pipefail
@@ -37,11 +40,13 @@ usage() {
   exit "${1:-0}"
 }
 
-check_packages() {  # install any missing Python package
+check_packages() {  # install any missing Python package; pass "torch" to also need PyTorch
   local missing
-  missing=$("$PYTHON" - <<'EOF'
-import importlib.util
-need = {"numpy": "numpy", "scipy": "scipy", "matplotlib": "matplotlib", "igor2": "igor2", "torch": "torch"}
+  missing=$(NEED_TORCH="${1:-}" "$PYTHON" - <<'EOF'
+import importlib.util, os
+need = {"numpy": "numpy", "scipy": "scipy", "matplotlib": "matplotlib", "igor2": "igor2"}
+if os.environ.get("NEED_TORCH") == "torch":
+    need["torch"] = "torch"
 print(" ".join(pkg for mod, pkg in need.items() if importlib.util.find_spec(mod) is None))
 EOF
 )
@@ -67,12 +72,25 @@ cmd_run() {
   dir=$(dataset_dir "$1"); shift
   name=$(basename "$dir"); name=${name// /_}
   out="out/$name"
-  check_packages
-  echo "== U-Net spots: $dir -> $out"
+  # our own flags; everything else goes to unet/predict.py
+  local gaussian=${GAUSSIAN:-0} backend=numpy rest=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --gaussian) gaussian=1 ;;
+      --torch) backend=torch ;;
+      --backend) backend=$2; shift ;;
+      --backend=*) backend=${1#--backend=} ;;
+      *) rest+=("$1") ;;
+    esac
+    shift
+  done
+  if [ "$backend" = torch ]; then check_packages torch; else check_packages; fi
+  echo "== U-Net spots ($backend): $dir -> $out"
   local weights=()
   [ -n "${WEIGHTS:-}" ] && weights=(--weights "$WEIGHTS")
-  "$PYTHON" unet/predict.py "$dir" --out "$out" --max-figures 1000 ${weights[@]+"${weights[@]}"} "$@"
-  if [ "${GAUSSIAN:-1}" != 0 ]; then
+  "$PYTHON" unet/predict.py "$dir" --out "$out" --max-figures 1000 --backend "$backend" \
+    ${weights[@]+"${weights[@]}"} ${rest[@]+"${rest[@]}"}
+  if [ "$gaussian" != 0 ]; then
     echo "== Gaussian fits: $dir -> $out"
     "$PYTHON" gaussian/gaussian_fit.py "$dir" --outdir "$out"
   fi
@@ -88,7 +106,7 @@ cmd_train() {
   local run_dir=out/train/unet_k${SWEEP_K}_fp${FP_WEIGHT}_s${SEED}
 
   echo "== 1/4 Python packages"
-  check_packages
+  check_packages torch
   echo "== 2/4 spot library and backgrounds ($syn/library)"
   if [ "$FORCE_DATA" = 1 ] || [ ! -d "$syn/library/backgrounds" ]; then
     "$PYTHON" synthetic/sort_spots.py 1 2 3 4 --out "$syn/library"
@@ -111,8 +129,9 @@ cmd_train() {
   echo "== 4/4 training -> $run_dir"
   "$PYTHON" unet/train.py --sweep-k "$SWEEP_K" --epochs "$EPOCHS" --seed "$SEED" \
     --fp-weight "$FP_WEIGHT" --device "$DEVICE" --train "$train_dir" --val "$val_dir" --out "$run_dir" "$@"
-  echo "done: $run_dir/weights.pt"
-  echo "use:  WEIGHTS=$run_dir/weights.pt ./afm.sh run \"Dataset 2\""
+  "$PYTHON" unet/export_numpy.py "$run_dir/weights.pt" --check
+  echo "done: $run_dir/weights.pt (PyTorch) and $run_dir/weights.npz (numpy)"
+  echo "use:  WEIGHTS=$run_dir/weights.npz ./afm.sh run \"Dataset 2\""
 }
 
 cmd_clean() {
