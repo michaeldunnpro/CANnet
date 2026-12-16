@@ -1,5 +1,5 @@
-"""PyTorch U-Net, layer-for-layer the same as the numpy one in unet/model.py,
-so numpy weights load directly (see load_numpy_weights)."""
+"""PyTorch U-Net (nnU-Net-style blocks, GroupNorm, LeakyReLU). load_numpy_weights
+reads the .npz format of the earlier numpy model, kept for old weight files."""
 from __future__ import annotations
 
 import json
@@ -95,7 +95,7 @@ def _numpy_name_map(depth):
 
 
 def load_numpy_weights(npz_path):
-    """Build a torch UNet from weights saved by unet/model.py (numpy)."""
+    """Build a torch UNet from a numpy-format .npz weight file (earlier numpy model)."""
     d = np.load(npz_path)
     meta = json.loads(str(d["__meta__"]))
     net = UNet(**meta["config"])

@@ -7,9 +7,10 @@ defects in 126–129 of 164 single frames, against 115–118 for the single-fram
 of looser borders and a few more stray regions (see the "Follow-up" section of the architecture
 study doc).
 
-This folder is a self-contained copy of the `unet_torch/` training code, set up for the sweep
-model only, so it can be changed without touching the single-frame model. It still uses
-`synthetic/` for data and `unet/data.py` for input normalisation.
+This is the repository's U-Net: training, prediction and the trained weights all live in this
+folder. It uses `synthetic/` to make the training data and `blob_fit.py` / `synthetic/common.py`
+to read the `.ibw` files. (The earlier numpy U-Net and the single-frame PyTorch U-Net were removed;
+they are in the git history before this change.)
 
 ## Train
 

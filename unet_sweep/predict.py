@@ -9,7 +9,8 @@
 For every image the frames at the neighbouring biases of the same dataset are
 found automatically (the ends of a sweep repeat the end frame), so pass the
 whole dataset even if --bias picks a few images. Flip averaging, hysteresis
-thresholds and overlays are as in unet_torch/predict.py. Outputs:
+thresholds (a spot needs one pixel above --threshold and covers the connected
+pixels above --threshold-low) and overlays. Outputs:
 
   spots.csv       one row per spot: image, source, bias, x_nm, y_nm,
                   mean_current_nA, unc_noise_nA, background_nA, unc_background_nA
@@ -45,7 +46,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("sources", nargs="+", help="dataset numbers (1-4), folders of .ibw files, or .ibw files")
     p.add_argument("--weights", default=None,
-                   help="a .pt from train.py or a numpy .npz from unet/ (default: config.WEIGHTS, "
+                   help="a .pt from train.py or a numpy-format .npz (default: config.WEIGHTS, "
                         "else the bundled weights)")
     p.add_argument("--sensitive", action="store_true",
                    help="use the bundled sensitivity-tuned weights (finds more faint spots, larger regions)")

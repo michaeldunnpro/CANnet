@@ -1,12 +1,9 @@
 """Synthetic shards -> tensors, faint-spot oversampling, augmentation, and
-object-level evaluation (recall by spot depth).
-
-Input normalisation is the very same function as in the numpy version
-(unet/data.py: prepare), loaded from there so the two cannot drift apart.
+object-level evaluation (recall by spot depth), plus the input normalisation
+(prepare: bin, subtract the median, divide by the pixel-scale noise).
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
@@ -14,23 +11,50 @@ import numpy as np
 import torch
 from scipy import ndimage
 
-_REPO = Path(__file__).resolve().parent.parent
-_spec = importlib.util.spec_from_file_location("unet_np_data", _REPO / "unet" / "data.py")
-np_data = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(np_data)
-prepare = np_data.prepare
-bin_labels = np_data.bin_labels
-pad_to_multiple = np_data.pad_to_multiple
+
+def robust_std(a):
+    a = np.asarray(a, float).ravel()
+    return float(1.4826 * np.median(np.abs(a - np.median(a))))
+
+
+def bin_image(img, b):
+    if b == 1:
+        return img
+    H, W = (img.shape[0] // b) * b, (img.shape[1] // b) * b
+    return img[:H, :W].reshape(H // b, b, W // b, b).mean(axis=(1, 3))
+
+
+def prepare(img, b=2):
+    """Bin, subtract the median, divide by the pixel-scale (high-pass) noise."""
+    x = bin_image(np.asarray(img, float), b)
+    x = x - np.median(x)
+    noise = robust_std(x - ndimage.gaussian_filter(x, 1.0)) or (robust_std(x) or 1.0)
+    return (x / noise).astype(np.float32)
+
+
+def bin_labels(lab, b=2):
+    """Binary mask at the binned resolution: spot if at least half the block is spot."""
+    return (bin_image((lab > 0).astype(float), b) >= 0.5).astype(np.float32)
+
+
+def pad_to_multiple(x, m):
+    """Reflect-pad the last two axes up to a multiple of m; returns (padded, (H, W))."""
+    H, W = x.shape[-2:]
+    ph, pw = (-H) % m, (-W) % m
+    if ph or pw:
+        pad = [(0, 0)] * (x.ndim - 2) + [(0, ph), (0, pw)]
+        x = np.pad(x, pad, mode="reflect")
+    return x, (H, W)
 
 
 def prepare_pair(img, diff, b=2):
     """Two-channel input: prepare(img) and the Trace - Retrace half-difference,
     binned and divided by the same noise scale as the image (so a streak that
     is in only one scan direction looks equally strong in both channels)."""
-    x = np_data.bin_image(np.asarray(img, float), b)
+    x = bin_image(np.asarray(img, float), b)
     x = x - np.median(x)
-    noise = np_data.robust_std(x - ndimage.gaussian_filter(x, 1.0)) or (np_data.robust_std(x) or 1.0)
-    d = np_data.bin_image(np.asarray(diff, float), b)
+    noise = robust_std(x - ndimage.gaussian_filter(x, 1.0)) or (robust_std(x) or 1.0)
+    d = bin_image(np.asarray(diff, float), b)
     d = d - np.median(d, axis=1, keepdims=True)
     return np.stack([x / noise, d / noise]).astype(np.float32)
 
@@ -80,7 +104,7 @@ def load_shards(dirs, b=2, limit=None, two_channel=False, sweep=False):
             ignores = z["ignore"] if "ignore" in z.files else [None] * len(z["images"])
             for n_img, (img, lab, dif, ign) in enumerate(zip(z["images"], z["labels"], diffs, ignores)):
                 ws.append(np.ones(1, np.float32) if ign is None else
-                          (np_data.bin_image(ign.astype(float), b) < 0.5).astype(np.float32))
+                          (bin_image(ign.astype(float), b) < 0.5).astype(np.float32))
                 if sweep:
                     xs.append(prepare_stack(stacks[n_img], b))
                 else:

@@ -39,34 +39,13 @@ python synthetic/sort_spots.py 1 2 3 4
 python synthetic/make_synthetic.py --n 2000
 ```
 
-## Numpy U-Net (`unet/`)
+## U-Net spot segmentation (`unet_sweep/`)
 
-A small U-Net written in plain numpy, trained on the synthetic data, with a prediction script that
-overlays the spots it finds on real images. Includes a survey of U-Net architectures with
-references. See [unet/README.md](unet/README.md).
-
-```bash
-python unet/train.py --epochs 8
-python unet/predict.py 1 --bias 1.0
-```
-
-## PyTorch U-Net (`unet_torch/`)
-
-A PyTorch port of the numpy U-Net that runs on CUDA, Apple Metal or CPU. The device and all other
-settings are in `unet_torch/config.py`. It adds options for picking up faint spots and bundles
-two sets of trained weights, plain and sensitivity-tuned. See
-[unet_torch/README.md](unet_torch/README.md).
-
-```bash
-python unet_torch/train.py                # or --sensitive
-python unet_torch/predict.py 1 --bias 1.0 # or --sensitive
-```
-
-## Neighbouring-bias U-Net (`unet_sweep/`)
-
-A U-Net that takes each image with the frames at the neighbouring biases (bias ± 0.1 V) as extra
-input channels, with an optional false-spot penalty in the loss. `train_sweep.sh` makes the data
-and trains it. See [unet_sweep/README.md](unet_sweep/README.md).
+A PyTorch U-Net (CUDA, Apple Metal or CPU) that takes each image with the frames at the
+neighbouring biases (bias ± 0.1 V) as extra input channels, with an optional false-spot penalty in
+the loss. `train_sweep.sh` makes the data and trains it; trained weights are bundled. See
+[unet_sweep/README.md](unet_sweep/README.md). The earlier numpy (`unet/`) and single-frame
+PyTorch (`unet_torch/`) U-Nets were removed and remain in the git history.
 
 ```bash
 ./train_sweep.sh                      # FP_WEIGHT=10 SEED=1 ./train_sweep.sh for variants

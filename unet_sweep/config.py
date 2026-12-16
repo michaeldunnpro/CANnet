@@ -29,7 +29,7 @@ SWEEP_K = 3  # frames per input: bias - 0.1 V, bias, bias + 0.1 V (odd; must mat
 BIN = 2  # block-average inputs 2x2 (256 -> 128 px), as in the numpy version
 
 # --------------------------------------------------------------------------
-# Model (same architecture as unet/: nnU-Net-style blocks, GroupNorm, LeakyReLU)
+# Model (nnU-Net-style blocks, GroupNorm, LeakyReLU)
 # --------------------------------------------------------------------------
 BASE_CHANNELS = 16
 DEPTH = 4
