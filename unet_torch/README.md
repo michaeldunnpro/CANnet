@@ -158,3 +158,32 @@ No variant beats the plain U-Net on faint recall by more than its own seed-to-se
 training is the one change that clearly improved borders. Recall-weighted losses and faint-heavy data
 only move the operating point: the plain model with `--threshold 0.4 --threshold-low 0.2` reaches the
 same faint recall as the `--sensitive` model with fewer false regions and tighter borders.
+
+## Sweep input, self-training and broader backgrounds
+
+Three follow-ups to the comparison above, scored with `benchmark.py --frames`, which adds hits on the
+two D2 defects in all 82 single D2 frames (`D2f_hits`, out of 164) and regions away from them
+(`D2f_off`). Raw numbers: [`results/followup_benchmark.csv`](results/followup_benchmark.csv).
+
+```bash
+# 1. sweep input: the frames at the neighbouring biases (-0.1, 0, +0.1 V) as 3 channels
+python synthetic/make_synthetic.py --n 2000 --exclude D2 --sweep 3 --out synthetic_output/train_sweep
+python synthetic/make_synthetic.py --n 200 --include D2 --seed 1 --sweep 3 --out synthetic_output/val_sweep
+python unet_torch/train.py --sweep --train synthetic_output/train_sweep --val synthetic_output/val_sweep --out runs/sweep
+python unet_torch/predict.py 2 --weights runs/sweep/weights.pt      # neighbours are found automatically
+
+# 2. self-training: pseudo-label real D1/D3/D4 frames, keep spots that recur at neighbouring biases
+python unet_torch/pseudo_label.py --teacher runs/epochs40/weights.pt+runs/epochs40_seed1/weights.pt
+python unet_torch/train.py --train synthetic_output/train2 synthetic_output/pseudo --val synthetic_output/val2 --out runs/selftrain
+
+# 3. broader backgrounds: per-frame D1 backgrounds plus lattice, rescaling, undulation, noise, steps, drift
+python synthetic/sort_spots.py 1 --per-frame --out synthetic_output/library_pf
+python synthetic/make_synthetic.py --n 2000 --exclude D2 --broad --extra-backgrounds synthetic_output/library_pf \
+    --out synthetic_output/train_broad          # --broad-parts lattice,correlated,step for a subset
+
+python unet_torch/benchmark.py runs/*/weights.pt --frames --val synthetic_output/val_sweep --out runs/bench_next.csv
+```
+
+Sweep input is the only one of the three that finds more of the real D2 defects, on both seeds; it
+costs border accuracy and adds a few off-defect regions. Self-training and broader backgrounds gave
+no gain beyond seed-to-seed spread. See the project doc for the table and the per-bias breakdown.
