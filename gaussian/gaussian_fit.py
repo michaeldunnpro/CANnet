@@ -21,15 +21,16 @@ Pipeline per frame and channel:
    fitted at the position interpolated from the track, so weak frames give an
    amplitude with an error bar instead of a gap.
 
-Outputs (in ``--outdir``): a CSV of every fit, an overview montage with the
-fitted FWHM ellipses, a detailed data / model / residual figure for one frame,
-and amplitude / FWHM / position versus bias.
+Outputs (default ``out/<dataset>/``, the same folder as the U-Net's): the CSV of
+every fit in ``quant/gaussian_fits.csv``; in ``images/`` an overview montage with
+the fitted FWHM ellipses, a detailed data / model / residual figure for one frame,
+and amplitude / FWHM / position versus bias (all named ``gaussian_*.png``).
 
 Usage::
 
-    python blob_fit.py 1                      # dataset 1, default settings
-    python blob_fit.py 3 --frame 0491         # detailed fit figure for MoS2_0491
-    python blob_fit.py 2 --channel trace --ring-model never --show
+    python gaussian/gaussian_fit.py 1               # Datasets/Dataset 1, default settings
+    python gaussian/gaussian_fit.py "Dataset 3" --frame 0491   # detailed fit figure for MoS2_0491
+    python gaussian/gaussian_fit.py 2 --channel trace --ring-model never --show
 
 Choices marked ``GUESS`` below are first-pass defaults picked by eye from the
 data and should be checked.
@@ -48,7 +49,25 @@ import numpy as np
 from scipy import ndimage
 from scipy.optimize import curve_fit
 
-REPO = Path(__file__).resolve().parent
+REPO = Path(__file__).resolve().parent.parent
+OUT = REPO / "out"
+
+
+def dataset_name(src) -> str:
+    """Name of a dataset's output folder: the folder in Datasets/ with spaces as
+    underscores ("1" or "Datasets/Dataset 1" -> "Dataset_1")."""
+    src = str(src)
+    if src.isdigit():
+        return f"Dataset_{src}"
+    p = Path(src)
+    if p.suffix.lower() == ".ibw":
+        p = p.parent
+    return p.name.replace(" ", "_")
+
+
+def out_dir(src) -> Path:
+    """out/<dataset>/, which holds images/ (figures) and quant/ (CSV files)."""
+    return OUT / dataset_name(src)
 CHANNELS = {"trace": 6, "retrace": 7}  # CurrentTrace / CurrentRetrace in wData[..., ch]
 FWHM_PER_SIGMA = 2.0 * np.sqrt(2.0 * np.log(2.0))
 
@@ -120,7 +139,9 @@ def load_frame(path: Path, index: int, channels) -> Frame:
 
 
 def load_dataset(dataset: str, channels) -> list[Frame]:
-    d = Path(dataset)
+    d = Path(dataset)  # a folder path, a folder name in Datasets/, or a dataset number
+    if not d.is_dir():
+        d = REPO / "Datasets" / dataset
     if not d.is_dir():
         d = REPO / "Datasets" / f"Dataset {dataset}"
     paths = sorted(d.glob("*.ibw"))
@@ -718,7 +739,8 @@ def parse_args(argv=None):
                    help="current channel(s) to fit (default: both)")
     p.add_argument("--frame", help="frame name or number for the detailed fit figure "
                                    "(default: the frame with the strongest detection)")
-    p.add_argument("--outdir", default=None, help="output folder (default: blob_fit_output/dataset_N)")
+    p.add_argument("--outdir", default=None,
+                   help="output folder; figures go to images/, the CSV to quant/ (default: out/<dataset>)")
     p.add_argument("--fwhm-guess", type=float, default=None,
                    help=f"expected blob FWHM in nm (default: min({DEFAULT_FWHM_NM}, "
                         f"{DEFAULT_FWHM_FRACTION} x scan size))")
@@ -763,10 +785,7 @@ def parse_args(argv=None):
     args.link_nm = lambda f: args.link_fraction * max(f.width_nm, f.height_nm)
     args.channels = ["trace", "retrace"] if args.channel == "both" else [args.channel]
     args.plot_channel = args.channels[0]
-    if args.outdir is None:
-        tag = args.dataset if args.dataset.isdigit() else Path(args.dataset).name.replace(" ", "_")
-        args.outdir = REPO / "blob_fit_output" / f"dataset_{tag}"
-    args.outdir = Path(args.outdir)
+    args.outdir = Path(args.outdir) if args.outdir else out_dir(args.dataset)
     return args
 
 
@@ -796,9 +815,10 @@ def main(argv=None):
         return 1
 
     rows = fit_all(frames, tracks, detections, args)
-    args.outdir.mkdir(parents=True, exist_ok=True)
-    stem = f"dataset{args.dataset}" if args.dataset.isdigit() else "dataset"
-    write_csv(rows, args.outdir / f"{stem}_fits.csv")
+    images, quant = args.outdir / "images", args.outdir / "quant"
+    images.mkdir(parents=True, exist_ok=True)
+    quant.mkdir(parents=True, exist_ok=True)
+    write_csv(rows, quant / "gaussian_fits.csv")
 
     if args.frame:
         key = args.frame.zfill(4) if args.frame.isdigit() else args.frame
@@ -810,9 +830,9 @@ def main(argv=None):
         best = max(tracks[0].hits.items(), key=lambda kv: kv[1][2])[0]
         detail = frames[best]
 
-    plot_overview(frames, rows, args, args.outdir / f"{stem}_overview.png")
-    plot_frame_fits(detail, rows, args, args.outdir / f"{stem}_fit_{detail.name}.png")
-    plot_vs_bias(rows, args, args.outdir / f"{stem}_vs_bias.png")
+    plot_overview(frames, rows, args, images / "gaussian_overview.png")
+    plot_frame_fits(detail, rows, args, images / f"gaussian_fit_{detail.name}.png")
+    plot_vs_bias(rows, args, images / "gaussian_vs_bias.png")
 
     # Short console summary for the detail frame
     print(f"\nFits in {detail.name} (V = {detail.bias:+.2f} V):")

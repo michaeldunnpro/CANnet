@@ -1,5 +1,9 @@
-blob_fit_output/
+# all generated output lives in out/ (see afm.sh)
+out/*
+!out/.gitkeep
 __pycache__/
+runs/
+# older output folders, from before out/
+blob_fit_output/
 synthetic_output/
 unet_output/
-runs/

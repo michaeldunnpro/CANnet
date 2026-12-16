@@ -21,10 +21,11 @@ import numpy as np
 from scipy import ndimage
 
 REPO = Path(__file__).resolve().parent.parent
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+if str(REPO / "gaussian") not in sys.path:
+    sys.path.insert(0, str(REPO / "gaussian"))
 
-import blob_fit as bf  # noqa: E402  (loading, plane and masked line flattening)
+import gaussian_fit as bf  # noqa: E402  (loading, plane and masked line flattening)
+from gaussian_fit import dataset_name, out_dir  # noqa: E402,F401  (out/<dataset>/ folders)
 
 FWHM_PER_SIGMA = bf.FWHM_PER_SIGMA
 
@@ -61,6 +62,8 @@ def _ibw_paths(src: str) -> tuple[str, list[Path]]:
     p = Path(src)
     if p.suffix.lower() == ".ibw" and p.is_file():
         return p.parent.name.replace("Dataset ", "D"), [p]
+    if not p.is_dir():
+        p = REPO / "Datasets" / src  # a folder name in Datasets/
     if not p.is_dir():
         p = REPO / "Datasets" / f"Dataset {src}"
     paths = sorted(p.glob("*.ibw"))
@@ -109,7 +112,7 @@ def robust_std(a):
 
 
 def default_fwhm_nm(img: Image) -> float:
-    """Same rule as blob_fit.py: ~9 nm spots, or 40 % of the frame for the zooms."""
+    """Same rule as gaussian/gaussian_fit.py: ~9 nm spots, or 40 % of the frame for the zooms."""
     return min(bf.DEFAULT_FWHM_NM, bf.DEFAULT_FWHM_FRACTION * img.size_nm)
 
 
@@ -129,7 +132,7 @@ def disk(shape, r, c, radius):
 # --------------------------------------------------------------------------
 
 def flatten(raw, mask=None):
-    """Plane, then per-line offset fitted to unmasked pixels (as in blob_fit)."""
+    """Plane, then per-line offset fitted to unmasked pixels (as in gaussian_fit)."""
     if mask is None or not mask.any():
         return bf.subtract_plane(raw)
     return bf.flatten_lines(raw, mask, order=0)
@@ -195,7 +198,7 @@ def flatten_and_detect(img: Image, fwhm_nm, k_sigma=None, max_spots=None, n_iter
     Full frames start from an unmasked per-line flattening (small spots barely
     bias a line median, and heavy streaks otherwise hide every spot). Zooms
     start from a plane only, because an unmasked line fit erases a spot that
-    spans most of each line. Defaults as in blob_fit: k_sigma 5 and up to 6
+    spans most of each line. Defaults as in gaussian_fit: k_sigma 5 and up to 6
     spots, or 2.5 and 1 spot for zooms.
     """
     zoom = is_zoom(img, fwhm_nm)
