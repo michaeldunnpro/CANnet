@@ -23,7 +23,10 @@ one intensity scale.
 
 Outputs (in --out, default synthetic_output/train):
   shard_000.npz ...   images float32 (N, H, W); labels uint8 (N, H, W) with
-                      0 = background and 1..k = spot instance
+                      0 = background and 1..k = spot instance; diffs
+                      float32 (N, H, W), half the Trace - Retrace
+                      difference of the background (no spots), when the
+                      library has it
   meta.jsonl          one line per image: background, every spot's kind,
                       source spot, size, depth, polarity, centre
   preview.png         a grid of examples with their label borders
@@ -122,7 +125,8 @@ def load_library(args):
             continue
         img = d["image"].astype(float)
         noise = float(d["noise_px"]) or cm.robust_std(img) or 1.0
-        bgs.append(dict(id=f.stem, image=(img - np.median(img)) / noise, source=str(d["source"])))
+        diff = d["diff"].astype(float) / noise if "diff" in d.files else None
+        bgs.append(dict(id=f.stem, image=(img - np.median(img)) / noise, diff=diff, source=str(d["source"])))
     if not bgs:
         sys.exit("No backgrounds left after --include/--exclude")
     return spots, bgs
@@ -212,36 +216,59 @@ def render_parametric(diam, rng, ring_fraction):
 # Image assembly
 # --------------------------------------------------------------------------
 
-def background(bgs, size, rng, args):
+def background(bgs, size, rng, args, rng_diff=None):
+    """-> (image, diff or None, background id, extra-noise info). The diff
+    channel (half the Trace - Retrace difference) gets the same crop and flips,
+    plus the Trace/Retrace-independent part of the extra noise, drawn from
+    rng_diff so that the images themselves do not depend on it. A horizontal
+    flip swaps the scan directions, so it also negates the diff."""
     bg = bgs[rng.integers(len(bgs))]
     img = bg["image"]
+    diff = bg.get("diff")
     if img.shape[0] < size or img.shape[1] < size:
         py, px = max(0, size - img.shape[0]), max(0, size - img.shape[1])
         img = np.pad(img, ((0, py), (0, px)), mode="reflect")
+        if diff is not None:
+            diff = np.pad(diff, ((0, py), (0, px)), mode="reflect")
     r0 = rng.integers(img.shape[0] - size + 1)
     c0 = rng.integers(img.shape[1] - size + 1)
     img = img[r0:r0 + size, c0:c0 + size].copy()
+    if diff is not None:
+        diff = diff[r0:r0 + size, c0:c0 + size].copy()
     if rng.random() < 0.5:
         img = img[:, ::-1]
+        if diff is not None:
+            diff = -diff[:, ::-1]
     if rng.random() < 0.5:
         img = img[::-1]
+        if diff is not None:
+            diff = diff[::-1]
+    rd = rng_diff if rng_diff is not None else np.random.default_rng(0)
     extra = {}
     if args.line_noise > 0 and rng.random() < 0.5:
         s = rng.uniform(0, args.line_noise)
         offs = rng.normal(0, s, size)
+        burst = np.zeros(size)
         n_burst = rng.poisson(2)  # a few lines with large jumps, as in the worst real frames
         for _ in range(n_burst):
             j = rng.integers(size)
             k = rng.integers(1, 6)
-            offs[j:j + k] += rng.normal(0, 4 * max(s, 0.3))
-        img = img + offs[:, None]
+            burst[j:j + k] += rng.normal(0, 4 * max(s, 0.3))
+        img = img + (offs + burst)[:, None]
+        if diff is not None:
+            # independent per-line offsets in the two scans; a burst hits one scan only
+            diff = diff + (rd.normal(0, s, size) + rd.choice([-1, 1]) * burst)[:, None]
         extra["line_noise"] = round(float(s), 3)
         extra["streak_bursts"] = int(n_burst)
     if args.white_noise > 0 and rng.random() < 0.3:
         s = rng.uniform(0, args.white_noise)
         img = img + rng.normal(0, s, img.shape)
+        if diff is not None:
+            diff = diff + rd.normal(0, s, img.shape)
         extra["white_noise"] = round(float(s), 3)
-    return np.ascontiguousarray(img), bg["id"], extra
+    if diff is not None:
+        diff = np.ascontiguousarray(diff)
+    return np.ascontiguousarray(img), diff, bg["id"], extra
 
 
 def place(canvas, labels, prof, mask, amp, k, rng, edge_ok, max_tries=60):
@@ -278,9 +305,9 @@ def place(canvas, labels, prof, mask, amp, k, rng, edge_ok, max_tries=60):
     return None
 
 
-def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng):
+def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng, rng_diff=None):
     size = args.size
-    img, bg_id, extra = background(bgs, size, rng, args)
+    img, diff, bg_id, extra = background(bgs, size, rng, args, rng_diff)
     canvas = np.zeros_like(img)
     labels = np.zeros(img.shape, np.uint8)
     n = rng.integers(args.min_spots, args.max_spots + 1)
@@ -306,7 +333,7 @@ def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng):
         r, c, cut = got
         meta["spots"].append(dict(label=k, row=r, col=c, cut_by_edge=cut, eq_diam_px=round(diam, 2),
                                   depth=round(depth, 3), polarity=pol, **info))
-    return (img + canvas).astype(np.float32), labels, meta
+    return (img + canvas).astype(np.float32), labels, meta, (None if diff is None else diff.astype(np.float32))
 
 
 def plot_preview(images, labels, path, n=12):
@@ -336,6 +363,7 @@ def plot_preview(images, labels, path, n=12):
 def main(argv=None):
     args = parse_args(argv)
     rng = np.random.default_rng(args.seed)
+    rng_diff = np.random.default_rng(args.seed + 1_000_003)
     spots, bgs = load_library(args)
     print(f"{len(spots)} spots and {len(bgs)} backgrounds in the library "
           f"(sources: {', '.join(sorted({s['source'] for s in spots} | {b['source'] for b in bgs}))})")
@@ -354,14 +382,16 @@ def main(argv=None):
     meta_f = open(out / "meta.jsonl", "w")
     preview = None
     for s0 in range(0, args.n, args.shard):
-        imgs, labs = [], []
+        imgs, labs, diffs = [], [], []
         for i in range(s0, min(args.n, s0 + args.shard)):
-            img, lab, meta = make_one(i, spots, bgs, args, rng, (dmin, dmax), depth_rng)
+            img, lab, meta, diff = make_one(i, spots, bgs, args, rng, (dmin, dmax), depth_rng, rng_diff)
             imgs.append(img)
             labs.append(lab)
+            diffs.append(diff)
             meta_f.write(json.dumps(meta) + "\n")
+        extra = {} if any(d is None for d in diffs) else dict(diffs=np.stack(diffs))
         np.savez_compressed(out / f"shard_{s0 // args.shard:03d}.npz", images=np.stack(imgs),
-                            labels=np.stack(labs))
+                            labels=np.stack(labs), **extra)
         if preview is None:
             preview = (imgs, labs)
         print(f"  wrote shard {s0 // args.shard} ({len(imgs)} images)")

@@ -23,9 +23,38 @@ bin_labels = np_data.bin_labels
 pad_to_multiple = np_data.pad_to_multiple
 
 
-def load_shards(dirs, b=2, limit=None):
-    """-> X (N,1,h,w) float32, Y (N,1,h,w) float32 binary, inst (N,h,w) int instance
-    labels at the binned resolution, depths: list of {label: depth} per image."""
+def prepare_pair(img, diff, b=2):
+    """Two-channel input: prepare(img) and the Trace - Retrace half-difference,
+    binned and divided by the same noise scale as the image (so a streak that
+    is in only one scan direction looks equally strong in both channels)."""
+    x = np_data.bin_image(np.asarray(img, float), b)
+    x = x - np.median(x)
+    noise = np_data.robust_std(x - ndimage.gaussian_filter(x, 1.0)) or (np_data.robust_std(x) or 1.0)
+    d = np_data.bin_image(np.asarray(diff, float), b)
+    d = d - np.median(d, axis=1, keepdims=True)
+    return np.stack([x / noise, d / noise]).astype(np.float32)
+
+
+def flip(x, dims):
+    """Flip a (..., C, H, W) array or tensor along dims (-1, -2); a horizontal
+    flip swaps Trace and Retrace, so the difference channel (index 1) changes sign."""
+    if not dims:
+        return x
+    if isinstance(x, torch.Tensor):
+        y = torch.flip(x, dims)
+        if -1 in dims and x.shape[-3] == 2:
+            y = torch.cat([y[..., :1, :, :], -y[..., 1:, :, :]], -3)
+        return y
+    y = np.flip(x, dims)
+    if -1 in dims and x.shape[-3] == 2:
+        y = np.concatenate([y[..., :1, :, :], -y[..., 1:, :, :]], -3)
+    return y
+
+
+def load_shards(dirs, b=2, limit=None, two_channel=False):
+    """-> X (N,C,h,w) float32 (C = 2 with two_channel: image and Trace - Retrace
+    difference), Y (N,1,h,w) float32 binary, inst (N,h,w) int instance labels at
+    the binned resolution, depths: list of {label: depth} per image."""
     xs, ys, insts, depths = [], [], [], []
     for d in dirs:
         d = Path(d)
@@ -36,10 +65,14 @@ def load_shards(dirs, b=2, limit=None):
         k = 0
         for f in files:
             z = np.load(f)
-            for img, lab in zip(z["images"], z["labels"]):
-                xs.append(prepare(img, b))
+            if two_channel and "diffs" not in z.files:
+                raise ValueError(f"{f} has no Trace - Retrace diffs; regenerate with the current "
+                                 "sort_spots.py and make_synthetic.py")
+            diffs = z["diffs"] if two_channel else [None] * len(z["images"])
+            for img, lab, dif in zip(z["images"], z["labels"], diffs):
+                xs.append(prepare_pair(img, dif, b) if two_channel else prepare(img, b)[None])
                 ys.append(bin_labels(lab, b))
-                insts.append(lab[b // 2::b, b // 2::b][:xs[-1].shape[0], :xs[-1].shape[1]].astype(np.int16))
+                insts.append(lab[b // 2::b, b // 2::b][:xs[-1].shape[-2], :xs[-1].shape[-1]].astype(np.int16))
                 spots = meta[k]["spots"] if k < len(meta) else []
                 depths.append({s["label"]: s["depth"] for s in spots})
                 k += 1
@@ -49,7 +82,7 @@ def load_shards(dirs, b=2, limit=None):
 
 
 def _stack(xs, ys, insts, depths):
-    return (np.stack(xs)[:, None], np.stack(ys)[:, None], np.stack(insts), depths)
+    return (np.stack(xs), np.stack(ys)[:, None], np.stack(insts), depths)
 
 
 def sample_weights(depths, faint_depth, factor):
@@ -79,14 +112,15 @@ class SpotDataset(torch.utils.data.Dataset):
         x, y = self.X[i], self.Y[i]
         if self.augment:
             if self.rng.random() < 0.5:
-                x, y = x[..., ::-1], y[..., ::-1]
+                x, y = flip(x, (-1,)), y[..., ::-1]
             if self.rng.random() < 0.5:
                 x, y = x[..., ::-1, :], y[..., ::-1, :]
             if self.noise_max > 0 and self.rng.random() < self.noise_prob:
                 s = self.rng.uniform(0, self.noise_max)
+                # independent noise in every channel (the two scans' noise is independent too)
                 x = x + self.rng.normal(0, s, x.shape).astype(np.float32)
                 if self.rng.random() < 0.5:  # extra scan-line offsets too
-                    x = x + self.rng.normal(0, s, (x.shape[-2], 1)).astype(np.float32)
+                    x = x + self.rng.normal(0, s, (x.shape[0], x.shape[-2], 1)).astype(np.float32)
                 x = (x / np.sqrt(1 + s * s)).astype(np.float32)  # keep unit pixel noise, as prepare() would
         return torch.from_numpy(np.ascontiguousarray(x)), torch.from_numpy(np.ascontiguousarray(y))
 

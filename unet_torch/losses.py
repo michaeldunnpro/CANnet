@@ -31,9 +31,42 @@ def tversky(z, y, alpha=0.3, beta=0.7, smooth=1.0):
     return 1 - (tp + smooth) / (tp + alpha * fp + beta * fn + smooth)
 
 
+def focal(z, y, gamma=2.0, alpha=0.75):
+    """Focal loss (Lin et al. 2017, arXiv:1708.02002): down-weights easy pixels,
+    so the rare, hard (faint) spot pixels dominate the gradient."""
+    p = torch.sigmoid(z)
+    ce = F.binary_cross_entropy_with_logits(z, y, reduction="none")
+    pt = p * y + (1 - p) * (1 - y)
+    a = alpha * y + (1 - alpha) * (1 - y)
+    return (a * (1 - pt) ** gamma * ce).mean() * 10  # x10 keeps it on the scale of BCE
+
+
+def focal_tversky(z, y, alpha=0.3, beta=0.7, gamma=0.75, smooth=1.0):
+    """Focal Tversky (Abraham & Khan 2019, arXiv:1810.07842): (1 - TI)^gamma."""
+    return tversky(z, y, alpha, beta, smooth).clamp_min(0) ** gamma
+
+
+def per_image_dice(z, y, smooth=1.0):
+    """Soft Dice averaged over images rather than over the batch, so an image
+    whose only spot is faint counts as much as one with a large, deep spot."""
+    p = torch.sigmoid(z).flatten(1)
+    y = y.flatten(1)
+    inter = (p * y).sum(1)
+    return (1 - (2 * inter + smooth) / (p.sum(1) + y.sum(1) + smooth)).mean()
+
+
 def make_loss(name="bce_dice", alpha=0.3, beta=0.7, pos_weight=1.0):
+    if name == "focal_dice":
+        return lambda z, y: focal(z, y) + soft_dice(z, y)
+    if name == "bce_focal_tversky":
+        return lambda z, y: bce(z, y, pos_weight) + focal_tversky(z, y, alpha, beta)
+    if name == "bce_dice_img":
+        return lambda z, y: bce(z, y, pos_weight) + per_image_dice(z, y)
     if name == "bce_dice":
         return lambda z, y: bce(z, y, pos_weight) + soft_dice(z, y)
     if name == "bce_tversky":
         return lambda z, y: bce(z, y, pos_weight) + tversky(z, y, alpha, beta)
     raise ValueError(f"unknown loss {name!r}")
+
+
+LOSSES = ["bce_dice", "bce_tversky", "focal_dice", "bce_focal_tversky", "bce_dice_img"]

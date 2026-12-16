@@ -32,8 +32,9 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(REPO / "synthetic"))
 import config as C  # noqa: E402
-from data import pad_to_multiple, prepare  # noqa: E402
-from model import UNet, load_numpy_weights  # noqa: E402
+from archs import load_model as load_arch  # noqa: E402
+from data import flip, pad_to_multiple, prepare, prepare_pair  # noqa: E402
+from model import load_numpy_weights  # noqa: E402
 
 import common as cm  # noqa: E402
 import sort_spots as ss  # noqa: E402
@@ -71,19 +72,20 @@ def load_model(path, device, sensitive=False):
     if path.endswith(".npz"):
         net, meta = load_numpy_weights(path)
     else:
-        net, meta = UNet.load(path)
+        net, meta = load_arch(path)
     return net.to(device).eval(), meta, path
 
 
 @torch.no_grad()
-def run_model(net, flat, b, device, tta=True):
-    x = prepare(flat, b)
-    xp, (h, w) = pad_to_multiple(x[None, None], 2 ** net.config["depth"])
+def run_model(net, flat, b, device, tta=True, diff=None):
+    """diff: half the Trace - Retrace difference, for two-channel models."""
+    x = prepare_pair(flat, diff, b) if net.config["in_ch"] == 2 else prepare(flat, b)[None]
+    xp, (h, w) = pad_to_multiple(x[None], 2 ** net.config["depth"])
     t = torch.from_numpy(np.ascontiguousarray(xp)).to(device)
     flips = [(), (-1,), (-2,), (-2, -1)] if tta else [()]
     prob = 0
     for f in flips:
-        z = net(torch.flip(t, f) if f else t)
+        z = net(flip(t, f))
         prob = prob + (torch.flip(z, f) if f else z).sigmoid()
     prob = (prob / len(flips))[0, 0, :h, :w].float().cpu().numpy()
     if b > 1:
@@ -184,7 +186,8 @@ def main(argv=None):
     for n_img, img in enumerate(images):
         fwhm = cm.default_fwhm_nm(img)
         flat, dets, _ = cm.flatten_and_detect(img, fwhm)
-        prob = run_model(net, flat, b, device, not args.no_tta)
+        diff = ss.trace_retrace_diff(img) if net.config["in_ch"] == 2 else None
+        prob = run_model(net, flat, b, device, not args.no_tta, diff)
         lab = hysteresis(prob, args.threshold, args.threshold_low, args.min_area_px)
         refs = [] if args.no_compare else classical(img, flat, dets, fwhm, sargs)
         med = np.median(flat)

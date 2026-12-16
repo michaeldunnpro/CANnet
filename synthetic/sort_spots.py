@@ -228,6 +228,12 @@ def inpaint_rows(img, mask, rng):
 # Plots
 # --------------------------------------------------------------------------
 
+def trace_retrace_diff(img):
+    """(Trace - Retrace) / 2 with each line's median removed (nA)."""
+    d = 0.5 * (np.asarray(img.trace, float) - np.asarray(img.retrace, float))
+    return d - np.median(d, axis=1, keepdims=True)
+
+
 def plot_sheet(entries, path, title, ncol=10):
     import matplotlib.pyplot as plt
     if not entries:
@@ -327,7 +333,12 @@ def main(argv=None):
                 continue
             bg = inpaint_rows(flat, bmask, rng)
             hp = bg - ndimage.gaussian_filter(bg, 2)
+            # Half the Trace - Retrace difference: the two scans' independent noise
+            # (streaks that hit only one scan direction show up here) with the
+            # spots cancelled. Used for two-channel (average, difference) inputs.
+            diff = trace_retrace_diff(img)
             np.savez_compressed(out / "backgrounds" / f"{img.name}.npz", image=bg.astype(np.float32),
+                                diff=diff.astype(np.float32),
                                 noise_px=cm.robust_std(hp), masked_fraction=bmask.mean(),
                                 dx_nm=img.dx, bias=img.bias, source=img.source)
             n_bg += 1
