@@ -3,3 +3,5 @@ __pycache__/
 synthetic_output/
 unet_output/
 runs/
+.venv/
+results/cache/

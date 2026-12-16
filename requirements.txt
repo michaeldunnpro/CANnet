@@ -2,3 +2,4 @@ numpy
 scipy
 matplotlib
 igor2
+pytest
