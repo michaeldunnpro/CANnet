@@ -8,22 +8,23 @@ of looser borders and a few more stray regions (see the "Follow-up" section of t
 study doc).
 
 This is the repository's U-Net: training, prediction and the trained weights all live in this
-folder. It uses `synthetic/` to make the training data and `blob_fit.py` / `synthetic/common.py`
-to read the `.ibw` files. (The earlier numpy U-Net and the single-frame PyTorch U-Net were removed;
+folder. It uses `synthetic/` to make the training data and `gaussian/gaussian_fit.py` /
+`synthetic/common.py` to read the `.ibw` files. (The earlier numpy U-Net and the single-frame PyTorch U-Net were removed;
 they are in the git history before this change.)
 
 ## Train
 
 ```bash
-./train_sweep.sh                                   # packages, data (once) and training
-FP_WEIGHT=10 SEED=1 ./train_sweep.sh               # with the false-spot penalty, another seed
-EPOCHS=40 DEVICE=mps ./train_sweep.sh --batch 32   # extra flags go to unet_sweep/train.py
+./afm.sh train                                     # packages, data (once) and training
+FP_WEIGHT=10 SEED=1 ./afm.sh train                 # with the false-spot penalty, another seed
+EPOCHS=40 DEVICE=mps ./afm.sh train --batch 32     # extra flags go to unet/train.py
 ```
 
-`train_sweep.sh` (repo root) installs missing packages, runs `synthetic/sort_spots.py` and
-`synthetic/make_synthetic.py --sweep 3` once (D2 held out for validation), then trains into
-`unet_output/sweep_k3_fp<weight>_s<seed>/`. Settings it reads from the environment: `EPOCHS`,
-`SEED`, `FP_WEIGHT`, `DEVICE`, `N_TRAIN`, `N_VAL`, `SWEEP_K`, `OUT`, `FORCE_DATA=1`, `PYTHON`.
+`./afm.sh train` (repo root) installs missing packages, runs `synthetic/sort_spots.py` and
+`synthetic/make_synthetic.py --sweep 3` once into `out/train/synthetic/` (D2 held out for
+validation), then trains into `out/train/unet_k3_fp<weight>_s<seed>/`. Settings it reads from the
+environment: `EPOCHS`, `SEED`, `FP_WEIGHT`, `DEVICE`, `N_TRAIN`, `N_VAL`, `SWEEP_K`, `FORCE_DATA=1`,
+`PYTHON`.
 
 Check that it is the sweep model: training prints `unet: 1,942,577 parameters, 3 input channel(s)`
 (the single-frame model has 1), and `--sweep` data is required, so it cannot fall back silently.
@@ -31,12 +32,13 @@ Check that it is the sweep model: training prints `unet: 1,942,577 parameters, 3
 ## Predict
 
 ```bash
-python unet_sweep/predict.py 2                                   # bundled weights
-python unet_sweep/predict.py 2 --weights unet_output/sweep_k3_fp0_s0/weights.pt --per-frame
+./afm.sh run "Dataset 2"                                   # bundled weights, + Gaussian fits
+WEIGHTS=out/train/unet_k3_fp0_s0/weights.pt ./afm.sh run 2 --per-frame
+python unet/predict.py 2                                   # the U-Net part only
 ```
 
 The neighbouring frames are found in the dataset automatically. Output, in
-`unet_output/sweep_predictions/`:
+`out/<dataset>/` (CSV files in `quant/`, figures in `images/`):
 
 - `spots.csv`: one row per spot with `image`, `source`, `bias`, `track_id`, `x_nm`, `y_nm`, `area_nm2`,
   `eq_diam_nm` (diameter of the circle with the same area), `mean_current_nA`, `unc_total_nA`,
@@ -58,7 +60,7 @@ The neighbouring frames are found in the dataset automatically. Output, in
   pairs the closest win (Hungarian assignment). Tracks stay open through biases where the spot
   was not detected (near 0 V). Options `--track-gate-scale` (default 1: circles touch) and
   `--track-max-gap` (default: no limit). Re-track an existing file with
-  `python unet_sweep/tracking.py unet_output/sweep_predictions/spots.csv`. Ids are per dataset.
+  `python unet/tracking.py out/Dataset_1/quant/spots.csv`. Ids are per dataset.
 - overlays per image and per dataset.
 
 ## Files

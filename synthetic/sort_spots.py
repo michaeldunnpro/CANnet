@@ -8,7 +8,7 @@ and Retrace agree, it has no strong opposite-sign ring, and no other spot
 crowds it. Every criterion is a command-line option; the defaults are GUESSes
 tuned on datasets 1-4 and should be checked against the contact sheets.
 
-Outputs (in --out, default synthetic_output/library):
+Outputs (in --out, default out/train/synthetic/library):
   spots.csv                 one row per spot: metrics, good/bad and the reasons
   spots/<id>.npz            spot cut-out, sign-corrected, baseline-subtracted and
                             divided by the depth (peak = 1): `patch` (unsmoothed),
@@ -41,11 +41,11 @@ import common as cm  # noqa: E402
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("sources", nargs="+", help="dataset numbers (1-4), folders of .ibw files, or .ibw files")
-    p.add_argument("--out", default=str(cm.REPO / "synthetic_output" / "library"))
+    p.add_argument("--out", default=str(cm.REPO / "out" / "train" / "synthetic" / "library"))
     p.add_argument("--per-frame", action="store_true",
                    help="treat every frame separately instead of averaging all frames at one bias")
     p.add_argument("--fwhm-nm", type=float, default=None,
-                   help="expected spot FWHM (default: blob_fit's rule, min(9 nm, 0.4 x scan size))")
+                   help="expected spot FWHM (default: gaussian_fit's rule, min(9 nm, 0.4 x scan size))")
     p.add_argument("--k-sigma", type=float, default=None,
                    help="detection threshold in smoothed-noise units (default 5, or 2.5 for zooms)")
     g = p.add_argument_group("good/bad criteria (all GUESSes)")

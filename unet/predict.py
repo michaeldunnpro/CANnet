@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Run the neighbouring-bias U-Net on real .ibw sweeps and show the spots it finds.
 
-    python unet_sweep/predict.py 2                                  # bundled weights
-    python unet_sweep/predict.py 2 --weights unet_output/sweep_run/weights.pt
-    python unet_sweep/predict.py 2 --per-frame --bias -0.8 -1.5
-    python unet_sweep/predict.py 1 --threshold 0.6                  # fewer stray regions
+    python unet/predict.py 2                                  # bundled weights
+    python unet/predict.py "Datasets/Dataset 2"               # same, by folder
+    python unet/predict.py 2 --weights out/train/unet_run/weights.pt
+    python unet/predict.py 2 --per-frame --bias -0.8 -1.5
+    python unet/predict.py 1 --threshold 0.6                  # fewer stray regions
+
+(./afm.sh run "Dataset 2" runs this and the Gaussian fit together.)
 
 For every image the frames at the neighbouring biases of the same dataset are
 found automatically (the ends of a sweep repeat the end frame), so pass the
 whole dataset even if --bias picks a few images. Flip averaging, hysteresis
 thresholds (a spot needs one pixel above --threshold and covers the connected
-pixels above --threshold-low) and overlays. Outputs:
+pixels above --threshold-low) and overlays. Outputs go to out/<dataset>/ (for
+several datasets at once: out/predictions/), figures in images/ and CSV files in
+quant/:
 
   spots.csv       one row per spot: image, source, bias, track_id (same defect
                   across biases, see tracking.py), x_nm, y_nm, area_nm2,
@@ -74,7 +79,9 @@ def parse_args(argv=None):
     p.add_argument("--track-max-gap", type=int, default=tracking.MAX_GAP,
                    help="tracking: images a track may skip without a detection (default: no limit)")
     p.add_argument("--max-figures", type=int, default=12)
-    p.add_argument("--out", default=str(REPO / "unet_output" / "sweep_predictions"))
+    p.add_argument("--out", default=None,
+                   help="output folder; figures go to images/, CSV files to quant/ "
+                        "(default: out/<dataset>, or out/predictions for several datasets)")
     p.add_argument("--show", action="store_true")
     return p.parse_args(argv)
 
@@ -298,8 +305,11 @@ def main(argv=None):
     print(f"Loaded {wpath} on {device} (epoch {meta.get('epoch')}), input bin {b}, "
           f"thresholds {args.threshold}/{args.threshold_low}, flip TTA {'off' if args.no_tta else 'on'}")
     sargs = ss.parse_args(["x"])
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
+    out = Path(args.out) if args.out else (cm.out_dir(args.sources[0]) if len(args.sources) == 1
+                                           else REPO / "out" / "predictions")
+    images_dir, quant = out / "images", out / "quant"  # figures | CSV files
+    images_dir.mkdir(parents=True, exist_ok=True)
+    quant.mkdir(parents=True, exist_ok=True)
 
     images = cm.load_images(args.sources, average=not args.per_frame)
     sweep = bool(meta.get("sweep"))
@@ -361,7 +371,7 @@ def main(argv=None):
               + (f", sizes {sizes} nm, mean current {currents} nA" if sizes else "")
               + f"; background {bgc['background_nA']:.3g} ± {bgc['unc_total_background_nA']:.2g} nA")
         if n_img < args.max_figures:
-            figure(img, flat, prob, lab, refs, out / f"{img.name}.png", args.show)
+            figure(img, flat, prob, lab, refs, images_dir / f"{img.name}.png", args.show)
         per_src.setdefault(img.source, []).append((img, flat, lab, refs))
 
     if len(images) > 1:
@@ -375,21 +385,21 @@ def main(argv=None):
                 draw_overlay(ax, img, flat, lab, refs, img.name)
             fig.suptitle(f"{src}: U-Net (cyan) vs half-max (green dashed good, red dotted bad)")
             fig.tight_layout()
-            fig.savefig(out / f"overview_{src}.png", dpi=90)
+            fig.savefig(images_dir / f"overview_{src}.png", dpi=90)
             plt.close(fig)
 
     # same defect across biases: track_id per spot (tracking.py), one row per track in tracks.csv
     track_summary = tracking.assign_tracks(rows, args.track_gate_scale, tracking.MIN_GATE_NM, args.track_max_gap,
                                            [(r["source"], r["bias"], r["image"]) for r in bg_rows])
-    tracking.write_tracks(track_summary, out / "tracks.csv")
-    with open(out / "spots.csv", "w", newline="") as fh:
+    tracking.write_tracks(track_summary, quant / "tracks.csv")
+    with open(quant / "spots.csv", "w", newline="") as fh:
         keys = ["image", "source", "bias", "track_id", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
                 "mean_current_nA", "unc_total_nA", "background_nA", "unc_total_background_nA"]
         w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in rows:
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
-    with open(out / "background.csv", "w", newline="") as fh:  # one row per image, also without spots
+    with open(quant / "background.csv", "w", newline="") as fh:  # one row per image, also without spots
         keys = ["image", "source", "bias", "n_spots", "background_nA", "unc_total_background_nA", "background_frac"]
         w = csv.DictWriter(fh, keys)
         w.writeheader()

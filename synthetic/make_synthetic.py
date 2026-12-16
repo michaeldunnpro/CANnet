@@ -21,7 +21,7 @@ same border definition used to sort the real spots. Images are stored in
 units of the background pixel noise, so all biases and both scan sizes share
 one intensity scale.
 
-Outputs (in --out, default synthetic_output/train):
+Outputs (in --out, default out/train/synthetic/train):
   shard_000.npz ...   images float32 (N, H, W); labels uint8 (N, H, W) with
                       0 = background and 1..k = spot instance; diffs
                       float32 (N, H, W), half the Trace - Retrace
@@ -33,7 +33,7 @@ Outputs (in --out, default synthetic_output/train):
 
 Examples:
   python synthetic/make_synthetic.py --n 2000
-  python synthetic/make_synthetic.py --n 500 --exclude D3,D4 --out synthetic_output/val
+  python synthetic/make_synthetic.py --n 500 --exclude D3,D4 --out out/train/synthetic/val
   python synthetic/make_synthetic.py --n 1000 --real-fraction 0 --size 128
 """
 from __future__ import annotations
@@ -52,9 +52,9 @@ import common as cm  # noqa: E402
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--library", default=str(cm.REPO / "synthetic_output" / "library"),
+    p.add_argument("--library", default=str(cm.REPO / "out" / "train" / "synthetic" / "library"),
                    help="folder written by sort_spots.py")
-    p.add_argument("--out", default=str(cm.REPO / "synthetic_output" / "train"))
+    p.add_argument("--out", default=str(cm.REPO / "out" / "train" / "synthetic" / "train"))
     p.add_argument("--n", type=int, default=1000, help="number of images")
     p.add_argument("--size", type=int, default=256, help="image size in pixels (square)")
     p.add_argument("--shard", type=int, default=500, help="images per .npz shard")

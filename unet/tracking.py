@@ -2,8 +2,8 @@
 """Give every detected spot a track index, so the same defect can be followed
 through a bias sweep.
 
-    python unet_sweep/tracking.py unet_output/sweep_predictions/spots.csv
-    python unet_sweep/tracking.py spots.csv --gate-scale 1.5 --max-gap 5
+    python unet/tracking.py out/Dataset_1/quant/spots.csv
+    python unet/tracking.py spots.csv --gate-scale 1.5 --max-gap 5
 
 predict.py calls this itself and writes the result as the track_id column of
 spots.csv and as tracks.csv. Run it by hand to re-track an existing spots.csv
