@@ -1,126 +1,97 @@
-# Synthetic training data for spot segmentation
+# Synthetic training data
 
-Two scripts that turn a set of `.ibw` current images into a labelled synthetic training set
-for segmenting the dark current spots (shape, extent and border).
-
-The border is the **half-max contour**: the contour at 50 % of the spot depth, measured from
-the local off-spot baseline of a lightly smoothed, line-flattened image. Real spots are sorted
-with this definition and synthetic spots are labelled with it, so a model trained on the
-synthetic set learns this border and not a different one.
+The U-Nets never see a hand-drawn label. They learn from synthetic images built from real spots
+and real spot-free backgrounds. These are labelled by the **half-max contour**: the contour at 50 %
+of the spot's depth, measured from the local off-spot baseline of a lightly smoothed,
+line-flattened image. The same rule sorts the real spots, so the nets learn this border and no
+other.
 
 ```bash
-pip install -r requirements.txt
-
-# 1. Sort spots into good / bad and build the library of cut-outs and backgrounds
-python synthetic/sort_spots.py 1 2 3 4            # dataset numbers, folders or .ibw files
-
-# 2. Generate synthetic images with known half-max masks
-python synthetic/make_synthetic.py --n 2000
-
-# Hold out datasets for validation (spots and backgrounds from the rest only)
-python synthetic/make_synthetic.py --n 2000 --exclude D2 --out out/train/synthetic/train_noD2
+python synthetic/sort_spots.py 1 2 3 4                                  # 1. library of spots + backgrounds
+python synthetic/make_synthetic.py --n 2000 --sweep 3 --include D1,D3   # 2. training stacks
+python synthetic/make_synthetic.py --n 200 --sweep 3 --include D2,D4 --seed 1 --out out/train/synthetic/val_sweep
 ```
 
-Everything is written to `out/train/synthetic/` (git-ignored). Both scripts take `--help`.
+`python afm.py train` runs both steps for you. It takes training stacks from the folders in
+`training/` and validation stacks from the folders in `datasets/`. Everything goes to
+`out/train/synthetic/` (see [out/README.md](../out/README.md)). Both scripts take `--help`.
 
-## 1. Sorter: `sort_spots.py`
+## 1. Find and sort the real spots (`sort_spots.py`, helpers in `common.py`)
 
-By default each image is the average of Trace, Retrace and both frames taken at one bias,
-which is the cleanest input found so far (`--per-frame` keeps every frame separate). For each
-image it flattens the image (plane plus per-line offsets fitted with the spots masked), detects
-spots of both polarities, and measures each spot's half-max region. A spot is **good** only if
-it passes every check below. The thresholds are guesses tuned by eye on datasets 1 to 4, and
-each one has an option to change it.
+Each image is the average of Trace, Retrace and both frames at one bias (`--per-frame` keeps
+the frames separate).
+
+- **Flatten:** subtract a per-line offset (a plane only for the 10 nm zooms). Then detect, mask
+  the spots and refit, 3 times over.
+- **Detect:** smooth by ¼ of the expected spot FWHM (9 nm, or 40 % of a zoom frame). Keep local
+  maxima of *both* signs above 5 × noise (2.5 for zooms). Drop maxima at the scan turn-around
+  columns and any within 0.9 FWHM of a stronger one. At most 6 spots (1 for zooms).
+- **Half-max region:** the connected area above 50 % of the depth, measured from the median of a
+  ring 1.25–3 FWHM away, with holes filled.
+- **Good or bad:** a spot is good only if it passes every check. The thresholds were tuned by eye
+  and each has a flag.
 
 | Check | Bad label | Default |
 |---|---|---|
-| Depth / noise of the smoothed image | `weak` | at least 8 |
-| Border position uncertainty (noise / gradient at the border) relative to the spot radius | `fuzzy_border` | at most 0.15 |
-| Half-max region cut by the frame edge | `edge` | not allowed |
-| Region reaches far from the peak (leaks into the background) | `leaks` | at most 1.6 x FWHM guess |
-| Area / convex-hull area | `irregular` | at least 0.85 |
-| IoU of the regions found in Trace and Retrace separately | `trace_retrace_disagree` | at least 0.6 |
-| Opposite-sign ring around the spot, relative to the depth | `ring` | at most 0.3 |
-| Distance to the nearest other spot | `crowded` | at least 1.5 x FWHM guess |
-| Equivalent diameter | `tiny` | at least 6 px |
+| Depth / noise of the smoothed image | `weak` | ≥ 8 |
+| Border jitter (noise / gradient at the border) / radius | `fuzzy_border` | ≤ 0.15 |
+| Region cut by the frame edge | `edge` | not allowed |
+| Reach from the peak | `leaks` | ≤ 1.6 FWHM |
+| Area / convex-hull area | `irregular` | ≥ 0.85 |
+| IoU of the Trace and Retrace regions | `trace_retrace_disagree` | ≥ 0.6 |
+| Opposite-sign ring / depth | `ring` | ≤ 0.3 |
+| Distance to the nearest other spot | `crowded` | ≥ 1.5 FWHM |
+| Equivalent diameter | `tiny` | ≥ 6 px |
 
-Outputs in `out/train/synthetic/library/`:
-
-- `spots.csv`: one row per spot with every metric, `good` and the reasons it failed
-- `spots/<id>.npz`: the cut-out, sign-corrected and divided by the depth (`patch` unsmoothed,
-  `template` smoothed), its half-max `mask`, and metadata
-- `backgrounds/<image>.npz`: flattened images with every spot masked and in-painted. Spots
-  are masked at every position where one was found anywhere in that sweep, because a faint
-  spot is often missed in a single image. Images that would be more than 30 % masked are
+- **Templates:** each good spot is cut out at about 2.6 core radii, sign-corrected and divided
+  by its depth.
+- **Backgrounds:** each image with every spot seen anywhere in its sweep masked and the rows
+  in-painted (a faint spot is often missed in one image). Images more than 30 % masked are
   skipped, which rules out the 10 nm zooms.
-- `sheet_good.png`, `sheet_bad.png`, `overview_<dataset>.png`: contact sheets and per-dataset
-  overviews with the half-max borders (green for good, red for bad)
 
-On datasets 1 to 4 the sorter finds 146 spots, of which 97 are good: 41 in D1, 46 in D2, 10 in D3
-and none in D4. The D4 spot is always cut by the frame edge. Bad spots are mostly the frames
-near 0 V, the faint zoom frames, and frames where Trace and Retrace disagree. Spots between about
--0.6 and -1.8 V are too faint to detect at all, and the ring-shaped zoom spots at -2 V are not
-detected either.
+On Datasets 1–4 the sorter finds 146 spots, 97 of them good: 41 in D1, 46 in D2, 10 in D3 and
+none in D4 (its spot is always cut by the edge). Spots between about −0.6 and −1.8 V are too
+faint to detect.
 
-## 2. Generator: `make_synthetic.py`
+## 2. Paste (`make_synthetic.py --sweep 3`)
 
-Each image is built in four steps:
+Each example is a stack of 3 frames (bias − 0.1 V, bias, bias + 0.1 V):
 
-1. Take a real background, with a random crop and flips. It is never transposed, because the
-   streaks run along the fast-scan axis.
-2. Sometimes add extra per-line offsets, a few large streak bursts, and white noise.
-3. Paste 1 to 4 spots, each one of these two kinds:
-   - **real**: a good spot from the library, rescaled, rotated, mirrored and stretched by up to
-     15 %
-   - **parametric**: an ellipse with 2-, 3- and 4-fold border ripples and a super-Gaussian profile
-     (2^(-r^p), which is exactly 0.5 on the border). About 10 % of these get an opposite-sign ring.
-4. Set each spot's depth at random from 1 to about 30 times the background pixel noise
-   (log-uniform), and its polarity at random. About 15 % of spots may be cut by the image edge.
-   Spots do not overlap.
+- **Background:** a real background and its neighbouring-bias backgrounds, cropped and flipped
+  alike (never transposed: the streaks run along the fast axis), plus random line offsets,
+  streak bursts and white noise.
+- **Spots:** 1–4 per image, half real and half parametric.
+  - **Real:** a good template, rescaled, rotated, mirrored and stretched by up to 15 %.
+  - **Parametric:** an ellipse with 2-, 3- and 4-fold border ripples and a super-Gaussian profile
+    2^(−r^p), which is exactly 0.5 on the border. 10 % of them get an opposite-sign ring.
+- **Size and depth:** diameters are log-uniform from 0.7 × the smallest to 1.3 × the largest good
+  spot (about 9–115 px). Depths run from 1 to 1.2 × the deepest good spot, in units of pixel
+  noise. Polarity is random, 15 % of spots may be cut by the edge, and spots never overlap.
+- **Neighbouring frames:** the same spots, with their depth jittered (× e^N(0, 0.3)), vanishing
+  10 % of the time, and shifted by up to 1 px.
+- **Labels:** from each spot's noise-free profile. The **core** is the half-max region. The
+  **halo** (`--halo-level`, default 0.1) is the solid region where the profile is ≥ 10 % of its
+  peak. Halos do not change the images or core labels.
 
-Labels are the half-max regions of the noise-free spot profiles, as an instance map
-(0 = background, k = spot k). Images are stored in units of the background pixel noise.
-
-Halo labels (`--halo-level`, default 0.1; 0 turns them off) mark the wider region around each
-spot where its noise-free profile is still at least 10 % of its peak, i.e. the current is less
-than 90 % of the way back to the background. Each halo is one solid region that contains the core
-(holes filled, so a ring around the core is included). Placement still looks only at the cores, so
-the images and core labels are the same as without halos (checked: identical arrays for the
-2000 + 300 images of the unet_lite study); neighbouring halos may touch. Real-spot templates are
-cut out at about 2.6 core radii and tapered to zero from 1.4 times the core's reach, so their
-halos are limited by the cut-out at about 2 core radii; on the real data (azimuthal mean around
-the two defects in Dataset 1 and 2, +0.6 to +2 V) the 10 % contour lies at 2.6–3.1 half-max
-radii.
-
-Outputs in `out/train/synthetic/train/`:
-
-- `shard_NNN.npz` containing `images` (N, H, W) float32, `labels` (N, H, W) uint8 (half-max
-  cores) and `halos` (N, H, W) uint8 (the same spot numbers out to `--halo-level`)
-- `meta.jsonl`: per image, the background used and, for every spot, its kind, source spot,
-  diameter, depth, polarity, centre and shape parameters
-- `preview.png`: examples with their label borders
-
-Loading for training:
+Images are stored in units of the background pixel noise. To load them:
 
 ```python
 import numpy as np
-d = np.load("out/train/synthetic/train/shard_000.npz")
-x, y = d["images"], d["labels"]  # y > 0 is the spot mask; y == k is spot k
-h = d["halos"]                       # h == k is spot k's halo (it contains y == k)
+d = np.load("out/train/synthetic/train_sweep/shard_000.npz")
+x, s = d["images"], d["stacks"]    # centre frame (N, H, W); 3-frame stacks (N, 3, H, W)
+y, h = d["labels"], d["halos"]     # y == k: core of spot k; h == k: its halo
 ```
 
-### Sanity check
+## Checks and caveats
 
-On a test set I ran the sorter's half-max measurement on synthetic spots deeper than 8 times the
-pixel noise and compared it with the generated labels. The median IoU was 0.95 for parametric
-spots and 0.86 for real-template spots. Real templates match a little less well because each
-template still carries some of its original noise and a shallow shoulder around the core.
-
-### Caveats
-
-- All four datasets contain only about three physical defects, so hold out by dataset with
-  `--include` and `--exclude`, not by random image.
-- Backgrounds come only from the 86 nm scans (D1, D2). The zoom spots (D3) are still used as
-  templates, rescaled.
-- Spots at strongly negative bias (core plus ring) are only covered by the parametric ring
-  option and a few -2 V real spots. Their label is the core's half-max region, with holes filled.
+- On spots deeper than 8 × noise, the sorter's half-max region matches the generated label
+  with a median IoU of 0.95 for parametric spots and 0.86 for real templates (they keep some
+  noise and a shallow shoulder).
+- The real 10 % contour lies at 2.6–3.1 half-max radii, but templates are cut at about 2.6, so
+  halos of real-template spots are somewhat too small.
+- The four datasets hold only about three physical defects, so hold out by dataset
+  (`--include`, `--exclude`), never by random image.
+- Backgrounds come only from the 86 nm scans (D1, D2). Zoom spots (D3) are used as templates,
+  rescaled.
+- The −2 V regime (dark core, bright ring) is covered only by the parametric ring option and a
+  few real −2 V spots.

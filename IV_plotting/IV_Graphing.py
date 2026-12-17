@@ -1,25 +1,21 @@
 #!/usr/bin/env python3
-"""plotting_1 -- I-V, dI/dV and mid-gap states of the defect(s) in MoS2 from a
-U-Net spot table (e.g. "spots 10.csv", "spots 12.csv").
+"""IV_Graphing -- I-V, dI/dV and mid-gap states of the defect(s) in MoS2 from a
+U-Net spot table (out/<dataset>/quant/spots.csv from `python afm.py run`).
 
 Usage
 -----
-Command line (one or more tables, from any folder):
-    python "plotting day3/plotting_1" "plotting day3/spots_12.csv"
-    python "plotting day3/plotting_1" a.csv b.csv --out-dir results/ --summary results/all_defects.csv
-    python "plotting day3/plotting_1" *.csv --no-plots --quiet           # fast batch run
-    python "plotting day3/plotting_1" spots.csv --defect-xy 3.1 1.2     # force the defect position
-    python "plotting day3/plotting_1" spots.csv --gap -1.65 0.95        # force the band edges
+Command line (one or more tables, from the repository root):
+    python IV_plotting/IV_Graphing.py out/Dataset_2/quant/spots.csv
+    python IV_plotting/IV_Graphing.py a.csv b.csv --out-dir results/ --summary results/all_defects.csv
+    python IV_plotting/IV_Graphing.py *.csv --no-plots --quiet           # fast batch run
+    python IV_plotting/IV_Graphing.py spots.csv --defect-xy 3.1 1.2      # force the defect position
+    python IV_plotting/IV_Graphing.py spots.csv --gap -1.65 0.95         # force the band edges
 
-From the model pipeline (Python), right after the spot table is made:
-    import importlib.util, importlib.machinery
-    path = "plotting day3/plotting_1"
-    loader = importlib.machinery.SourceFileLoader("plotting_1", path)
-    p1 = importlib.util.module_from_spec(importlib.util.spec_from_loader("plotting_1", loader))
-    loader.exec_module(p1)
-    summary = p1.process(spots_df, out_dir="results", name="spots_15")   # DataFrame, list of dicts or CSV path
-    summary = p1.process("spots_15.csv", plots=False, n_defects=2)      # CLI flags as keyword arguments
-(with the file renamed to plotting_1.py a plain `import plotting_1` works too).
+From Python, right after the spot table is made:
+    import sys; sys.path.insert(0, "IV_plotting")
+    import IV_Graphing
+    summary = IV_Graphing.process(spots_df, out_dir="results", name="spots_15")  # DataFrame, list of dicts or CSV path
+    summary = IV_Graphing.process("spots_15.csv", plots=False, n_defects=2)     # CLI flags as keyword arguments
 process() never raises on bad data: a table or defect that cannot be analysed
 comes back as a summary row with status "error: ..." / "skipped: ...".
 

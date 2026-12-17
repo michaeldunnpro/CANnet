@@ -55,91 +55,28 @@ out of the background current.*
 *The same two defects (A, B) at eight biases. The white contours stay on the defects as the dark
 spots at +V turn into faint bright spots and the dark core with a bright ring at −2 V.*
 
-## Synthetic training data (`synthetic/`)
+## Repository layout
 
-The U-Nets never see a hand-drawn label. They learn from synthetic images built out of real
-spots and real spot-free backgrounds, labelled by the same half-max rule used everywhere else.
-`python afm.py train` runs both steps; see [synthetic/README.md](synthetic/README.md) for every option.
-
-**1. Find and sort the real spots** (`sort_spots.py`, helpers in `common.py`). For each bias image
-(Trace, Retrace and both frames averaged):
-
-- **Flatten:** subtract a per-line offset (a plane only for the 10 nm zooms). Then detect, mask the
-  spots and refit; this runs 3 times.
-- **Detect:** smooth by ¼ of the expected spot FWHM (9 nm, or 40 % of a zoom frame). Keep local
-  maxima of *both* signs above 5 × noise (2.5 for zooms). Drop maxima at the scan turn-around
-  columns and any within 0.9 FWHM of a stronger one. At most 6 spots (1 for zooms).
-- **Half-max region:** the connected area above 50 % of the spot's depth, measured from the median
-  of a ring 1.25–3 FWHM away, with holes filled.
-- **Good or bad:** a spot is *good* only if it passes all of these checks (each is a flag):
-  - SNR ≥ 8
-  - border jitter ≤ 0.15 of its radius
-  - not cut by the frame edge
-  - reach ≤ 1.6 FWHM
-  - solidity ≥ 0.85
-  - Trace/Retrace IoU ≥ 0.6
-  - opposite-sign ring ≤ 0.3 of its depth
-  - nearest neighbour ≥ 1.5 FWHM away
-  - diameter ≥ 6 px
-
-  Good spots are saved as unit-depth templates with their mask.
-- **Backgrounds:** each image with every spot seen anywhere in its sweep masked and the rows
-  in-painted. Images more than 30 % masked (the zooms) are skipped.
-
-**2. Paste** (`make_synthetic.py --sweep 3`). Each example is one of these 3-frame stacks:
-
-- **Background:** a real background and its neighbouring-bias backgrounds, cropped and flipped
-  alike, plus random line offsets and white noise.
-- **Spots:** 1–4 pasted spots, each a real good template (rescaled, rotated, ±15 % stretch) or a
-  parametric super-Gaussian (with ripples, and a ring 10 % of the time), 50/50. Each spot has a
-  log-uniform diameter (about 9–115 px), a depth from 1 to 1.2 × the deepest real spot (in units of
-  pixel noise), a random polarity, and a 15 % chance of being cut by the edge.
-- **Neighbouring frames:** the same spots with their depth jittered (×e^N(0, 0.3)), vanishing
-  10 % of the time, and shifted by up to 1 px.
-- **Labels:** taken from each spot's noise-free profile. The core is the half-max region; the halo
-  is the area where the profile is ≥ 10 % of its peak.
-
-Training stacks use only the folders in `training/`; validation stacks use only the ones in `datasets/`.
-
-```bash
-python synthetic/sort_spots.py 1 3                          # -> out/train/synthetic/library
-python synthetic/make_synthetic.py --n 2000 --sweep 3 --include D1,D3   # -> out/train/synthetic/train
-```
+| Folder | Contents | Docs |
+|---|---|---|
+| `afm.py` | the one entry point: `run`, `map`, `train`, `clean` | `python afm.py` |
+| `datasets/`, `training/` | `.ibw` sweeps: held out (D2, D4) and used for training (D1, D3) | |
+| `synthetic/` | real-spot library and synthetic training data | [synthetic/README.md](synthetic/README.md) |
+| `unet/` | the two U-Nets: architecture, training, prediction, tracking, weights | [unet/README.md](unet/README.md) |
+| `defect_map/` | drift model, tracking and "true" defect areas over a whole session | [defect_map/README.md](defect_map/README.md) |
+| `IV_plotting/` | I-V, dI/dV and mid-gap-state analysis of a `spots.csv` | docstring of `IV_Graphing.py` |
+| `out/` | every generated file | [out/README.md](out/README.md) |
 
 ## Architecture
 
 Two U-Nets with identical architecture run on every image. The **core** model segments each spot's
 half-max region, and the **halo** model segments the wider region where the spot's profile is still
 at least 10 % of its peak. Both are trained only on synthetic images built from real spots and
-backgrounds, and both run in numpy at prediction time.
+backgrounds ([synthetic/README.md](synthetic/README.md)), and both run in numpy at prediction time.
 
-### Network (`unet/model.py`, mirrored in `unet/numpy_unet.py`)
-
-```mermaid
-flowchart LR
-    X["input 3×128×128<br/>frames at V−0.1, V, V+0.1"] --> E0
-    subgraph enc [encoder: conv block, then 2×2 max-pool]
-        direction TB
-        E0["8×128×128"] --> E1["16×64×64"] --> E2["32×32×32"] --> E3["64×16×16"]
-    end
-    E3 --> B["bottleneck<br/>128×8×8"] --> D3
-    subgraph dec [decoder: 2×2 up-conv, concat skip, conv block]
-        direction BT
-        D3["64×16×16"] --> D2["32×32×32"] --> D1["16×64×64"] --> D0["8×128×128"]
-    end
-    D0 --> H["1×1 conv<br/>logits 1×128×128"]
-    E0 -. skip .-> D0
-    E1 -. skip .-> D1
-    E2 -. skip .-> D2
-    E3 -. skip .-> D3
-```
-
-- Each box is two blocks of 3×3 conv (no bias) → GroupNorm(8) → LeakyReLU(0.01). Downsampling is
-  2×2 max-pool and upsampling is a 2×2 stride-2 transposed conv. The model has 486,553 parameters.
-- A 256 px scan is 2×2-binned to 128 px before the network (`BIN` in `unet/config.py`). Each frame
-  has its median subtracted and is divided by its pixel noise.
-- The core and halo weights (`unet/weights/unet_{spots,halo}_sweep.npz`) share this architecture.
-  They differ only in their training labels and in how their output is used.
+The network is a 4-level U-Net (widths 8-16-32-64-128, 486,553 parameters). It takes the frames at
+V − 0.1, V and V + 0.1 as 3 channels, binned to 128 × 128. Its diagram and details are in
+[unet/README.md](unet/README.md#architecture-modelpy-mirrored-in-numpy_unetpy).
 
 ### Prediction (`python afm.py run N` → `unet/predict.py`)
 
@@ -161,8 +98,9 @@ flowchart TD
 
 Probabilities are the mean over the 4 flips and are upsampled ×2 back to the scan's resolution.
 Uncertainties combine noise (taken from ½(Trace − Retrace)) and frame-to-frame repeatability.
-Tracking (`unet/tracking.py`) takes the most mutually consistent images as a baseline that fixes
-the defects. `python afm.py map` runs the same two nets on every single frame of a session. It then
+Tracking takes the most mutually consistent images as a baseline that fixes the defects
+([unet/README.md](unet/README.md#tracking-trackingpy)). Output files are described in
+[out/README.md](out/README.md). `python afm.py map` runs the same two nets on every single frame of a session. It then
 fits one drift path, tracks each defect onto its detections, and stacks the regions into a "true"
 area per defect (see [defect_map/README.md](defect_map/README.md)).
 
@@ -181,3 +119,4 @@ flowchart TD
 ```
 
 The core and halo runs use the same data. `--target` only chooses which labels the loss sees.
+Settings are in [unet/README.md](unet/README.md#train).
