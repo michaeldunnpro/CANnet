@@ -36,11 +36,19 @@ assuming pytorch is installed. Training is performed out of the folder `training
 
 Following are some example tracking, identification results:
 
-<img src="figs/tracking_D2.gif" alt="Dataset 2 bias sweep with tracked defects" width="460">
+<table><tr>
+<td valign="top"><img src="figs/tracking_D2.gif" alt="Dataset 2 bias sweep with tracked defects" width="460"></td>
+<td valign="top"><img src="figs/unet_vs_classical_D2.png" alt="U-Net probability vs classical detection, Dataset 2 at -1.7 V" width="300"></td>
+</tr></table>
 
-*Dataset 2, one frame per bias from −2 V to +2 V (`python afm.py map 1 2`). Cyan: what the U-Net
+*Left: Dataset 2, one frame per bias from −2 V to +2 V (`python afm.py map 1 2`). Cyan: what the U-Net
 finds in that frame. White: each defect's "true" area, placed at its tracked position, also where
-the defect is invisible (the −1.5 to −0.7 V plateau).*
+the defect is invisible (the −1.5 to −0.7 V plateau).
+Right: one bias-averaged image (−1.7 V), then the core and halo models' probabilities for it. The
+classical detector (green +, dashed half-max border) finds only A; the U-Net also finds the faint
+defect B, which is barely visible in that one image but is clear across the neighbouring biases it
+sees. Each spot (cyan) lies inside a halo (white dashed), so both are kept, and the halos are left
+out of the background current.*
 
 ![Tracked defects A and B in Dataset 2 at eight biases](figs/tracking_D2.png)
 
