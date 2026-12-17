@@ -2,7 +2,7 @@
 """Run the neighbouring-bias U-Net on real .ibw sweeps and show the spots it finds.
 
     python unet/predict.py 2                                  # bundled weights
-    python unet/predict.py "Datasets/Dataset 2"               # same, by folder
+    python unet/predict.py "datasets/Dataset 2"               # same, by folder
     python unet/predict.py 2 --weights out/train/unet_run/weights.pt
     python unet/predict.py 2 --per-frame --bias -0.8 -1.5
     python unet/predict.py 1 --threshold 0.6                  # fewer stray regions
