@@ -22,7 +22,7 @@ CPU_THREADS = None  # e.g. 4; None leaves PyTorch's default
 # --------------------------------------------------------------------------
 # Data
 # --------------------------------------------------------------------------
-# made by make_synthetic.py --sweep SWEEP_K (see `./afm.sh train` in the repo root)
+# made by make_synthetic.py --sweep SWEEP_K (see `python afm.py train` in the repo root)
 TRAIN_DIRS = [REPO / "out" / "train" / "synthetic" / "train_sweep"]
 VAL_DIRS = [REPO / "out" / "train" / "synthetic" / "val_sweep"]  # [] -> last 10 % of the training images
 SWEEP_K = 3  # frames per input: bias - 0.1 V, bias, bias + 0.1 V (odd; must match the data)

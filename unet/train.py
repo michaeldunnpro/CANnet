@@ -3,7 +3,7 @@
 frames at bias - 0.1 V, bias and bias + 0.1 V (config.SWEEP_K = 3), made by
 make_synthetic.py --sweep 3. Settings live in config.py; flags override them.
 
-    ./afm.sh train                               # data + training, from the repo root
+    python afm.py train                               # data + training, from the repo root
     python unet/train.py                         # data already made
     python unet/train.py --fp-weight 10          # add the false-spot penalty
     python unet/train.py --device mps --epochs 40 --seed 1 --out out/train/sweep_s1

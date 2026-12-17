@@ -2,13 +2,13 @@
 """Defect map: one drift model and one "true" area per defect for a whole session.
 
     python defect_map/run_map.py 1 2          # Dataset 1 + Dataset 2 (same scan window)
-    ./afm.sh map 1 2                           # same, through the project script
+    python afm.py map 1 2                           # same, through the project script
 
 The defects never move on the sample, so every frame of every dataset recorded on
 the same scan window is a view of the same defect pattern, displaced only by
 drift. This script
 
-  1. runs the bundled U-Net on every frame (numpy, as `./afm.sh run --per-frame`),
+  1. runs the bundled U-Net on every frame (numpy, as `python afm.py run --per-frame`),
   2. finds the persistent defects and links them across datasets,
   3. fits one smooth drift path over the whole session (drift.py),
   4. shifts every frame back into sample coordinates and, for each defect, stacks

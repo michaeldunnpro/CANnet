@@ -7,7 +7,7 @@
     python unet/predict.py 2 --per-frame --bias -0.8 -1.5
     python unet/predict.py 1 --threshold 0.6                  # fewer stray regions
 
-(./afm.sh run "Dataset 2" runs this and the Gaussian fit together.)
+(python afm.py run "Dataset 2" runs this and the Gaussian fit together.)
 
 For every image the frames at the neighbouring biases of the same dataset are
 found automatically (the ends of a sweep repeat the end frame), so pass the

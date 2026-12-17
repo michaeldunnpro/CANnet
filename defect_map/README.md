@@ -6,7 +6,7 @@ drift, and each bias shows only part of each defect. This folder combines all of
 those views:
 
 1. **Spots.** The bundled neighbouring-bias U-Net runs on every frame (numpy, the
-   same as `./afm.sh run --per-frame`).
+   same as `python afm.py run --per-frame`).
 2. **Defects.** Persistent clusters of detections (≥ 10 frames) are the defects.
    Clusters of different datasets are linked after the shift that best overlays the
    two constellations.
@@ -37,8 +37,8 @@ those views:
 ## Run
 
 ```
-./afm.sh map 1 2                     # Dataset 1 + Dataset 2 (same 86 nm window)
-./afm.sh map 1 2 --drift-vmin none   # use every bias for the drift fit
+python afm.py map 1 2                     # Dataset 1 + Dataset 2 (same 86 nm window)
+python afm.py map 1 2 --drift-vmin none   # use every bias for the drift fit
 python defect_map/run_map.py 1 2 --smooth 10 --boot 50
 ```
 
