@@ -15,11 +15,7 @@ It was developed as research code by "TeamCancancan" at Imperial College London.
 
 This is a rapid prototype, so most of the code here is LLM-written or tuned, along with documentation. It's primarily meant to serve as a proof-of-concept for how CAFM conductive spots could be identified going forward.
 ## Quick start (`afm.py`)
-
-Start by either downloading or cloning the repository.
-
-To run the pre-trained net on a dataset of interest, run
-
+Start by either downloading or cloning the repository. To run the pre-trained net on a dataset of interest, run
 ```bash
 python afm.py run "Dataset 1"
 ```
@@ -28,13 +24,11 @@ with "Dataset 1" substituted for a dataset folder contained in `datasets`. Your 
 ```bash
 python afm.py map "Dataset 1"
 ```
-in a similar fashion. Output files are output into the `out` and are labelled by dataset.
-
-Training code is also included, and can be run from 
+in a similar fashion. Output files are output into the `out` folder and are labelled by dataset. Training code is also included, and can be run from 
 ```bash
 python afm.py train
 ```
-assuming pytorch is installed.
+assuming pytorch is installed. Training is performed out of the training `folder`.
 
 
 
