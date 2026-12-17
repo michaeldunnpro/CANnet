@@ -19,7 +19,7 @@ same on Windows, macOS and Linux (no bash needed; on Windows use `py afm.py ...`
 `run`, `map` and `clean` never need PyTorch; only `train` and `run --torch` do.
 
 ```bash
-python afm.py run "Dataset 1"     # U-Net spots for the folder datasets/training/Dataset 1 (or: run 1); numpy only
+python afm.py run "Dataset 1"     # U-Net spots for the folder training/Dataset 1 (or: run 1); numpy only
 python afm.py run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
 python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
 python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
@@ -28,7 +28,7 @@ python afm.py clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets
 python afm.py help                # all options and settings
 ```
 
-`out/` is split by dataset (the folder name in `datasets/` or `datasets/training/`, spaces as underscores):
+`out/` is split by dataset (the folder name in `datasets/` or `training/`, spaces as underscores):
 
 ```
 out/
@@ -42,23 +42,23 @@ out/
 
 Use your own trained weights with `python afm.py run "Dataset 2" --weights out/train/<run>/weights.npz`.
 Extra flags after the dataset go to `unet/predict.py`.
-To analyse a new dataset, put its folder of `.ibw` files in `datasets/` and run it by name.
+To analyse a new dataset, put its folder of `.ibw` files in `datasets/` (or `training/` to train on it) and run it by name.
 
-### Datasets (`datasets/`)
+### Datasets (`training/` and `datasets/`)
 
 ```
-datasets/
-  training/      the datasets `python afm.py train` learns from (now Dataset 1 and Dataset 3)
-    Dataset 1/
-    Dataset 3/
-  Dataset 2/     held out: `train` validates on these (Dataset 4 has no usable spots or backgrounds)
+training/        the datasets `python afm.py train` learns from (now Dataset 1 and Dataset 3)
+  Dataset 1/
+  Dataset 3/
+datasets/        held out: `train` validates on these (Dataset 4 has no usable spots or backgrounds)
+  Dataset 2/
   Dataset 4/
 ```
 
-`run`, `map` and `clean` find a dataset in either place by name or number. `train` cuts spot
-templates and backgrounds only from the folders in `datasets/training/` and builds its validation
-set from the other folders in `datasets/`; move a folder in or out of `training/` and the next
-`train` rebuilds the synthetic data to match (it records the datasets used in `sources.txt`).
+`run`, `map` and `clean` find a dataset in either folder by name or number. `train` cuts spot
+templates and backgrounds only from the folders in `training/` and builds its validation set
+from the folders in `datasets/`; move a folder between the two and the next `train` rebuilds the
+synthetic data to match (it records the datasets used in `sources.txt`).
 
 ## U-Net spot segmentation (`unet/`)
 
@@ -82,7 +82,7 @@ Gaussians and plots them for one dataset.
 
 ```bash
 pip install -r requirements.txt
-python gaussian/gaussian_fit.py 1                 # datasets/training/Dataset 1 (or a folder of .ibw files)
+python gaussian/gaussian_fit.py 1                 # training/Dataset 1 (or a folder of .ibw files)
 python gaussian/gaussian_fit.py 3 --frame 0491    # detailed data/model/residual figure for MoS2_0491
 python gaussian/gaussian_fit.py 2 --channel trace --ring-model never --show
 python gaussian/gaussian_fit.py --help            # all options
