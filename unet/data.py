@@ -84,10 +84,14 @@ def prepare_stack(frames, b=2):
     return np.stack([prepare(f, b) for f in frames]).astype(np.float32)
 
 
-def load_shards(dirs, b=2, limit=None, two_channel=False, sweep=False):
+def load_shards(dirs, b=2, limit=None, two_channel=False, sweep=False, target="core"):
     """-> X (N,C,h,w) float32 (C = 2 with two_channel: image and Trace - Retrace
     difference), Y (N,1,h,w) float32 binary, inst (N,h,w) int instance labels at
-    the binned resolution, depths: list of {label: depth} per image."""
+    the binned resolution, depths: list of {label: depth} per image.
+    target: "core" learns the half-max regions (the shards' labels), "halo" the
+    wider halo regions (the shards' halos, make_synthetic.py --halo-level)."""
+    if target not in ("core", "halo"):
+        raise ValueError(f"target must be core or halo, not {target!r}")
     xs, ys, insts, depths, ws = [], [], [], [], []
     for d in dirs:
         d = Path(d)
@@ -103,10 +107,14 @@ def load_shards(dirs, b=2, limit=None, two_channel=False, sweep=False):
                                  "sort_spots.py and make_synthetic.py")
             if sweep and "stacks" not in z.files:
                 raise ValueError(f"{f} has no bias-sweep stacks; make it with make_synthetic.py --sweep 3")
+            if target == "halo" and "halos" not in z.files:
+                raise ValueError(f"{f} has no halo labels; remake it with the current make_synthetic.py "
+                                 "(python afm.py train --force-data)")
             stacks = z["stacks"] if sweep else None
             diffs = z["diffs"] if two_channel else [None] * len(z["images"])
             ignores = z["ignore"] if "ignore" in z.files else [None] * len(z["images"])
-            for n_img, (img, lab, dif, ign) in enumerate(zip(z["images"], z["labels"], diffs, ignores)):
+            labels = z["halos"] if target == "halo" else z["labels"]
+            for n_img, (img, lab, dif, ign) in enumerate(zip(z["images"], labels, diffs, ignores)):
                 ws.append(np.ones(1, np.float32) if ign is None else
                           (bin_image(ign.astype(float), b) < 0.5).astype(np.float32))
                 if sweep:

@@ -23,7 +23,9 @@ one intensity scale.
 
 Outputs (in --out, default out/train/synthetic/train):
   shard_000.npz ...   images float32 (N, H, W); labels uint8 (N, H, W) with
-                      0 = background and 1..k = spot instance; diffs
+                      0 = background and 1..k = spot instance (half-max core);
+                      halos uint8 (N, H, W), the same instances out to
+                      --halo-level (default 10 %) of each spot's peak; diffs
                       float32 (N, H, W), half the Trace - Retrace
                       difference of the background (no spots), when the
                       library has it
@@ -48,6 +50,9 @@ from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as cm  # noqa: E402
+
+HALO_LEVEL = 0.1  # halo border: profile at 10 % of its peak (current 90 % of the way back to background)
+HALO_SMOOTH_PX = 1.0  # Gaussian smoothing of the profile before the halo threshold (real templates are noisy)
 
 
 def parse_args(argv=None):
@@ -110,6 +115,12 @@ def parse_args(argv=None):
                    help="std of the log depth change from one bias to the next")
     g.add_argument("--sweep-vanish", type=float, default=0.1,
                    help="chance that a spot is absent in a neighbouring frame (e.g. near 0 V)")
+    g = p.add_argument_group("halos")
+    g.add_argument("--halo-level", type=float, default=HALO_LEVEL,
+                   help="halo labels (saved as 'halos' next to the half-max 'labels'): the region "
+                        "where the spot's profile is at least this fraction of its peak, i.e. where "
+                        "the current is less than (1 - level) of the way back to the background "
+                        "(0.1: 90 %%); 0 = no halo labels")
     p.add_argument("--no-preview", action="store_true")
     return p.parse_args(argv)
 
@@ -346,8 +357,24 @@ def broaden(img, rng, parts=("zoom", "lattice", "undulation", "correlated", "ste
     return img, extra
 
 
-def place(canvas, labels, prof, mask, amp, k, rng, edge_ok, max_tries=60):
-    """Paste amp * prof with its mask somewhere free; returns the centre or None."""
+def halo_mask(prof, core, level, smooth_px=HALO_SMOOTH_PX):
+    """The halo of one rendered spot: where |profile| >= level x peak (the profile
+    has peak 1), smoothed by smooth_px first so template noise does not fray the
+    edge. One solid region: holes filled (an opposite-sign ring around the core is
+    enclosed, so the gap between core and ring is filled too), only the parts that
+    touch the core, and always containing the core."""
+    a = np.abs(ndimage.gaussian_filter(prof, smooth_px)) if smooth_px else np.abs(prof)
+    hal = ndimage.binary_fill_holes((a >= level) | core)
+    lab, _ = ndimage.label(hal)
+    keep = np.unique(lab[core])
+    return np.isin(lab, keep[keep > 0]) | core
+
+
+def place(canvas, labels, prof, mask, amp, k, rng, edge_ok, max_tries=60, halo=None, halos=None):
+    """Paste amp * prof with its mask somewhere free; returns the centre or None.
+    Placement only looks at the core masks (so data made without halos is the same
+    image for image); halo (same shape as mask) is written into halos where no
+    earlier halo is, so neighbouring halos may touch."""
     H, W = canvas.shape
     h = prof.shape[0] // 2
     pts = np.argwhere(mask)
@@ -376,6 +403,9 @@ def place(canvas, labels, prof, mask, amp, k, rng, edge_ok, max_tries=60):
         canvas[cr0:cr1, cc0:cc1] += amp * prof[sub]
         lab = labels[cr0:cr1, cc0:cc1]
         lab[m & (lab == 0)] = k
+        if halo is not None and halos is not None:
+            hl = halos[cr0:cr1, cc0:cc1]
+            hl[halo[sub] & (hl == 0)] = k
         return int(r), int(c), bool(m.sum() < mask.sum())
     return None
 
@@ -388,6 +418,7 @@ def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng, rng_diff=None):
         extra.update(more)
     canvas = np.zeros_like(img)
     labels = np.zeros(img.shape, np.uint8)
+    halos = np.zeros(img.shape, np.uint8)
     n = rng.integers(args.min_spots, args.max_spots + 1)
     meta = dict(index=i, background=bg_id, **extra, spots=[])
     k = 0
@@ -404,14 +435,19 @@ def make_one(i, spots, bgs, args, rng, diam_rng, depth_rng, rng_diff=None):
             lo_hi = (depth_rng[0], max(depth_rng[0] * 1.01, args.faint_max))
         depth = float(np.exp(rng.uniform(*np.log(lo_hi))))
         pol = {"dark": -1, "bright": 1}.get(args.polarity, int(rng.choice([-1, 1])))
-        got = place(canvas, labels, prof, mask, pol * depth, k + 1, rng, rng.random() < args.edge_fraction)
+        halo = halo_mask(prof, mask, args.halo_level) if args.halo_level > 0 else None
+        got = place(canvas, labels, prof, mask, pol * depth, k + 1, rng, rng.random() < args.edge_fraction,
+                    halo=halo, halos=halos)
         if got is None:
             continue
         k += 1
         r, c, cut = got
         meta["spots"].append(dict(label=k, row=r, col=c, cut_by_edge=cut, eq_diam_px=round(diam, 2),
-                                  depth=round(depth, 3), polarity=pol, **info))
-    return (img + canvas).astype(np.float32), labels, meta, (None if diff is None else diff.astype(np.float32))
+                                  depth=round(depth, 3), polarity=pol, **info,
+                                  **({} if halo is None else
+                                     dict(halo_eq_diam_px=round(2 * np.sqrt(halo.sum() / np.pi), 2)))))
+    return ((img + canvas).astype(np.float32), labels, meta, (None if diff is None else diff.astype(np.float32)),
+            halos if args.halo_level > 0 else None)
 
 
 def sweep_neighbours(bgs, k):
@@ -433,7 +469,7 @@ def make_sweep(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
     """A stack of args.sweep frames at neighbouring biases: same crop and flips
     of the neighbouring backgrounds, the same spots at the same places (with up
     to 1 px drift), depths varying from frame to frame. Returns the centre
-    frame, its labels, meta and the stack."""
+    frame, its labels, meta, the stack and the halo labels (None without halos)."""
     size, K = args.size, args.sweep
     c = K // 2
     j0 = int(rng.integers(len(bgs)))
@@ -459,6 +495,7 @@ def make_sweep(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
         frames.append(img)
     canvas = np.zeros((size, size))
     labels = np.zeros((size, size), np.uint8)
+    halos = np.zeros((size, size), np.uint8)
     stack_spots = []
     n = rng.integers(args.min_spots, args.max_spots + 1)
     meta = dict(index=i, background=bgs[ids[c]]["id"], sweep=[bgs[j]["id"] for j in ids], spots=[])
@@ -477,7 +514,9 @@ def make_sweep(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
         depth = float(np.exp(rng.uniform(*np.log(lo_hi))))
         pol = {"dark": -1, "bright": 1}.get(args.polarity, int(rng.choice([-1, 1])))
         before = canvas.copy()
-        got = place(canvas, labels, prof, mask, pol * depth, k + 1, rng, rng.random() < args.edge_fraction)
+        halo = halo_mask(prof, mask, args.halo_level) if args.halo_level > 0 else None
+        got = place(canvas, labels, prof, mask, pol * depth, k + 1, rng, rng.random() < args.edge_fraction,
+                    halo=halo, halos=halos)
         if got is None:
             continue
         k += 1
@@ -486,7 +525,9 @@ def make_sweep(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
         stack_spots.append(single / depth)  # unit-depth profile in place
         r, cc, cut = got
         meta["spots"].append(dict(label=k, row=r, col=cc, cut_by_edge=cut, eq_diam_px=round(diam, 2),
-                                  depth=round(depth, 3), polarity=pol, **info))
+                                  depth=round(depth, 3), polarity=pol, **info,
+                                  **({} if halo is None else
+                                     dict(halo_eq_diam_px=round(2 * np.sqrt(halo.sum() / np.pi), 2)))))
     stack = []
     for f, img in enumerate(frames):
         add = np.zeros((size, size))
@@ -497,10 +538,10 @@ def make_sweep(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
                 unit = np.roll(unit, tuple(rng.integers(-1, 2, 2)), axis=(0, 1))
             add += d * unit
         stack.append((img + add).astype(np.float32))
-    return stack[c], labels, meta, np.stack(stack)
+    return stack[c], labels, meta, np.stack(stack), (halos if args.halo_level > 0 else None)
 
 
-def plot_preview(images, labels, path, n=12):
+def plot_preview(images, labels, path, n=12, halos=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -518,7 +559,9 @@ def plot_preview(images, labels, path, n=12):
         a2.imshow(images[j], cmap="magma", vmin=lo, vmax=hi)
         for k in range(1, labels[j].max() + 1):
             a2.contour(labels[j] == k, [0.5], colors="c", linewidths=0.8)
-        a2.set_title("half-max labels", fontsize=8)
+            if halos is not None:
+                a2.contour(halos[j] == k, [0.5], colors="w", linewidths=0.7, linestyles="--")
+        a2.set_title("half-max labels" + (" (cyan), halos (white)" if halos is not None else ""), fontsize=8)
     fig.tight_layout()
     fig.savefig(path, dpi=100)
     plt.close(fig)
@@ -547,29 +590,32 @@ def main(argv=None):
     meta_f = open(out / "meta.jsonl", "w")
     preview = None
     for s0 in range(0, args.n, args.shard):
-        imgs, labs, diffs, stacks = [], [], [], []
+        imgs, labs, diffs, stacks, hals = [], [], [], [], []
         for i in range(s0, min(args.n, s0 + args.shard)):
             if args.sweep:
-                img, lab, meta, st = make_sweep(i, spots, bgs, nbrs, args, rng, (dmin, dmax), depth_rng)
+                img, lab, meta, st, hal = make_sweep(i, spots, bgs, nbrs, args, rng, (dmin, dmax), depth_rng)
                 stacks.append(st)
                 diff = None
             else:
-                img, lab, meta, diff = make_one(i, spots, bgs, args, rng, (dmin, dmax), depth_rng, rng_diff)
+                img, lab, meta, diff, hal = make_one(i, spots, bgs, args, rng, (dmin, dmax), depth_rng, rng_diff)
             imgs.append(img)
             labs.append(lab)
             diffs.append(diff)
+            hals.append(hal)
             meta_f.write(json.dumps(meta) + "\n")
         extra = {} if any(d is None for d in diffs) else dict(diffs=np.stack(diffs))
         if stacks:
             extra["stacks"] = np.stack(stacks)
+        if args.halo_level > 0:
+            extra["halos"] = np.stack(hals)
         np.savez_compressed(out / f"shard_{s0 // args.shard:03d}.npz", images=np.stack(imgs),
                             labels=np.stack(labs), **extra)
         if preview is None:
-            preview = (imgs, labs)
+            preview = (imgs, labs, hals if args.halo_level > 0 else None)
         print(f"  wrote shard {s0 // args.shard} ({len(imgs)} images)")
     meta_f.close()
     if not args.no_preview and preview:
-        plot_preview(*preview, out / "preview.png")
+        plot_preview(preview[0], preview[1], out / "preview.png", halos=preview[2])
     print(f"Wrote {args.n} images to {out}")
     return 0
 

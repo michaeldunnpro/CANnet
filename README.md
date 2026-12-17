@@ -12,6 +12,7 @@ python afm.py run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 
 python afm.py run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
 python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
 python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
+python afm.py train --target halo # the halo model (regions out to 10 % of each spot's peak)
 python afm.py clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
 python afm.py help                # all options and settings
 ```
@@ -39,7 +40,9 @@ input channels, with an optional false-spot penalty in the loss. It is trained w
 Apple Metal or CPU); predictions run in plain numpy by default (`unet/numpy_unet.py`, same output
 as PyTorch), so running needs no PyTorch. Trained weights are bundled in both formats. `spots.csv` gives every spot its mean current with a total
 uncertainty and a `track_id` that follows the same defect through the sweep (`unet/tracking.py`).
-See [unet/README.md](unet/README.md).
+A second "halo" U-Net marks the wider region where each spot's current is still at least 10 % of
+its peak contrast: spots without a halo are dropped as false, and halos are left out of the
+background current (`--no-halo` turns it off). See [unet/README.md](unet/README.md).
 
 ```bash
 python unet/predict.py 2       # same as the U-Net part of python afm.py run 2

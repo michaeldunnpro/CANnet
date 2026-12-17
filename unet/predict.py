@@ -9,6 +9,20 @@
 
 (python afm.py run "Dataset 2" runs this and the Gaussian fit together.)
 
+Two models run on every image when the halo model is available (bundled
+unet/weights/unet_halo_sweep.npz, or --halo-weights; --no-halo turns it off):
+  core model  the half-max region of each spot (the spot itself, as before)
+  halo model  the wider region around each spot where its current is still at
+              least 10 % of its peak contrast (train.py --target halo)
+and they are combined in two ways:
+  1. false-spot rejection: a core region is kept only if at least
+     --halo-support (default 0.5) of its pixels lie inside a halo region; the
+     rejected ones are drawn orange in the overlays and counted in
+     background.csv (n_rejected)
+  2. background current: every halo region is left out of the background as
+     well as each spot grown by --bg-margin-px, so the spots' tails do not leak
+     into it
+
 For every image the frames at the neighbouring biases of the same dataset are
 found automatically (the ends of a sweep repeat the end frame), so pass the
 whole dataset even if --bias picks a few images. Flip averaging, hysteresis
@@ -19,13 +33,16 @@ quant/:
 
   spots.csv       one row per spot: image, source, bias, track_id (same defect
                   across biases, see tracking.py), x_nm, y_nm, area_nm2,
-                  eq_diam_nm (diameter of a circle of that area), mean_current_nA,
+                  eq_diam_nm (diameter of a circle of that area), halo_eq_diam_nm
+                  (the same for the halo region around the spot, when the halo
+                  model runs; spots sharing one halo share its size), mean_current_nA,
                   unc_total_nA, background_nA, unc_total_background_nA
                   (unc_total = pixel/line noise and frame-to-frame repeatability
                   added in quadrature; see the comment above repeat_unc)
   background.csv  one row per image (also images without spots): mean current
-                  outside all detected spots (--bg-margin-px around each left out),
-                  its total uncertainty, and the fraction of the image it covers
+                  outside all detected spots (--bg-margin-px around each left out)
+                  and all halo regions, its total uncertainty, the fraction of the
+                  image it covers, and n_rejected (core regions without halo support)
   tracks.csv      one row per track: source, track_id, how many images it was
                   detected in, its bias range, median position and size
 """
@@ -74,6 +91,17 @@ def parse_args(argv=None):
     p.add_argument("--no-compare", action="store_true", help="skip the classical half-max comparison")
     p.add_argument("--bg-margin-px", type=int, default=3,
                    help="pixels around each detected spot left out of the background current")
+    g = p.add_argument_group("halo model")
+    g.add_argument("--halo-weights", default=None,
+                   help="weights of the halo model (train.py --target halo); default: the bundled "
+                        "unet/weights/unet_halo_sweep.npz if it exists")
+    g.add_argument("--no-halo", action="store_true", help="run the core (spot) model alone, as before")
+    g.add_argument("--halo-threshold", type=float, default=C.HALO_THRESHOLD,
+                   help="a halo region must reach this halo probability somewhere (hysteresis down "
+                        "to --threshold-low, like the spots)")
+    g.add_argument("--halo-support", type=float, default=C.HALO_SUPPORT,
+                   help="keep a spot only if at least this fraction of its pixels is inside a halo "
+                        "region (0 = no rejection; the halo still shapes the background)")
     p.add_argument("--track-gate-scale", type=float, default=tracking.GATE_SCALE,
                    help="tracking: link spots at neighbouring biases if their centres are within "
                         "scale x (sum of their radii); see tracking.py")
@@ -113,13 +141,34 @@ def load_model(path, device, sensitive=False, backend="numpy"):
             path = npz
         net = numpy_unet.NumpyUNet.load(path)
         return net, net.meta, str(path)
-    from archs import load_model as load_arch
-    from model import load_numpy_weights
     if path is None:
         path = C.WEIGHTS if Path(C.WEIGHTS).exists() else C.BUNDLED_WEIGHTS
     path = str(path)
-    net, meta = load_numpy_weights(path) if path.endswith(".npz") else load_arch(path)
+    net, meta = load_torch(path)
     return net.to(device).eval(), meta, path
+
+
+def load_torch(path):
+    """A PyTorch model from a .pt checkpoint, an .npz from export_numpy.py (e.g. the
+    bundled halo model) or an .npz of the earlier numpy U-Net. Returns (net, meta)."""
+    path = str(path)
+    if not path.endswith(".npz"):
+        from archs import load_model as load_arch
+        return load_arch(path)
+    import json
+    with np.load(path, allow_pickle=False) as d:
+        if "__config__" not in d.files:  # earlier numpy U-Net format
+            from model import load_numpy_weights
+            return load_numpy_weights(path)
+        import torch
+        from archs import ARCHS
+        cfg = json.loads(str(d["__config__"]))
+        meta = json.loads(str(d["__meta__"]))
+        arch = cfg.pop("arch", "unet")
+        net = ARCHS[arch](**cfg)
+        net.config["arch"] = arch
+        net.load_state_dict({k: torch.from_numpy(d[k]) for k in d.files if not k.startswith("__")})
+    return net, meta
 
 
 def _forward(net, x, device):
@@ -171,6 +220,28 @@ def hysteresis(prob, high, low, min_area):
     return out
 
 
+def halo_filter(lab, halo, support=0.5):
+    """Keep the core regions with at least `support` of their pixels inside the halo
+    mask. Returns (relabelled kept regions, bool map of the rejected ones, n rejected)."""
+    n = int(lab.max())
+    if n == 0:
+        return lab, np.zeros(lab.shape, bool), 0
+    idx = np.arange(1, n + 1)
+    frac = np.asarray(ndimage.mean(halo.astype(float), lab, idx))
+    keep = np.zeros(n + 1, bool)
+    keep[1:] = frac >= support
+    rejected = (lab > 0) & ~keep[lab]
+    out, _ = ndimage.label(keep[lab])
+    return out, rejected, int(n - keep[1:].sum())
+
+
+def own_halo(halo_lab, reg):
+    """The halo region(s) that overlap one spot region, together with the spot."""
+    ks = np.unique(halo_lab[reg])
+    ks = ks[ks > 0]
+    return np.isin(halo_lab, ks) | reg
+
+
 def classical(img, flat, dets, fwhm, sargs):
     out = []
     for det in dets:
@@ -180,7 +251,9 @@ def classical(img, flat, dets, fwhm, sargs):
     return out
 
 
-def draw_overlay(ax, img, flat, lab, refs, title):
+def draw_overlay(ax, img, flat, lab, refs, title, halo=None, rejected=None):
+    """Cyan: spots (core model); white dashed: halo regions; orange: core regions
+    rejected for lack of halo support; lime dashed / red dotted: classical half-max."""
     ext = [0, flat.shape[1] * img.dx, flat.shape[0] * img.dy, 0]
     lo, hi = np.percentile(flat, [1, 99])
     ax.imshow(flat, cmap="magma", vmin=lo, vmax=hi, extent=ext)
@@ -189,6 +262,10 @@ def draw_overlay(ax, img, flat, lab, refs, title):
     for m, reg in refs:
         ax.contour(X, Y, reg, [0.5], colors="lime" if m["good"] else "r",
                    linestyles="--" if m["good"] else ":", linewidths=1.0)
+    if halo is not None and halo.any():
+        ax.contour(X, Y, halo > 0, [0.5], colors="w", linestyles="--", linewidths=0.9)
+    if rejected is not None and rejected.any():
+        ax.contour(X, Y, rejected, [0.5], colors="orange", linewidths=1.0)
     for k in range(1, lab.max() + 1):
         ax.contour(X, Y, lab == k, [0.5], colors="c", linewidths=1.2)
     ax.set_title(title, fontsize=8)
@@ -196,7 +273,7 @@ def draw_overlay(ax, img, flat, lab, refs, title):
     ax.set_yticks([])
 
 
-def figure(img, flat, prob, lab, refs, path, show):
+def figure(img, flat, prob, lab, refs, path, show, halo=None, rejected=None):
     import matplotlib.pyplot as plt
     fig, axs = plt.subplots(1, 3, figsize=(12, 4.2))
     ext = [0, flat.shape[1] * img.dx, flat.shape[0] * img.dy, 0]
@@ -207,10 +284,17 @@ def figure(img, flat, prob, lab, refs, path, show):
     axs[0].set_ylabel("y (nm)")
     fig.colorbar(im0, ax=axs[0], fraction=0.046)
     im1 = axs[1].imshow(prob, cmap="viridis", vmin=0, vmax=1, extent=ext)
-    axs[1].set_title("U-Net spot probability")
+    axs[1].set_title("U-Net spot probability" + ("\n(white dashed: halo regions)" if halo is not None else ""))
     axs[1].set_xlabel("x (nm)")
+    if halo is not None and halo.any():
+        X = (np.arange(flat.shape[1]) + 0.5) * img.dx
+        Y = (np.arange(flat.shape[0]) + 0.5) * img.dy
+        axs[1].contour(X, Y, halo > 0, [0.5], colors="w", linestyles="--", linewidths=0.9)
     fig.colorbar(im1, ax=axs[1], fraction=0.046)
-    draw_overlay(axs[2], img, flat, lab, refs, "U-Net (cyan) vs half-max\n(green dashed: good, red dotted: bad)")
+    title = "U-Net (cyan) vs half-max\n(green dashed: good, red dotted: bad)"
+    if halo is not None:
+        title = "U-Net spots (cyan), halos (white dashed),\nno halo support (orange); half-max green/red"
+    draw_overlay(axs[2], img, flat, lab, refs, title, halo, rejected)
     fig.tight_layout()
     fig.savefig(path, dpi=120)
     if not show:
@@ -286,11 +370,13 @@ def region_current(img, reg):
     return dict(mean_current_nA=mean, unc_total_nA=float(np.hypot(noise, repeat)))
 
 
-def background_current(img, lab, margin_px=3):
+def background_current(img, lab, margin_px=3, halo=None):
     """Mean current of one image outside every detected spot and its total uncertainty (nA).
 
     background_nA            mean of the averaged current map over all pixels that are
-                             more than margin_px from any detected spot (spot tails left out)
+                             more than margin_px from any detected spot and outside every
+                             halo region (halo: bool map from the halo model, or None), so
+                             the spot tails are left out
     unc_total_background_nA  sqrt(noise**2 + repeat**2), see the block above:
                                noise  - from the half Trace - Retrace map, but the
                                         background covers almost the whole image, so it
@@ -304,6 +390,8 @@ def background_current(img, lab, margin_px=3):
     spots = lab > 0
     if margin_px > 0 and spots.any():
         spots = ndimage.binary_dilation(spots, iterations=margin_px)
+    if halo is not None:
+        spots = spots | halo
     bg = ~spots
     if not bg.any():
         return dict(background_nA=float("nan"), unc_total_background_nA=float("nan"), background_frac=0.0)
@@ -337,6 +425,19 @@ def main(argv=None):
     b = args.bin or meta.get("bin", C.BIN)
     print(f"Loaded {wpath} on {device} (epoch {meta.get('epoch')}), input bin {b}, "
           f"thresholds {args.threshold}/{args.threshold_low}, flip TTA {'off' if args.no_tta else 'on'}")
+    halo_net = None
+    if not args.no_halo:
+        hpath = args.halo_weights or (C.BUNDLED_HALO_NPZ if C.BUNDLED_HALO_NPZ.exists() else None)
+        if hpath is None:
+            print("No halo model (unet/weights/unet_halo_sweep.npz or --halo-weights): spots only")
+        else:
+            halo_net, hmeta, hpath = load_model(hpath, device, False, args.backend)
+            if hmeta.get("target") != "halo":
+                print(f"Warning: {hpath} was not trained with --target halo")
+            if hmeta.get("bin", b) != b or halo_net.config["in_ch"] != net.config["in_ch"]:
+                sys.exit(f"{hpath} does not take the same input as {wpath}")
+            print(f"Halo model {hpath} (epoch {hmeta.get('epoch')}): spots need {args.halo_support:g} of "
+                  f"their area inside a halo; halos are left out of the background")
     sargs = ss.parse_args(["x"])
     out = Path(args.out) if args.out else (cm.out_dir(args.sources[0]) if len(args.sources) == 1
                                            else REPO / "out" / "predictions")
@@ -367,20 +468,30 @@ def main(argv=None):
         diff = ss.trace_retrace_diff(img) if net.config["in_ch"] == 2 and not sweep else None
         stack = [flat_of(im)[0] for im in neighbours[id(img)]] if sweep else None
         prob = run_model(net, flat, b, device, not args.no_tta, diff, stack)
+        lab = hysteresis(prob, args.threshold, args.threshold_low, args.min_area_px)
+        halo, rejected, n_rej = None, None, 0
+        if halo_net is not None:
+            prob_h = run_model(halo_net, flat, b, device, not args.no_tta, diff, stack)
+            halo = hysteresis(prob_h, args.halo_threshold, min(args.threshold_low, args.halo_threshold),
+                              args.min_area_px) > 0
+            lab, rejected, n_rej = halo_filter(lab, halo, args.halo_support)
         if not sweep:
             flat_cache.pop(id(img), None)
-        lab = hysteresis(prob, args.threshold, args.threshold_low, args.min_area_px)
         refs = [] if args.no_compare else classical(img, flat, dets, fwhm, sargs)
         med = np.median(flat)
         start = len(rows)
-        bgc = background_current(img, lab, args.bg_margin_px)
-        bg_rows.append(dict(image=img.name, source=img.source, bias=img.bias, n_spots=int(lab.max()), **bgc))
+        bgc = background_current(img, lab, args.bg_margin_px, halo)
+        bg_rows.append(dict(image=img.name, source=img.source, bias=img.bias, n_spots=int(lab.max()),
+                            n_rejected=n_rej, **bgc))
+        halo_lab = ndimage.label(halo)[0] if halo is not None else None
         for k in range(1, lab.max() + 1):
             reg = lab == k
             yy, xx = np.nonzero(reg)
             row = dict(image=img.name, source=img.source, bias=img.bias, spot=k,
                        area_nm2=reg.sum() * img.dx * img.dy,
                        eq_diam_nm=2 * np.sqrt(reg.sum() * img.dx * img.dy / np.pi),
+                       halo_eq_diam_nm=("" if halo_lab is None else
+                                        2 * np.sqrt(own_halo(halo_lab, reg).sum() * img.dx * img.dy / np.pi)),
                        x_nm=(xx.mean() + 0.5) * img.dx, y_nm=(yy.mean() + 0.5) * img.dy,
                        polarity="bright" if flat[reg].mean() > med else "dark",
                        max_prob=float(prob[reg].max()), mean_prob=float(prob[reg].mean()),
@@ -401,11 +512,12 @@ def main(argv=None):
         sizes = ", ".join(f"{r['eq_diam_nm']:.1f}" for r in rows[start:])
         currents = ", ".join(f"{r['mean_current_nA']:.3g} ± {r['unc_total_nA']:.2g}" for r in rows[start:])
         print(f"  {img.name}: {lab.max()} spot(s)"
+              + (f" ({n_rej} without halo support dropped)" if n_rej else "")
               + (f", sizes {sizes} nm, mean current {currents} nA" if sizes else "")
               + f"; background {bgc['background_nA']:.3g} ± {bgc['unc_total_background_nA']:.2g} nA")
         if n_img < args.max_figures:
-            figure(img, flat, prob, lab, refs, images_dir / f"{img.name}.png", args.show)
-        per_src.setdefault(img.source, []).append((img, flat, lab, refs))
+            figure(img, flat, prob, lab, refs, images_dir / f"{img.name}.png", args.show, halo, rejected)
+        per_src.setdefault(img.source, []).append((img, flat, lab, refs, halo, rejected))
 
     if len(images) > 1:
         for src, items in per_src.items():
@@ -414,9 +526,10 @@ def main(argv=None):
             fig, axs = plt.subplots(nrow, ncol, figsize=(2.0 * ncol, 2.1 * nrow + 0.4), squeeze=False)
             for ax in axs.flat:
                 ax.axis("off")
-            for ax, (img, flat, lab, refs) in zip(axs.flat, items):
-                draw_overlay(ax, img, flat, lab, refs, img.name)
-            fig.suptitle(f"{src}: U-Net (cyan) vs half-max (green dashed good, red dotted bad)")
+            for ax, (img, flat, lab, refs, halo, rejected) in zip(axs.flat, items):
+                draw_overlay(ax, img, flat, lab, refs, img.name, halo, rejected)
+            fig.suptitle(f"{src}: U-Net (cyan) vs half-max (green dashed good, red dotted bad)"
+                         + ("; halos white dashed, no halo support orange" if halo_net is not None else ""))
             fig.tight_layout()
             fig.savefig(images_dir / f"overview_{src}.png", dpi=90)
             plt.close(fig)
@@ -427,19 +540,23 @@ def main(argv=None):
     tracking.write_tracks(track_summary, quant / "tracks.csv")
     with open(quant / "spots.csv", "w", newline="") as fh:
         keys = ["image", "source", "bias", "track_id", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
+                *(["halo_eq_diam_nm"] if halo_net is not None else []),
                 "mean_current_nA", "unc_total_nA", "background_nA", "unc_total_background_nA"]
         w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in rows:
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
     with open(quant / "background.csv", "w", newline="") as fh:  # one row per image, also without spots
-        keys = ["image", "source", "bias", "n_spots", "background_nA", "unc_total_background_nA", "background_frac"]
-        w = csv.DictWriter(fh, keys)
+        keys = ["image", "source", "bias", "n_spots", *(["n_rejected"] if halo_net is not None else []),
+                "background_nA", "unc_total_background_nA", "background_frac"]
+        w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in bg_rows:
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
     n_unmatched = sum(1 for r in rows if r["iou_halfmax"] == "")
-    print(f"{len(rows)} predicted spots in {len(images)} image(s), {n_unmatched} without a classical match")
+    print(f"{len(rows)} predicted spots in {len(images)} image(s), {n_unmatched} without a classical match"
+          + (f"; {sum(r['n_rejected'] for r in bg_rows)} more dropped without halo support"
+             if halo_net is not None else ""))
     for t in sorted(track_summary, key=lambda t: -t["n_spots"])[:8]:
         print(f"  {t['source']} track {t['track_id']}: {t['n_spots']}/{t['n_images']} images, "
               f"{t['bias_min']:+.2f}..{t['bias_max']:+.2f} V at ({t['x_nm']:.1f}, {t['y_nm']:.1f}) nm")
