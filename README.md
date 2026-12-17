@@ -186,7 +186,3 @@ flowchart TD
 ```
 
 The core and halo runs use the same data. `--target` only chooses which labels the loss sees.
-
-```bash
-python unet/predict.py 2       # same as the U-Net part of python afm.py run 2
-```
