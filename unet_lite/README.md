@@ -62,7 +62,7 @@ frames (164 defect sightings). IoU = median IoU with the half-max regions on Dat
 | Half width, depth 3, 10 ep one-cycle | 0.12 M | 147 | 6.9 | 0.729 | 134.7 | 35.7 | 0.823 |
 | Half width, 5 ep one-cycle | 0.49 M | 191 | 3.9 | 0.651 | 130.3 | 33.7 | 0.664 |
 | Half width, 64 px crops (GroupNorm) | 0.49 M | 191 | 3.9 | never 0.25 fp | 126.0 | 60.3 | 0.592 |
-| Bundled `unet/` model (penalty on) | 1.94 M | 758 | | 0.766 | 129 | 14 | 0.782 |
+| Bundled `unet/` model (no penalty, best-Dice epoch 11) | 1.94 M | 758 | | 0.766 | 129 | 14 | 0.782 |
 
 \* Added 2026-12-17 (`study/jobs_D.txt`) on a slower machine; their minutes are scaled by 0.853, the ratio
 for an identical rerun of the quarter-width seed 0 (10.1 vs 11.8 min, bit-identical results). Eighth width
@@ -94,9 +94,9 @@ Training-step time at 4 threads (batch 16, 128 px; `speed.py --extra`), ms:
 - 64 px crops break GroupNorm models (statistics differ between crops and whole
   frames); BatchNorm over-detects on real frames (running statistics from
   synthetic data).
-- Without the penalty no model gets down to 0.1 false spots per image at any
-  threshold (the bundled penalty model does). Fine-tune with the penalty if that
-  operating point matters.
+- None of these 20-epoch models (scored at their last epoch) gets down to 0.1 false
+  spots per image at any threshold; the bundled model, also trained without the
+  penalty but picked at its best-Dice epoch (11), does. The cause was not tested.
 
 ## Caveats
 
