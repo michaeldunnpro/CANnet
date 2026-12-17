@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One entry point for the project. Works on Windows, macOS and Linux; run from anywhere:
 
-  python afm.py run "Dataset 1"          # U-Net spots for datasets/training/Dataset 1 (numpy, no PyTorch needed)
+  python afm.py run "Dataset 1"          # U-Net spots for training/Dataset 1 (numpy, no PyTorch needed)
   python afm.py run 1                    # same (a dataset number works too)
   python afm.py run 1 --gaussian         # also the full Gaussian fits (slower: ~30 s more per dataset)
   python afm.py run 1 --torch            # predict with PyTorch instead (GPU / Metal: add --device mps)
@@ -11,7 +11,7 @@
   python afm.py map 1 2                  # one drift model + "true" defect areas for datasets recorded
                                          # on the same scan window (Dataset 1 + 2) -> out/defect_map/
   python afm.py map 3 4                  # same for the 10 nm zooms (any zoom the U-Net works at)
-  python afm.py train                    # synthetic data (once) + U-Net training on datasets/training/
+  python afm.py train                    # synthetic data (once) + U-Net training on training/
   python afm.py train --fp-weight 10 --seed 1 --epochs 40 --device mps --batch 32
   python afm.py train --target halo      # the halo model (regions out to 10 % of each spot's peak)
   python afm.py clean "Dataset 1"        # delete out/Dataset_1
@@ -27,9 +27,9 @@ Layout of out/:
   out/defect_map/<Dataset_1+Dataset_2>/{images,quant}   from `map` (see defect_map/README.md)
 <dataset> is the folder name in datasets/ with spaces as underscores ("Dataset 1" -> Dataset_1).
 
-Datasets: every folder of .ibw files in datasets/ or datasets/training/ can be named by `run`,
+Datasets: every folder of .ibw files in training/ or datasets/ can be named by `run`,
 `map` and `clean` (by folder name or number). `train` cuts spots and backgrounds only from the
-folders in datasets/training/; the other folders in datasets/ are held out for validation.
+folders in training/ (repo root); the folders in datasets/ are held out for validation.
 
 Settings (environment variables still work; the flags are easier on Windows):
   all     PYTHON (default: the Python running this script)
@@ -53,7 +53,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATASETS = ROOT / "datasets"
-TRAINING = DATASETS / "training"  # the datasets `train` learns from
+TRAINING = ROOT / "training"  # the datasets `train` learns from
 OUT = ROOT / "out"
 PYTHON = os.environ.get("PYTHON") or sys.executable
 
@@ -69,10 +69,10 @@ def usage(code=0):
 
 
 def dataset_folders():
-    """-> (folders in datasets/training/, the other folders in datasets/)."""
+    """-> (folders in training/, the other folders in datasets/)."""
     def folders(base):
         return sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
-    return folders(TRAINING), [d for d in folders(DATASETS) if d != TRAINING]
+    return folders(TRAINING), folders(DATASETS)
 
 
 def source_tag(d):
@@ -106,12 +106,12 @@ def check_packages(torch=False):
 
 
 def dataset_dir(name):
-    """'Dataset 1' or 1 -> datasets/training/Dataset 1 or datasets/Dataset 1 (relative to the repo root)."""
+    """'Dataset 1' or 1 -> training/Dataset 1 or datasets/Dataset 1 (relative to the repo root)."""
     for base in (DATASETS, TRAINING):
         for cand in (base / name, base / f"Dataset {name}"):
-            if cand.is_dir() and cand != TRAINING:
+            if cand.is_dir():
                 return cand.relative_to(ROOT)
-    print(f"No folder '{name}' in datasets/ or datasets/training/", file=sys.stderr)
+    print(f"No folder '{name}' in datasets/ or training/", file=sys.stderr)
     usage(1)
 
 

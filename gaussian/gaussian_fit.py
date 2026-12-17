@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fit and visualise impurity "current blobs" in the conductive-AFM bias sweeps.
 
-Each dataset in ``datasets/Dataset N`` (or ``datasets/training/Dataset N``) is a bias sweep of 256x256 Asylum
+Each dataset in ``datasets/Dataset N`` (or ``training/Dataset N``) is a bias sweep of 256x256 Asylum
 ``.ibw`` frames (two frames per bias step). The Current channels (Trace and
 Retrace, stored in amps) show defects as localised blobs:
 
@@ -28,7 +28,7 @@ and amplitude / FWHM / position versus bias (all named ``gaussian_*.png``).
 
 Usage::
 
-    python gaussian/gaussian_fit.py 1               # datasets/training/Dataset 1, default settings
+    python gaussian/gaussian_fit.py 1               # training/Dataset 1, default settings
     python gaussian/gaussian_fit.py "Dataset 3" --frame 0491   # detailed fit figure for MoS2_0491
     python gaussian/gaussian_fit.py 2 --channel trace --ring-model never --show
 
@@ -51,12 +51,12 @@ from scipy.optimize import curve_fit
 
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "out"
-DATASET_DIRS = (REPO / "datasets", REPO / "datasets" / "training")  # where dataset names are looked up
+DATASET_DIRS = (REPO / "datasets", REPO / "training")  # where dataset names are looked up
 
 
 def dataset_name(src) -> str:
     """Name of a dataset's output folder: the folder in datasets/ with spaces as
-    underscores ("1" or "datasets/training/Dataset 1" -> "Dataset_1")."""
+    underscores ("1" or "training/Dataset 1" -> "Dataset_1")."""
     src = str(src)
     if src.isdigit():
         return f"Dataset_{src}"
@@ -140,7 +140,7 @@ def load_frame(path: Path, index: int, channels) -> Frame:
 
 
 def load_dataset(dataset: str, channels) -> list[Frame]:
-    d = Path(dataset)  # a folder path, a folder name in datasets/ (or datasets/training/), or a number
+    d = Path(dataset)  # a folder path, a folder name in datasets/ (or training/), or a number
     if not d.is_dir():
         d = next((c for base in DATASET_DIRS for c in (base / dataset, base / f"Dataset {dataset}")
                   if c.is_dir()), d)
