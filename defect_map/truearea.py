@@ -33,6 +33,7 @@ NEAR_NM = 7.0  # the extremum is searched this close to the defect centre
 SNR_MIN = 5.0  # a bias counts as "visible" when the half-max peak is >= 5 noise sd
 SMOOTH_PX = 1.0  # Gaussian smoothing (px) before the half-max contour
 MEMB_TRUE, MEMB_CORE = 0.25, 0.5
+MIN_SCAN_NM = 2 * WIN_NM  # smaller scans (the 10 nm zooms) have no background ring around a defect
 
 
 class Canvas:
@@ -92,9 +93,22 @@ class Window:
         self.near = self.rad <= NEAR_NM
         self.dx = canvas.dx
 
+    def slices(self, shape):
+        """Canvas slices of the window clipped to a canvas of `shape`, and the matching window slices."""
+        h, n = self.hw, 2 * self.hw + 1
+        r0, c0 = self.r0 - h, self.c0 - h
+        rs = slice(max(r0, 0), min(r0 + n, shape[0]))
+        cs = slice(max(c0, 0), min(c0 + n, shape[1]))
+        return (rs, cs), (slice(rs.start - r0, rs.stop - r0), slice(cs.start - c0, cs.stop - c0))
+
     def cut(self, stack):
-        h = self.hw
-        return stack[..., self.r0 - h:self.r0 + h + 1, self.c0 - h:self.c0 + h + 1]
+        """The window of the last two axes; NaN where it reaches past the canvas (a defect
+        near the frame edge)."""
+        (rs, cs), (wr, wc) = self.slices(stack.shape[-2:])
+        out = np.full(stack.shape[:-2] + (2 * self.hw + 1,) * 2, np.nan, np.float32)
+        if rs.stop > rs.start and cs.stop > cs.start:
+            out[..., wr, wc] = stack[..., rs, cs]
+        return out
 
     def eqd(self, region):
         return float(2 * np.sqrt(region.sum() * self.dx ** 2 / np.pi))

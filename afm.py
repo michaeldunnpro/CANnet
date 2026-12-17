@@ -10,6 +10,7 @@
   python afm.py run 2 --no-halo          # spot (core) model alone, without the halo model
   python afm.py map 1 2                  # one drift model + "true" defect areas for datasets recorded
                                          # on the same scan window (Dataset 1 + 2) -> out/defect_map/
+                                         # (needs scans >= 30 nm: not the 10 nm zooms, Dataset 3 / 4)
   python afm.py train                    # synthetic data (once) + U-Net training
   python afm.py train --fp-weight 10 --seed 1 --epochs 40 --device mps --batch 32
   python afm.py train --target halo      # the halo model (regions out to 10 % of each spot's peak)
