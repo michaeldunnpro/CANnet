@@ -1,6 +1,17 @@
 # TeamCancancanAFM
-Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
+This is a project repo for Problem 1.24 of the AI Microscopy Hackathon '26, used to prototype a machine learning framework for the automated identification and tracking of defects in imagery from Conductive Atomic Force Microscopy in MoS2. 
 
+![screenshot](figs/logo.jpg)
+
+It was developed as research code by "TeamCancancan" at Imperial College London. That team consisted of the following group members:
+**Department of Materials**
+- Julia V Svae (Undergraduate)
+- Joel A Harock (MSc Student)
+- Maryam A Sarwar (MSc Student)
+- Michael Dunn (MSc Student)
+**Department of Chemistry**
+- Jon Hiew (MSci Student)
+- Fei Hong (MSci Student)
 ## Quick start (`afm.py`)
 
 Everything runs through one Python script in the repo root; all output goes to `out/`. It works the
