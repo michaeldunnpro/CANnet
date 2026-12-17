@@ -19,7 +19,7 @@ Start by either downloading or cloning the repository. To run the pre-trained ne
 ```bash
 python afm.py run "Dataset 1"
 ```
-, from the repository root,
+from the repository root,
 with "Dataset 1" substituted for a dataset folder contained in `datasets`. Your own CAFM datasets can be introduced, provided they match the output format of the original data (256x256, `*.ibw`). An interpolant and estimated position of detected defects in every frame can be recovered using
 ```bash
 python afm.py map "Dataset 1"
