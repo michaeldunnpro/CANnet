@@ -1,7 +1,7 @@
 # TeamCancancanAFM
 This is a project repo for Problem 1.24 of the AI Microscopy Hackathon '26, used to prototype a machine learning framework for the automated identification and tracking of defects in imagery from Conductive Atomic Force Microscopy in MoS2. 
 
-![screenshot](figs/logo.jpeg){:style="float: right;margin-right: 7px;margin-top: 7px;"}
+<img src="figs/logo.jpeg" alt="screenshot" align="right">
 
 It was developed as research code by "TeamCancancan" at Imperial College London. That team consisted of the following group members:
 ### **Department of Materials**
@@ -96,4 +96,3 @@ labelled training images for a segmentation model. See [synthetic/README.md](syn
 ```bash
 python synthetic/sort_spots.py 1 2 3 4          # -> out/train/synthetic/library
 python synthetic/make_synthetic.py --n 2000     # -> out/train/synthetic/train
-```
