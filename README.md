@@ -4,12 +4,12 @@ This is a project repo for Problem 1.24 of the AI Microscopy Hackathon '26, used
 ![screenshot](figs/logo.jpg)
 
 It was developed as research code by "TeamCancancan" at Imperial College London. That team consisted of the following group members:
-**Department of Materials**
+### **Department of Materials**
 - Julia V Svae (Undergraduate)
 - Joel A Harock (MSc Student)
 - Maryam A Sarwar (MSc Student)
 - Michael Dunn (MSc Student)
-**Department of Chemistry**
+### **Department of Chemistry**
 - Jon Hiew (MSci Student)
 - Fei Hong (MSci Student)
 ## Quick start (`afm.py`)
