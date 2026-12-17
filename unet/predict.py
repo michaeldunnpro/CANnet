@@ -32,7 +32,8 @@ several datasets at once: out/predictions/), figures in images/ and CSV files in
 quant/:
 
   spots.csv       one row per spot: image, source, bias, track_id (same defect
-                  across biases, see tracking.py), x_nm, y_nm, area_nm2,
+                  across biases, see tracking.py; 0 = not on a defect; a defect
+                  that comes out split has several rows in one image), x_nm, y_nm, area_nm2,
                   eq_diam_nm (diameter of a circle of that area), halo_eq_diam_nm
                   (the same for the halo region around the spot, when the halo
                   model runs; spots sharing one halo share its size), mean_current_nA,
@@ -105,6 +106,9 @@ def parse_args(argv=None):
     p.add_argument("--track-gate-scale", type=float, default=tracking.GATE_SCALE,
                    help="tracking: link spots at neighbouring biases if their centres are within "
                         "scale x (sum of their radii); see tracking.py")
+    p.add_argument("--track-mode", default=tracking.MODE, choices=["baseline", "sequential"],
+                   help="tracking: baseline = defects from the most consistent images, split pieces merged, "
+                        "short-lived extras get track_id 0 (default); sequential = the tracker before 2026-12-17")
     p.add_argument("--track-max-gap", type=int, default=tracking.MAX_GAP,
                    help="tracking: images a track may skip without a detection (default: no limit)")
     p.add_argument("--max-figures", type=int, default=12)
@@ -536,7 +540,8 @@ def main(argv=None):
 
     # same defect across biases: track_id per spot (tracking.py), one row per track in tracks.csv
     track_summary = tracking.assign_tracks(rows, args.track_gate_scale, tracking.MIN_GATE_NM, args.track_max_gap,
-                                           [(r["source"], r["bias"], r["image"]) for r in bg_rows])
+                                           [(r["source"], r["bias"], r["image"]) for r in bg_rows],
+                                           mode=args.track_mode, log=print)
     tracking.write_tracks(track_summary, quant / "tracks.csv")
     with open(quant / "spots.csv", "w", newline="") as fh:
         keys = ["image", "source", "bias", "track_id", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
