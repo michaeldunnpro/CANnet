@@ -81,9 +81,21 @@ Each image is built in four steps:
 Labels are the half-max regions of the noise-free spot profiles, as an instance map
 (0 = background, k = spot k). Images are stored in units of the background pixel noise.
 
+Halo labels (`--halo-level`, default 0.1; 0 turns them off) mark the wider region around each
+spot where its noise-free profile is still at least 10 % of its peak, i.e. the current is less
+than 90 % of the way back to the background. Each halo is one solid region that contains the core
+(holes filled, so a ring around the core is included). Placement still looks only at the cores, so
+the images and core labels are the same as without halos (checked: identical arrays for the
+2000 + 300 images of the unet_lite study); neighbouring halos may touch. Real-spot templates are
+cut out at about 2.6 core radii and tapered to zero from 1.4 times the core's reach, so their
+halos are limited by the cut-out at about 2 core radii; on the real data (azimuthal mean around
+the two defects in Dataset 1 and 2, +0.6 to +2 V) the 10 % contour lies at 2.6–3.1 half-max
+radii.
+
 Outputs in `out/train/synthetic/train/`:
 
-- `shard_NNN.npz` containing `images` (N, H, W) float32 and `labels` (N, H, W) uint8
+- `shard_NNN.npz` containing `images` (N, H, W) float32, `labels` (N, H, W) uint8 (half-max
+  cores) and `halos` (N, H, W) uint8 (the same spot numbers out to `--halo-level`)
 - `meta.jsonl`: per image, the background used and, for every spot, its kind, source spot,
   diameter, depth, polarity, centre and shape parameters
 - `preview.png`: examples with their label borders
@@ -94,6 +106,7 @@ Loading for training:
 import numpy as np
 d = np.load("out/train/synthetic/train/shard_000.npz")
 x, y = d["images"], d["labels"]  # y > 0 is the spot mask; y == k is spot k
+h = d["halos"]                       # h == k is spot k's halo (it contains y == k)
 ```
 
 ### Sanity check

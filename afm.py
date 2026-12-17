@@ -7,10 +7,12 @@
   python afm.py run 1 --torch            # predict with PyTorch instead (GPU / Metal: add --device mps)
   python afm.py run "Dataset 2" --per-frame --threshold 0.6   # extra flags go to unet/predict.py
   python afm.py run 2 --weights out/train/unet_k3_fp10_s0/weights.npz       # your own weights
+  python afm.py run 2 --no-halo          # spot (core) model alone, without the halo model
   python afm.py map 1 2                  # one drift model + "true" defect areas for datasets recorded
                                          # on the same scan window (Dataset 1 + 2) -> out/defect_map/
   python afm.py train                    # synthetic data (once) + U-Net training
   python afm.py train --fp-weight 10 --seed 1 --epochs 40 --device mps --batch 32
+  python afm.py train --target halo      # the halo model (regions out to 10 % of each spot's peak)
   python afm.py clean "Dataset 1"        # delete out/Dataset_1
   python afm.py clean                    # delete every dataset's results (keeps out/train)
   python afm.py clean --all              # also delete out/train (synthetic data, trained models)
@@ -27,11 +29,15 @@ Layout of out/:
 Settings (environment variables still work; the flags are easier on Windows):
   all     PYTHON (default: the Python running this script)
   run     WEIGHTS or --weights (default: bundled unet/weights/unet_spots_sweep.npz; a .pt is
-          exported to .npz automatically when PyTorch is installed), GAUSSIAN=1 (same as --gaussian)
+          exported to .npz automatically when PyTorch is installed), GAUSSIAN=1 (same as --gaussian);
+          the halo model (bundled unet/weights/unet_halo_sweep.npz, or --halo-weights) runs too:
+          spots without halo support are dropped and halos are left out of the background
+          (--no-halo: spots only; --halo-support 0: keep every spot, halos still shape the background)
   train   EPOCHS / --epochs (20), SEED / --seed (0), FP_WEIGHT / --fp-weight (0 = off; 10
           recommended), DEVICE / --device (auto|mps|cuda|cpu), SWEEP_K / --sweep-k (3),
           N_TRAIN / --n-train (2000), N_VAL / --n-val (200), FORCE_DATA=1 / --force-data to
-          rebuild the synthetic data; other flags go to unet/train.py
+          rebuild the synthetic data, TARGET / --target (core = spots, halo = halo model);
+          other flags go to unet/train.py
 """
 import importlib.util
 import os
@@ -172,6 +178,9 @@ def cmd_train(args):
     device = setting("--device", "DEVICE", "auto")
     n_train = setting("--n-train", "N_TRAIN", "2000")
     n_val = setting("--n-val", "N_VAL", "200")
+    target = setting("--target", "TARGET", "core")
+    if target not in ("core", "halo"):
+        sys.exit(f"--target must be core or halo, not {target}")
     force = os.environ.get("FORCE_DATA", "0") == "1"
     if "--force-data" in args:
         args.remove("--force-data")
@@ -181,7 +190,7 @@ def cmd_train(args):
     suffix = "" if sweep_k == "3" else f"_k{sweep_k}"
     train_dir = syn / f"train_sweep{suffix}"
     val_dir = syn / f"val_sweep{suffix}"
-    run_dir = Path("out/train") / f"unet_k{sweep_k}_fp{fp_weight}_s{seed}"
+    run_dir = Path("out/train") / f"unet{'_halo' if target == 'halo' else ''}_k{sweep_k}_fp{fp_weight}_s{seed}"
 
     print("== 1/4 Python packages", flush=True)
     check_packages(torch=True)
@@ -191,12 +200,17 @@ def cmd_train(args):
     else:
         print("exists, skipping (FORCE_DATA=1 or --force-data to rebuild)")
     print(f"== 3/4 synthetic {sweep_k}-frame stacks", flush=True)
-    if force or not (ROOT / train_dir / "shard_000.npz").is_file():
+    if not force and target == "halo" and not has_halos(ROOT / train_dir / "shard_000.npz"):
+        print("the synthetic data has no halo labels (made before 2026-12-17): rebuilding it")
+        force_data = True
+    else:
+        force_data = force
+    if force_data or not (ROOT / train_dir / "shard_000.npz").is_file():
         py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_train,
            "--exclude", "D2", "--sweep", sweep_k, "--out", train_dir)
     else:
         print(f"{train_dir.as_posix()} exists, skipping")
-    if force or not (ROOT / val_dir / "shard_000.npz").is_file():
+    if force_data or not (ROOT / val_dir / "shard_000.npz").is_file():
         py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_val,
            "--include", "D2", "--seed", "1", "--sweep", sweep_k, "--out", val_dir)
     else:
@@ -204,11 +218,21 @@ def cmd_train(args):
     print(f"== 4/4 training -> {run_dir.as_posix()}", flush=True)
     py("unet/train.py", "--sweep-k", sweep_k, "--epochs", epochs, "--seed", seed,
        "--fp-weight", fp_weight, "--device", device, "--train", train_dir, "--val", val_dir,
-       "--out", run_dir, *args)
+       "--target", target, "--out", run_dir, *args)
     py("unet/export_numpy.py", run_dir / "weights.pt", "--check")
     print(f"done: {(run_dir / 'weights.pt').as_posix()} (PyTorch) and "
           f"{(run_dir / 'weights.npz').as_posix()} (numpy)")
-    print(f'use:  python afm.py run "Dataset 2" --weights {(run_dir / "weights.npz").as_posix()}')
+    flag = "--halo-weights" if target == "halo" else "--weights"
+    print(f'use:  python afm.py run "Dataset 2" {flag} {(run_dir / "weights.npz").as_posix()}')
+
+
+def has_halos(shard):
+    """True if a synthetic shard holds halo labels (an absent file counts as True: it gets made anyway)."""
+    if not shard.is_file():
+        return True
+    import numpy as np
+    with np.load(shard) as z:
+        return "halos" in z.files
 
 
 def remove(path):

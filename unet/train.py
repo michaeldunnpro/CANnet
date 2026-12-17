@@ -55,6 +55,11 @@ def parse_args(argv=None):
     p.add_argument("--fp-weight", type=float, default=C.FP_WEIGHT,
                    help="weight of the false-spot penalty (peak probability per tile away from true spots); 0 = off")
     p.add_argument("--fp-window", type=int, default=C.FP_WINDOW, help="tile size of the false-spot penalty, in input px")
+    p.add_argument("--target", default=C.TARGET, choices=["core", "halo"],
+                   help="what to segment: core = half-max regions (the spot model), halo = the wider "
+                        "regions out to make_synthetic.py --halo-level (the halo model used by "
+                        "predict.py --halo-weights to reject false spots and to keep spot tails out "
+                        "of the background current)")
     p.add_argument("--arch", default="unet", choices=list(ARCHS), help="architecture (see archs.py)")
     p.add_argument("--base", type=int, default=C.BASE_CHANNELS, help="channels of the first level")
     p.add_argument("--seed", type=int, default=C.SEED)
@@ -160,16 +165,18 @@ def main(argv=None):
     device = C.get_device(args.device)
     torch.manual_seed(args.seed)
     print(f"device: {device}")
+    print(f"target: {args.target} ({'half-max cores' if args.target == 'core' else 'halos'})")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    X, Y, inst, depths = load_shards(args.train, C.BIN, args.limit, args.two_channel, args.sweep)
+    X, Y, inst, depths = load_shards(args.train, C.BIN, args.limit, args.two_channel, args.sweep, args.target)
     if X.shape[1] != args.sweep_k:
         sys.exit(f"training data has {X.shape[1]} frames per stack, but --sweep-k is {args.sweep_k}")
     import data as _data
     W = _data.LAST_WEIGHTS
     if args.val:
-        Xv, Yv, instv, depv = load_shards(args.val, C.BIN, two_channel=args.two_channel, sweep=args.sweep)
+        Xv, Yv, instv, depv = load_shards(args.val, C.BIN, two_channel=args.two_channel, sweep=args.sweep,
+                                          target=args.target)
     else:
         n = max(1, len(X) // 10)
         X, Xv, Y, Yv = X[:-n], X[-n:], Y[:-n], Y[-n:]
@@ -245,7 +252,7 @@ def main(argv=None):
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
                     loss=args.loss, fp_weight=args.fp_weight, sched=args.sched, lr=args.lr, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
-                    sweep=args.sweep)
+                    sweep=args.sweep, target=args.target)
         save_model(net, out / "last.pt", **meta)
         score = ev["faint_recall"] if args.select_by == "faint_recall" else ev["dice"]
         if ev["false_regions_per_image"] > C.MAX_FALSE_REGIONS:
