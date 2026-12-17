@@ -187,17 +187,6 @@ flowchart TD
 
 The core and halo runs use the same data. `--target` only chooses which labels the loss sees.
 
-## U-Net spot segmentation (`unet/`)
-
-A U-Net that takes each image with the frames at the neighbouring biases (bias ± 0.1 V) as extra
-input channels, with an optional false-spot penalty in the loss. It is trained with PyTorch (CUDA,
-Apple Metal or CPU); predictions run in plain numpy by default (`unet/numpy_unet.py`, same output
-as PyTorch), so running needs no PyTorch. Trained weights are bundled in both formats. `spots.csv` gives every spot its mean current with a total
-uncertainty and a `track_id` that follows the same defect through the sweep (`unet/tracking.py`).
-A second "halo" U-Net marks the wider region where each spot's current is still at least 10 % of
-its peak contrast: spots without a halo are dropped as false, and halos are left out of the
-background current (`--no-halo` turns it off). See [unet/README.md](unet/README.md).
-
 ```bash
 python unet/predict.py 2       # same as the U-Net part of python afm.py run 2
 ```
