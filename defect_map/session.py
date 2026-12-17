@@ -56,10 +56,11 @@ def _value(note, key):
 
 def dataset_dir(src) -> Path:
     d = Path(str(src))
-    for cand in (d, REPO / "Datasets" / str(src), REPO / "Datasets" / f"Dataset {src}"):
+    bases = (REPO / "datasets", REPO / "datasets" / "training")
+    for cand in (d, *(c for b in bases for c in (b / str(src), b / f"Dataset {src}"))):
         if cand.is_dir():
             return cand
-    raise SystemExit(f"No dataset folder for {src!r} (looked in Datasets/)")
+    raise SystemExit(f"No dataset folder for {src!r} (looked in datasets/ and datasets/training/)")
 
 
 def read_frames(sources) -> list[FrameInfo]:

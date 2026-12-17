@@ -54,7 +54,7 @@ python unet/predict.py 2                                   # the same as python 
 Prediction backends (`--backend`, default `numpy`):
 
 - `numpy`: `numpy_unet.py` runs the forward pass with numpy alone, from `.npz` weights
-  (`weights/unet_spots_sweep.npz` is the bundled model). No PyTorch needed. On Datasets 1 and 2
+  (`weights/unet_spots_sweep.npz` is the bundled model). No PyTorch needed. On datasets 1 and 2
   its probability maps differ from PyTorch's by at most 1.4e-6, and `spots.csv`,
   `background.csv` and `tracks.csv` are identical.
 - `torch`: the PyTorch model from `.pt` weights, on CPU, CUDA or Apple Metal (`--device`).
