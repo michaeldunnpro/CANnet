@@ -125,6 +125,9 @@ frame *i*, add `shift_x_nm`, `shift_y_nm` of that frame.
   by bias; region size and x offset vs bias.
 - `overlay_<dataset>.png`: every frame, with the drift-tracked true area (white)
   and that frame's U-Net region (cyan).
+- `overlay_<dataset>.gif`: the same overlay as an animation, one frame per scan in
+  recording order, with a bias trace marking where in the sweep the frame sits.
+  `--gif-ms N` sets the time per frame (default 300 ms); `--gif-ms 0` skips the GIFs.
 - `true_area_current.png`: offset-corrected defect/background current ratio inside
   the true area for every frame. Open markers are frames where the U-Net saw
   nothing.
