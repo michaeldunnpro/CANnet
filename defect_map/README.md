@@ -3,48 +3,94 @@
 The defects never move on the sample. Every frame of every dataset recorded on the
 same scan window is therefore a view of the same defect pattern, displaced only by
 drift, and each bias shows only part of each defect. This folder combines all of
-those views:
+those views. It uses only what the U-Net identifies (no thresholds on the current)
+and sizes every length by the session's **length scale L**, so it works at any zoom
+the net can be applied at (the 86 nm scans and the 10 nm zooms alike).
 
-1. **Spots.** The bundled neighbouring-bias U-Net runs on every frame (numpy, the
-   same as `python afm.py run --per-frame`).
-2. **Defects.** Persistent clusters of detections (≥ 10 frames) are the defects.
-   Clusters of different datasets are linked after the shift that best overlays the
-   two constellations.
-3. **Drift** (`drift.py`). The fit is
+1. **Spots.** The bundled neighbouring-bias U-Net and the halo model run on every
+   frame (numpy, the same as `python afm.py run --per-frame`). Spots without halo
+   support are dropped (`--no-halo`: core model alone).
+2. **Length scale.** L = median half-max diameter of the confident detections (peak
+   probability ≥ 0.9): 8.5 nm on Dataset 1 + 2, 4.0 nm on Dataset 3 + 4. Every
+   other length is a multiple of L (`truearea.py`, top), chosen so that the 86 nm
+   scans get the earlier fixed values: cluster gate 0.7 L (6 nm), shift search
+   ±1.75 L (15 nm), grid around each defect ±1.75 L (15 nm). `--scale-nm` overrides
+   L. A warning is printed if L is outside the 9–115 px the net was trained on.
+3. **Defects.** Persistent clusters of detections (≥ 10 frames, or a quarter of the
+   frames for datasets with fewer than 40) are the defects. Clusters of different
+   datasets are linked after the shift that best overlays the two constellations.
+4. **Drift** (`drift.py`). The fit is
    `observed position = p_k + d(t) + s·down`, with one fixed position `p_k` per
    defect, one drift path `d(t)` shared by all defects over the whole session, and
    an up/down-scan offset `s`.
    - `d(t)` is a smoothing spline over the frame times, so frames with no visible
      defect (the −0.7…−1.5 V plateau) are interpolated. Its stiffness is picked by
      cross-validation that holds out whole bias levels.
+   - After a first fit, the defects are identified again in drift-corrected
+     coordinates (defects closer than the gate merge; every frame's nearest spot
+     within the gate is the defect) and the drift is fitted again. This keeps a
+     defect in one piece when the drift is large compared with L.
    - Spots below −1.45 V (`--drift-vmin`) are left out of the drift fit. In that
      regime (dark core with a bright ring) the detected region is displaced from
-     the defect centre: by +3.3 nm in x for defect A in *both* sweeps.
-4. **True area** (`truearea.py`).
-   - Each frame is shifted into sample coordinates. Around each defect, the frames
-     of each bias are averaged.
-   - At every bias where the defect is visible (SNR ≥ 5), its half-max region is
-     taken. This is the same half-max border as the rest of the project.
-   - The membership map `m(x)` is the fraction of visible biases whose half-max
-     region contains `x`. Three areas come from it:
+     the defect centre: by +3.3 nm in x for defect A in *both* sweeps. This cut-off
+     is specific to these MoS2 sweeps; use `--drift-vmin none` for other samples.
+5. **True area** (`truearea.py`).
+   - Around each defect, every frame's U-Net probability is sampled onto a grid in
+     sample coordinates (drift undone). A frame *sees* the defect when one of its
+     spots lies within the gate after drift correction.
+   - At every bias, the probability of the frames that see the defect is averaged
+     and its hysteresis region (0.5 / 0.3, as `unet/predict.py`) is the defect's
+     region at that bias.
+   - The membership map `m(x)` is the fraction of these regions that contain `x`,
+     among the biases whose frames imaged `x` (a defect cut by the frame edge is not
+     penalised for the part outside). Three areas come from it:
      - core: `m ≥ 0.5`
      - **true area: `m ≥ 0.25`**
      - union: `m > 0`
-5. **Overlay and read-off.** The true area is drawn onto every frame at its drifted
+6. **Overlay and read-off.** The true area is drawn onto every frame at its drifted
    position, including biases where the U-Net sees nothing. The current inside it
-   is read for every frame.
+   is read for every frame. The background is the median current outside every
+   U-Net region, halo and true-area union, each grown by 0.25 L.
 
 ## Run
 
 ```
 python afm.py map 1 2                     # Dataset 1 + Dataset 2 (same 86 nm window)
+python afm.py map 3 4                     # Dataset 3 + Dataset 4 (same 10 nm zoom)
 python afm.py map 1 2 --drift-vmin none   # use every bias for the drift fit
 python defect_map/run_map.py 1 2 --smooth 10 --boot 50
 ```
 
 Datasets that were not recorded on the same scan window are refused: XOffset,
-YOffset and ScanSize must match. Dataset 3 and Dataset 4 are a 10 nm zoom, so they
-are a different window. Running D1 + D2 takes about 2 minutes on a laptop CPU.
+YOffset and ScanSize must match. A defect near or partly outside the frame edge is
+fine: the part of its grid past the frame is left empty (NaN), and
+`frac_true_area_in_frame` says how much of its true area each frame imaged.
+Running D1 + D2 or D3 + D4 takes about 1–2 minutes on a laptop CPU.
+
+### What changed with the net-only map (2026-12-17)
+
+The earlier map took each bias's region from the averaged *current* (half-max
+against a background ring 11–14 nm from the defect) and only accepted biases with
+SNR ≥ 5. That ring sits inside defect A's tail, which made A's half-max too small:
+with the ring moved to 20–28 nm, A at +1…+2 V is 8.8–9.0 nm instead of 7.9–8.0 nm.
+On Dataset 1 + 2 the net-only map gives:
+
+| | earlier (current) | net only |
+|---|---|---|
+| defect positions | A (25.05, 28.23), B (57.81, 55.77) nm | A (25.14, 28.25), B (57.88, 55.73) nm |
+| drift | — | median difference 0.001 / 0.006 nm (x / y); at most 0.8 nm in y at the −2 V turnaround, where its bootstrap sd is 0.34 nm |
+| true area A / B | 8.8 / 6.9 nm | 11.4 / 7.6 nm |
+| core A / B | 7.8 / 6.0 nm | 9.6 / 6.8 nm |
+| D1 vs D2 IoU of the true area, A / B | 0.90 / 0.91 | 0.89 / 0.97 |
+| offset-corrected current ratio, A at +1…+2 V / plateau | 0.60 / 0.99 | 0.67 / 0.99 |
+
+On the 10 nm zooms (Dataset 3 + 4) the same defect is found in both datasets at
+(5.13, 4.25) nm, with a drift residual of 0.09 / 0.17 nm (as on the 86 nm scans),
+D3 vs D4 IoU 0.74 over the part both imaged (Dataset 4 images 64–86 % of it), and
+a true area of 4.8 nm. That is smaller than on the 86 nm scans because the line
+flattening of a 10 nm frame, which the defect fills, removes its wide tails before
+the net sees it. A small second cluster ("B") at the right edge appears only at
+−2.0…−1.8 V.
 
 ## Output: `out/defect_map/<Dataset_1+Dataset_2>/`
 
@@ -54,11 +100,12 @@ are a different window. Running D1 + D2 takes about 2 minutes on a laptop CPU.
 |---|---|---|
 | `frames.csv` | frame | time, bias, scan direction; drift `drift_x/y_nm` with bootstrap sd; `shift_x/y_nm` (drift plus the down-scan offset: where the sample sits in this frame); number of defects seen |
 | `spots.csv` | U-Net spot | frame position; `defect` id (empty if not a persistent defect); `x/y_sample_nm`; `apparent_offset_x/y_nm` (position minus fitted defect centre and drift); `used_for_drift` |
-| `defects.csv` | defect | sample position; equivalent diameter, area and centroid of core / true / union; true and union diameters per dataset and their IoU between datasets |
-| `visible_regions.csv` | defect × dataset × bias | visible (SNR ≥ 5) or not, polarity, SNR, half-max equivalent diameter, centroid offset from the defect centre, fraction inside the true area |
-| `true_area_current.csv` | frame × defect | mean current inside the true area and the core; background current (median outside all defect windows); amplifier offset (background of the 0 V frames); offset-corrected ratio; contrast and its frame-to-frame repeat uncertainty; whether the U-Net saw the defect in this frame |
+| `defects.csv` | defect | sample position; equivalent diameter, area and centroid of core / true / union; true and union diameters per dataset and their IoU between datasets (over the pixels both datasets imaged) |
+| `visible_regions.csv` | defect × dataset × bias | visible (a frame at this bias sees the defect) or not, frames at the bias and frames that see it, polarity, peak and mean U-Net probability of the region, its equivalent diameter, centroid offset from the defect centre, fraction inside the true area |
+| `true_area_current.csv` | frame × defect | mean current inside the true area and the core; fraction of the true area inside this frame; background current (median outside every U-Net region, halo and true-area union); amplifier offset (background of the 0 V frames); offset-corrected ratio; contrast and its frame-to-frame repeat uncertainty; whether the U-Net saw the defect in this frame |
 | `maps.npz` | — | membership map of each defect, with its x/y offsets (nm) from the defect centre |
 | `drift_cv.csv` | — | the cross-validation behind the drift smoothing |
+| `settings.csv` | — | length scale L, pixel size and the lengths derived from L, drift cut-off and smoothing |
 
 Sample coordinates are the frame coordinates (nm, x = fast axis, y = slow axis) of
 the session's first frame. To place something given in sample coordinates on
@@ -68,13 +115,13 @@ frame *i*, add `shift_x_nm`, `shift_y_nm` of that frame.
 
 - `drift.png`: the drift path with the per-frame defect displacements it was
   fitted to.
-- `atlas_<defect>.png`: membership map; the visible region at every bias, coloured
-  by bias; visible size and x offset vs bias.
+- `atlas_<defect>.png`: membership map; the U-Net region at every bias, coloured
+  by bias; region size and x offset vs bias.
 - `overlay_<dataset>.png`: every frame, with the drift-tracked true area (white)
   and that frame's U-Net region (cyan).
 - `true_area_current.png`: offset-corrected defect/background current ratio inside
   the true area for every frame. Open markers are frames where the U-Net saw
   nothing.
-- `evidence.png`: drift-corrected mean contrast (SNR units) over the whole window,
-  per bias range and dataset. Use it to look for features that persist but are
-  too faint for single frames.
+- `evidence.png`: drift-corrected mean U-Net probability over the whole session,
+  per dataset and bias group (the bias levels split into four groups). Use it to
+  look for features that persist but are too faint for single frames.

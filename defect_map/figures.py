@@ -24,11 +24,12 @@ def drift_figure(path, frames_df, spots_df, p, s):
         t, d, sd = frames_df.t_min.values, frames_df[f"drift_{c}_nm"].values, frames_df[f"drift_sd_{c}_nm"].values
         ax.fill_between(t, d - 2 * sd, d + 2 * sd, color="0.8", lw=0, label="±2 sd (bootstrap)")
         ax.plot(t, d, color="k", lw=1.2, label="drift d(t)")
-        for used, mk, nm in ((True, "o", "spot, used for the fit"), (False, "x", "spot at bias ≤ cut-off (not used)")):
+        for used, mk, nm in ((True, "o", "spot, used for the fit"), (False, "x", "spot not used (bias ≤ cut-off)")):
             g = lab[lab.used_for_drift == used]
             if len(g):
                 disp = g[c].values - np.array([p[k][j] for k in g.defect]) - s[j] * g.down.values
-                sc = ax.scatter(g.t_min, disp, c=g.bias, cmap="coolwarm", vmin=-2, vmax=2, s=10, marker=mk, label=nm)
+                sc = ax.scatter(g.t_min, disp, c=g.bias, cmap="coolwarm", vmin=frames_df.bias.min(),
+                                vmax=frames_df.bias.max(), s=10, marker=mk, label=nm)
         for ds, g in frames_df.groupby("dataset", sort=False):
             ax.axvspan(g.t_min.min(), g.t_min.max(), color="C0", alpha=0.04)
             if j == 0:
@@ -42,8 +43,8 @@ def drift_figure(path, frames_df, spots_df, p, s):
 
 
 def atlas_figure(path, k, win, ta, vis_df):
-    """Membership map with core / true / union contours, the visible region at every
-    bias (colour = bias), and the size and offset of the visible region vs bias."""
+    """Membership map with core / true / union contours, the U-Net region at every
+    bias (colour = bias), and the size and offset of that region vs bias."""
     plt = _plt()
     fig, axs = plt.subplots(1, 3, figsize=(10.5, 3.4))
     e = [win.off_x.min(), win.off_x.max(), win.off_y.max(), win.off_y.min()]
@@ -57,12 +58,15 @@ def atlas_figure(path, k, win, ta, vis_df):
     ax = axs[1]
     ax.imshow(np.zeros_like(ta["memb"]), cmap="gray_r", vmin=0, vmax=1, extent=e)
     cmap = plt.get_cmap("coolwarm")
+    b0, b1 = vis_df.bias.min(), vis_df.bias.max()
     for r in vis_df[vis_df.visible].itertuples():
         reg = r.region if hasattr(r, "region") else None
-        if reg is not None:
-            ax.contour(win.off_x, win.off_y, reg.astype(float), [0.5], colors=[cmap((r.bias + 2) / 4)], linewidths=0.6)
+        if isinstance(reg, np.ndarray) and reg.any():
+            out = bool(getattr(r, "size_outlier", False) is True)
+            ax.contour(win.off_x, win.off_y, reg.astype(float), [0.5], linewidths=0.6,
+                       colors=["0.6" if out else cmap((r.bias - b0) / max(b1 - b0, 1e-9))], linestyles=["--" if out else "-"])
     ax.contour(win.off_x, win.off_y, ta["true"].astype(float), [0.5], colors="k", linewidths=1.5)
-    ax.set_title("visible half-max region per bias (colour) and true area (black)", fontsize=8)
+    ax.set_title("U-Net region per bias (colour; grey dashed: oversized, not used)\nand true area (black)", fontsize=8)
     ax.set_xlabel("x from centre (nm)")
     ax = axs[2]
     for i, (ds, g) in enumerate(vis_df[vis_df.visible].groupby("dataset", sort=False)):
@@ -89,13 +93,14 @@ def overlay_figure(path, frames, idx, stack_img, defects_geo, disp, frame_masks,
         ax.axis("off")
     for ax, i in zip(axs.flat, idx):
         img = stack_img[i]
+        d = dx[frames[i].name] if isinstance(dx, dict) else dx  # pixel size (nm) of this frame
         lo, hi = np.nanpercentile(img, [2, 98])
-        ext = [0, img.shape[1] * dx, img.shape[0] * dx, 0]
+        ext = [0, img.shape[1] * d, img.shape[0] * d, 0]
         ax.imshow(img, cmap="gray", vmin=lo, vmax=hi, extent=ext)
         m = frame_masks[frames[i].name]
         if m.any():
-            yy = (np.arange(m.shape[0]) + 0.5) * dx
-            ax.contour((np.arange(m.shape[1]) + 0.5) * dx, yy, m.astype(float), [0.5], colors="c", linewidths=0.5)
+            yy = (np.arange(m.shape[0]) + 0.5) * d
+            ax.contour((np.arange(m.shape[1]) + 0.5) * d, yy, m.astype(float), [0.5], colors="c", linewidths=0.5)
         for k, (cx, cy, offx, offy, mask) in defects_geo.items():
             ax.contour(cx + disp[i][0] + offx, cy + disp[i][1] + offy, mask.astype(float), [0.5],
                        colors="w", linewidths=0.7)
@@ -131,22 +136,23 @@ def current_figure(path, cur_df):
     plt.close(fig)
 
 
-def evidence_figure(path, canvas, z_maps, titles, defects_geo):
-    """Drift-corrected inverse-variance mean contrast (SNR units) over the whole window."""
+def evidence_figure(path, canvas, z_maps, titles, defects_geo, L):
+    """Drift-corrected mean U-Net probability over the whole session, per bias group."""
     plt = _plt()
     nr, nc = len(z_maps), len(z_maps[0])
     fig, axs = plt.subplots(nr, nc, figsize=(2.6 * nc, 2.5 * nr), squeeze=False)
-    e = [canvas.nm(0, 0)[0], canvas.nm(0, canvas.shape[1])[0], canvas.nm(canvas.shape[0], 0)[1], canvas.nm(0, 0)[1]]
+    e = canvas.extent
     for i in range(nr):
         for j in range(nc):
             ax = axs[i, j]
-            ax.imshow(z_maps[i][j], cmap="RdBu_r", vmin=-6, vmax=6, extent=e)
+            im = ax.imshow(z_maps[i][j], cmap="magma", vmin=0, vmax=1, extent=e)
             for k, (cx, cy, offx, offy, mask) in defects_geo.items():
-                ax.contour(cx + offx, cy + offy, mask.astype(float), [0.5], colors="k", linewidths=0.6)
-                ax.text(cx, cy - 9, k, ha="center", fontsize=7)
+                ax.contour(cx + offx, cy + offy, mask.astype(float), [0.5], colors="c", linewidths=0.6)
+                ax.text(cx, cy - 1.1 * L, k, ha="center", fontsize=7, color="c")
             ax.set_title(titles[i][j], fontsize=7)
             ax.set_xticks([])
             ax.set_yticks([])
     fig.tight_layout()
+    fig.colorbar(im, ax=axs, shrink=0.6, label="mean U-Net probability")
     fig.savefig(path, dpi=130)
     plt.close(fig)
