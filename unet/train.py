@@ -3,7 +3,7 @@
 frames at bias - 0.1 V, bias and bias + 0.1 V (config.SWEEP_K = 3), made by
 make_synthetic.py --sweep 3. Settings live in config.py; flags override them.
 
-    ./afm.sh train                               # data + training, from the repo root
+    python afm.py train                               # data + training, from the repo root
     python unet/train.py                         # data already made
     python unet/train.py --fp-weight 10          # add the false-spot penalty
     python unet/train.py --device mps --epochs 40 --seed 1 --out out/train/sweep_s1
@@ -48,11 +48,18 @@ def parse_args(argv=None):
     p.add_argument("--device", default=None, help=f"cuda / mps / cpu / auto (config: {C.DEVICE})")
     p.add_argument("--epochs", type=int, default=C.EPOCHS)
     p.add_argument("--batch", type=int, default=C.BATCH_SIZE)
-    p.add_argument("--lr", type=float, default=C.LR)
+    p.add_argument("--lr", type=float, default=C.LR, help="peak learning rate")
+    p.add_argument("--sched", default=C.LR_SCHEDULE, choices=["onecycle", "cosine"],
+                   help="learning-rate schedule (config.LR_SCHEDULE); cosine was the default before 2026-12-17, with --lr 2e-3")
     p.add_argument("--loss", default=C.LOSS, choices=LOSSES)
     p.add_argument("--fp-weight", type=float, default=C.FP_WEIGHT,
                    help="weight of the false-spot penalty (peak probability per tile away from true spots); 0 = off")
     p.add_argument("--fp-window", type=int, default=C.FP_WINDOW, help="tile size of the false-spot penalty, in input px")
+    p.add_argument("--target", default=C.TARGET, choices=["core", "halo"],
+                   help="what to segment: core = half-max regions (the spot model), halo = the wider "
+                        "regions out to make_synthetic.py --halo-level (the halo model used by "
+                        "predict.py --halo-weights to reject false spots and to keep spot tails out "
+                        "of the background current)")
     p.add_argument("--arch", default="unet", choices=list(ARCHS), help="architecture (see archs.py)")
     p.add_argument("--base", type=int, default=C.BASE_CHANNELS, help="channels of the first level")
     p.add_argument("--seed", type=int, default=C.SEED)
@@ -78,8 +85,18 @@ def parse_args(argv=None):
     return args
 
 
-def lr_lambda(total, warmup):
-    def f(step):
+def lr_lambda(total, warmup, kind="cosine"):
+    if kind == "onecycle":  # one-cycle (Smith & Topin 2019): linear warm-up over 30 %, cosine down to 1/1000
+        up = max(1, int(0.3 * total))
+
+        def g(step):
+            if step < up:
+                return 0.04 + 0.96 * step / up
+            t = min(1.0, (step - up) / max(1, total - up))
+            return 1e-3 + (1 - 1e-3) * 0.5 * (1 + math.cos(math.pi * t))
+        return g
+
+    def f(step):  # linear warm-up for `warmup` steps, cosine down to 1 %
         if step < warmup:
             return (step + 1) / warmup
         t = min(1.0, (step - warmup) / max(1, total - warmup))
@@ -148,16 +165,18 @@ def main(argv=None):
     device = C.get_device(args.device)
     torch.manual_seed(args.seed)
     print(f"device: {device}")
+    print(f"target: {args.target} ({'half-max cores' if args.target == 'core' else 'halos'})")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    X, Y, inst, depths = load_shards(args.train, C.BIN, args.limit, args.two_channel, args.sweep)
+    X, Y, inst, depths = load_shards(args.train, C.BIN, args.limit, args.two_channel, args.sweep, args.target)
     if X.shape[1] != args.sweep_k:
         sys.exit(f"training data has {X.shape[1]} frames per stack, but --sweep-k is {args.sweep_k}")
     import data as _data
     W = _data.LAST_WEIGHTS
     if args.val:
-        Xv, Yv, instv, depv = load_shards(args.val, C.BIN, two_channel=args.two_channel, sweep=args.sweep)
+        Xv, Yv, instv, depv = load_shards(args.val, C.BIN, two_channel=args.two_channel, sweep=args.sweep,
+                                          target=args.target)
     else:
         n = max(1, len(X) // 10)
         X, Xv, Y, Yv = X[:-n], X[-n:], Y[:-n], Y[-n:]
@@ -193,13 +212,13 @@ def main(argv=None):
           f"{X.shape[1]} input channel(s)")
     loss_fn = make_loss(args.loss, C.TVERSKY_ALPHA, C.TVERSKY_BETA, C.POS_WEIGHT, args.fp_weight, args.fp_window)
     print(f"loss {args.loss} + {args.fp_weight:g} x false-spot penalty, faint oversampling {args.faint_oversample:g}x, noise augmentation p={args.noise_prob:g}, "
-          f"checkpoint by {args.select_by}")
+          f"checkpoint by {args.select_by}; {args.sched} schedule, peak lr {args.lr:g}")
     decay = [p for n, p in net.named_parameters() if p.ndim == 4]
     no_decay = [p for n, p in net.named_parameters() if p.ndim != 4]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": C.WEIGHT_DECAY},
                              {"params": no_decay, "weight_decay": 0.0}], lr=args.lr)
     total = len(dl) * args.epochs
-    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda(total, int(C.WARMUP_EPOCHS * len(dl))))
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda(total, int(C.WARMUP_EPOCHS * len(dl)), args.sched))
     use_amp = C.AMP and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
@@ -232,8 +251,8 @@ def main(argv=None):
               f"false regions/img {ev['false_regions_per_image']:.2f}  {row['minutes']:.1f} min\n"
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
-                    loss=args.loss, fp_weight=args.fp_weight, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
-                    sweep=args.sweep)
+                    loss=args.loss, fp_weight=args.fp_weight, sched=args.sched, lr=args.lr, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
+                    sweep=args.sweep, target=args.target)
         save_model(net, out / "last.pt", **meta)
         score = ev["faint_recall"] if args.select_by == "faint_recall" else ev["dice"]
         if ev["false_regions_per_image"] > C.MAX_FALSE_REGIONS:

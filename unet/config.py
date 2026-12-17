@@ -22,16 +22,17 @@ CPU_THREADS = None  # e.g. 4; None leaves PyTorch's default
 # --------------------------------------------------------------------------
 # Data
 # --------------------------------------------------------------------------
-# made by make_synthetic.py --sweep SWEEP_K (see `./afm.sh train` in the repo root)
+# made by make_synthetic.py --sweep SWEEP_K (see `python afm.py train` in the repo root)
 TRAIN_DIRS = [REPO / "out" / "train" / "synthetic" / "train_sweep"]
 VAL_DIRS = [REPO / "out" / "train" / "synthetic" / "val_sweep"]  # [] -> last 10 % of the training images
+TARGET = "core"  # "core": half-max regions (spot model); "halo": regions out to 10 % of the peak (halo model)
 SWEEP_K = 3  # frames per input: bias - 0.1 V, bias, bias + 0.1 V (odd; must match the data)
 BIN = 2  # block-average inputs 2x2 (256 -> 128 px), as in the numpy version
 
 # --------------------------------------------------------------------------
 # Model (nnU-Net-style blocks, GroupNorm, LeakyReLU)
 # --------------------------------------------------------------------------
-BASE_CHANNELS = 16
+BASE_CHANNELS = 8  # channels 8-16-32-64-128 (half width; 16 until 2026-12-17: same accuracy, 2.5x slower to train)
 DEPTH = 4
 GROUPS = 8
 
@@ -41,9 +42,10 @@ GROUPS = 8
 OUT_DIR = REPO / "out" / "train" / "unet_run"
 EPOCHS = 20
 BATCH_SIZE = 16
-LR = 2e-3
+LR = 6e-3  # peak learning rate
+LR_SCHEDULE = "onecycle"  # "onecycle": 30 % linear warm-up, cosine down to 1/1000; "cosine": WARMUP_EPOCHS, cosine to 1 %
 WEIGHT_DECAY = 1e-4
-WARMUP_EPOCHS = 1.0
+WARMUP_EPOCHS = 1.0  # cosine schedule only
 GRAD_CLIP = 12.0
 SEED = 0
 SELECT_BY = "dice"  # checkpoint metric: "dice" or "faint_recall" (recall of spots < FAINT_DEPTH)
@@ -80,14 +82,17 @@ SENSITIVE = dict(LOSS="bce_tversky", FAINT_OVERSAMPLE=3.0, NOISE_AUG_PROB=0.3,
 # Prediction
 # --------------------------------------------------------------------------
 WEIGHTS = OUT_DIR / "weights.pt"  # falls back to the bundled weights if missing
-BUNDLED_WEIGHTS = REPO / "unet" / "weights" / "unet_spots_sweep.pt"  # 3-frame model, no penalty
+BUNDLED_WEIGHTS = REPO / "unet" / "weights" / "unet_spots_sweep.pt"  # 3-frame model, base 8, one-cycle, no penalty
 BUNDLED_WEIGHTS_NPZ = BUNDLED_WEIGHTS.with_suffix(".npz")  # the same weights for numpy prediction
 BACKEND = "numpy"  # prediction: "numpy" (no PyTorch needed) or "torch" (GPU / Metal)
+BUNDLED_HALO_NPZ = REPO / "unet" / "weights" / "unet_halo_sweep.npz"  # halo model (train.py --target halo)
 BUNDLED_SENSITIVE = BUNDLED_WEIGHTS  # no sensitive variant for the sweep model
 THRESHOLD = 0.5  # a spot must reach this probability somewhere (seed) ...
 THRESHOLD_LOW = 0.3  # ... and extends over the connected pixels above this (hysteresis)
 TTA_FLIPS = True  # average the four flips at prediction time
 MIN_AREA_PX = 20
+HALO_THRESHOLD = 0.5  # halo model: a halo region must reach this probability somewhere
+HALO_SUPPORT = 0.5  # a spot is kept only if this fraction of its pixels is inside a halo region
 
 
 def get_device(name=None):

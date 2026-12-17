@@ -1,17 +1,20 @@
 # TeamCancancanAFM
 Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
 
-## Quick start (`afm.sh`)
+## Quick start (`afm.py`)
 
-Everything runs through one script in the repo root; all output goes to `out/`.
+Everything runs through one Python script in the repo root; all output goes to `out/`. It works the
+same on Windows, macOS and Linux (no bash needed; on Windows use `py afm.py ...` or `python afm.py ...`).
+`run`, `map` and `clean` never need PyTorch; only `train` and `run --torch` do.
 
 ```bash
-./afm.sh run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 1 (or: run 1); numpy only
-./afm.sh run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
-./afm.sh run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
-./afm.sh train               # synthetic training data (once) + U-Net training (needs PyTorch)
-./afm.sh clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
-./afm.sh help                # all options and settings
+python afm.py run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 1 (or: run 1); numpy only
+python afm.py run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
+python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
+python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
+python afm.py train --target halo # the halo model (regions out to 10 % of each spot's peak)
+python afm.py clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
+python afm.py help                # all options and settings
 ```
 
 `out/` is split by dataset (the folder name in `Datasets/`, spaces as underscores):
@@ -26,7 +29,7 @@ out/
   train/      synthetic training data and trained U-Net runs (weights.pt and weights.npz)
 ```
 
-Use your own trained weights with `WEIGHTS=out/train/<run>/weights.npz ./afm.sh run "Dataset 2"`.
+Use your own trained weights with `python afm.py run "Dataset 2" --weights out/train/<run>/weights.npz`.
 Extra flags after the dataset go to `unet/predict.py`.
 To analyse a new dataset, put its folder of `.ibw` files in `Datasets/` and run it by name.
 
@@ -37,10 +40,12 @@ input channels, with an optional false-spot penalty in the loss. It is trained w
 Apple Metal or CPU); predictions run in plain numpy by default (`unet/numpy_unet.py`, same output
 as PyTorch), so running needs no PyTorch. Trained weights are bundled in both formats. `spots.csv` gives every spot its mean current with a total
 uncertainty and a `track_id` that follows the same defect through the sweep (`unet/tracking.py`).
-See [unet/README.md](unet/README.md).
+A second "halo" U-Net marks the wider region where each spot's current is still at least 10 % of
+its peak contrast: spots without a halo are dropped as false, and halos are left out of the
+background current (`--no-halo` turns it off). See [unet/README.md](unet/README.md).
 
 ```bash
-python unet/predict.py 2       # same as the U-Net part of ./afm.sh run 2
+python unet/predict.py 2       # same as the U-Net part of python afm.py run 2
 ```
 
 ## Gaussian blob fitting (`gaussian/`)

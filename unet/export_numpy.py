@@ -6,7 +6,7 @@ numpy_unet.py, so predictions run without PyTorch.
     python unet/export_numpy.py out/train/unet_k3_fp10_s0/weights.pt
     python unet/export_numpy.py weights.pt --check               # also compare both outputs
 
-Writes <name>.npz next to the .pt file (or --out). ./afm.sh train runs this
+Writes <name>.npz next to the .pt file (or --out). python afm.py train runs this
 after training, so a trained run has both weights.pt and weights.npz.
 """
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# all generated output lives in out/ (see afm.sh)
+# all generated output lives in out/ (see afm.py)
 out/*
 !out/.gitkeep
 __pycache__/
