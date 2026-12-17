@@ -48,7 +48,9 @@ def parse_args(argv=None):
     p.add_argument("--device", default=None, help=f"cuda / mps / cpu / auto (config: {C.DEVICE})")
     p.add_argument("--epochs", type=int, default=C.EPOCHS)
     p.add_argument("--batch", type=int, default=C.BATCH_SIZE)
-    p.add_argument("--lr", type=float, default=C.LR)
+    p.add_argument("--lr", type=float, default=C.LR, help="peak learning rate")
+    p.add_argument("--sched", default=C.LR_SCHEDULE, choices=["onecycle", "cosine"],
+                   help="learning-rate schedule (config.LR_SCHEDULE); cosine was the default before 2026-12-17, with --lr 2e-3")
     p.add_argument("--loss", default=C.LOSS, choices=LOSSES)
     p.add_argument("--fp-weight", type=float, default=C.FP_WEIGHT,
                    help="weight of the false-spot penalty (peak probability per tile away from true spots); 0 = off")
@@ -78,8 +80,18 @@ def parse_args(argv=None):
     return args
 
 
-def lr_lambda(total, warmup):
-    def f(step):
+def lr_lambda(total, warmup, kind="cosine"):
+    if kind == "onecycle":  # one-cycle (Smith & Topin 2019): linear warm-up over 30 %, cosine down to 1/1000
+        up = max(1, int(0.3 * total))
+
+        def g(step):
+            if step < up:
+                return 0.04 + 0.96 * step / up
+            t = min(1.0, (step - up) / max(1, total - up))
+            return 1e-3 + (1 - 1e-3) * 0.5 * (1 + math.cos(math.pi * t))
+        return g
+
+    def f(step):  # linear warm-up for `warmup` steps, cosine down to 1 %
         if step < warmup:
             return (step + 1) / warmup
         t = min(1.0, (step - warmup) / max(1, total - warmup))
@@ -193,13 +205,13 @@ def main(argv=None):
           f"{X.shape[1]} input channel(s)")
     loss_fn = make_loss(args.loss, C.TVERSKY_ALPHA, C.TVERSKY_BETA, C.POS_WEIGHT, args.fp_weight, args.fp_window)
     print(f"loss {args.loss} + {args.fp_weight:g} x false-spot penalty, faint oversampling {args.faint_oversample:g}x, noise augmentation p={args.noise_prob:g}, "
-          f"checkpoint by {args.select_by}")
+          f"checkpoint by {args.select_by}; {args.sched} schedule, peak lr {args.lr:g}")
     decay = [p for n, p in net.named_parameters() if p.ndim == 4]
     no_decay = [p for n, p in net.named_parameters() if p.ndim != 4]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": C.WEIGHT_DECAY},
                              {"params": no_decay, "weight_decay": 0.0}], lr=args.lr)
     total = len(dl) * args.epochs
-    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda(total, int(C.WARMUP_EPOCHS * len(dl))))
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda(total, int(C.WARMUP_EPOCHS * len(dl)), args.sched))
     use_amp = C.AMP and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
@@ -232,7 +244,7 @@ def main(argv=None):
               f"false regions/img {ev['false_regions_per_image']:.2f}  {row['minutes']:.1f} min\n"
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
-                    loss=args.loss, fp_weight=args.fp_weight, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
+                    loss=args.loss, fp_weight=args.fp_weight, sched=args.sched, lr=args.lr, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
                     sweep=args.sweep)
         save_model(net, out / "last.pt", **meta)
         score = ev["faint_recall"] if args.select_by == "faint_recall" else ev["dice"]
