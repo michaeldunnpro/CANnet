@@ -35,7 +35,7 @@ def export(pt_path, out=None):
 def check(pt_path, npz_path, size=128, seed=0):
     """Max difference between the PyTorch and numpy logits on random input."""
     import torch
-    from archs import load_model
+    from model import load_model
     net, _ = load_model(str(pt_path))
     net.eval()
     nnet = nu.NumpyUNet.load(npz_path)

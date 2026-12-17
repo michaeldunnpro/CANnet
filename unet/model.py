@@ -105,3 +105,31 @@ def load_numpy_weights(npz_path):
         sd[tn] = torch.from_numpy(d[npn].astype(np.float32)).reshape(sd[tn].shape)
     net.load_state_dict(sd)
     return net, meta
+
+
+# ----------------------------------------------------------------------
+# build / save / load (checkpoints store config incl. "arch" and meta)
+# ----------------------------------------------------------------------
+ARCHS = {"unet": UNet}
+
+
+def build(arch="unet", **kw):
+    net = ARCHS[arch](**kw)
+    net.config.setdefault("arch", arch)
+    return net
+
+
+def save_model(net, path, **meta):
+    torch.save(dict(config=net.config, state_dict=net.state_dict(), meta=meta), path)
+
+
+def load_model(path, map_location="cpu"):
+    ck = torch.load(path, map_location=map_location, weights_only=False)
+    cfg = dict(ck["config"])
+    arch = cfg.pop("arch", "unet")
+    if arch not in ARCHS:
+        raise ValueError(f"{path} uses architecture {arch!r}; only the plain U-Net is kept in this repository")
+    net = ARCHS[arch](**cfg)
+    net.config["arch"] = arch
+    net.load_state_dict(ck["state_dict"])
+    return net, ck.get("meta", {})

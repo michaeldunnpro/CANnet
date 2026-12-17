@@ -157,7 +157,7 @@ def load_torch(path):
     bundled halo model) or an .npz of the earlier numpy U-Net. Returns (net, meta)."""
     path = str(path)
     if not path.endswith(".npz"):
-        from archs import load_model as load_arch
+        from model import load_model as load_arch
         return load_arch(path)
     import json
     with np.load(path, allow_pickle=False) as d:
@@ -165,7 +165,7 @@ def load_torch(path):
             from model import load_numpy_weights
             return load_numpy_weights(path)
         import torch
-        from archs import ARCHS
+        from model import ARCHS
         cfg = json.loads(str(d["__config__"]))
         meta = json.loads(str(d["__meta__"]))
         arch = cfg.pop("arch", "unet")

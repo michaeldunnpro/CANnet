@@ -20,7 +20,6 @@ same on Windows, macOS and Linux (no bash needed; on Windows use `py afm.py ...`
 
 ```bash
 python afm.py run "Dataset 1"     # U-Net spots for the folder training/Dataset 1 (or: run 1); numpy only
-python afm.py run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
 python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
 python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
 python afm.py train --target halo # the halo model (regions out to 10 % of each spot's peak)
@@ -33,9 +32,8 @@ python afm.py help                # all options and settings
 ```
 out/
   Dataset_1/
-    images/   U-Net overlay per bias (with the half-max comparison contours), overview_D1.png;
-              gaussian_*.png with --gaussian
-    quant/    spots.csv, background.csv, tracks.csv (U-Net); gaussian_fits.csv with --gaussian
+    images/   U-Net overlay per bias (with the half-max comparison contours), overview_D1.png
+    quant/    spots.csv, background.csv, tracks.csv
   ...
   train/      synthetic training data and trained U-Net runs (weights.pt and weights.npz)
 ```
@@ -59,6 +57,57 @@ datasets/        held out: `train` validates on these (Dataset 4 has no usable s
 templates and backgrounds only from the folders in `training/` and builds its validation set
 from the folders in `datasets/`; move a folder between the two and the next `train` rebuilds the
 synthetic data to match (it records the datasets used in `sources.txt`).
+
+## Synthetic training data (`synthetic/`)
+
+The U-Nets never see a hand-drawn label. They learn from synthetic images built out of real
+spots and real spot-free backgrounds, labelled by the same half-max rule used everywhere else.
+`python afm.py train` runs both steps; see [synthetic/README.md](synthetic/README.md) for every option.
+
+**1. Find and sort the real spots** (`sort_spots.py`, helpers in `common.py`). For each bias image
+(Trace, Retrace and both frames averaged):
+
+- **Flatten:** subtract a per-line offset (a plane only for the 10 nm zooms). Then detect, mask the
+  spots and refit; this runs 3 times.
+- **Detect:** smooth by ¼ of the expected spot FWHM (9 nm, or 40 % of a zoom frame). Keep local
+  maxima of *both* signs above 5 × noise (2.5 for zooms). Drop maxima at the scan turn-around
+  columns and any within 0.9 FWHM of a stronger one. At most 6 spots (1 for zooms).
+- **Half-max region:** the connected area above 50 % of the spot's depth, measured from the median
+  of a ring 1.25–3 FWHM away, with holes filled.
+- **Good or bad:** a spot is *good* only if it passes all of these checks (each is a flag):
+  - SNR ≥ 8
+  - border jitter ≤ 0.15 of its radius
+  - not cut by the frame edge
+  - reach ≤ 1.6 FWHM
+  - solidity ≥ 0.85
+  - Trace/Retrace IoU ≥ 0.6
+  - opposite-sign ring ≤ 0.3 of its depth
+  - nearest neighbour ≥ 1.5 FWHM away
+  - diameter ≥ 6 px
+
+  Good spots are saved as unit-depth templates with their mask.
+- **Backgrounds:** each image with every spot seen anywhere in its sweep masked and the rows
+  in-painted. Images more than 30 % masked (the zooms) are skipped.
+
+**2. Paste** (`make_synthetic.py --sweep 3`). Each example is one of these 3-frame stacks:
+
+- **Background:** a real background and its neighbouring-bias backgrounds, cropped and flipped
+  alike, plus random line offsets and white noise.
+- **Spots:** 1–4 pasted spots, each a real good template (rescaled, rotated, ±15 % stretch) or a
+  parametric super-Gaussian (with ripples, and a ring 10 % of the time), 50/50. Each spot has a
+  log-uniform diameter (about 9–115 px), a depth from 1 to 1.2 × the deepest real spot (in units of
+  pixel noise), a random polarity, and a 15 % chance of being cut by the edge.
+- **Neighbouring frames:** the same spots with their depth jittered (×e^N(0, 0.3)), vanishing
+  10 % of the time, and shifted by up to 1 px.
+- **Labels:** taken from each spot's noise-free profile. The core is the half-max region; the halo
+  is the area where the profile is ≥ 10 % of its peak.
+
+Training stacks use only the folders in `training/`; validation stacks use only the ones in `datasets/`.
+
+```bash
+python synthetic/sort_spots.py 1 3                          # -> out/train/synthetic/library
+python synthetic/make_synthetic.py --n 2000 --sweep 3 --include D1,D3   # -> out/train/synthetic/train
+```
 
 ## Architecture
 
@@ -134,14 +183,6 @@ flowchart TD
     TL --> W[("weights.pt: best val Dice with ≤ 0.5 false regions/img → weights.npz")]
 ```
 
-Each synthetic example is built as follows:
-
-- **Background:** a real spot-free background and its neighbouring-bias backgrounds, cropped and
-  flipped alike, with extra line and white noise.
-- **Spots:** 1–4 real or parametric spots with a random size (about 9–115 px), depth and polarity.
-- **Neighbouring frames:** each spot's depth varies in these frames and sometimes vanishes.
-- **Labels:** the half-max core and the 10 % halo, both taken from each spot's noise-free profile.
-
 The core and halo runs use the same data. `--target` only chooses which labels the loss sees.
 
 ## U-Net spot segmentation (`unet/`)
@@ -158,41 +199,3 @@ background current (`--no-halo` turns it off). See [unet/README.md](unet/README.
 ```bash
 python unet/predict.py 2       # same as the U-Net part of python afm.py run 2
 ```
-
-## Gaussian blob fitting (`gaussian/`)
-
-`gaussian/gaussian_fit.py` fits the impurity "current blobs" in the Current channels with 2D
-Gaussians and plots them for one dataset.
-
-```bash
-pip install -r requirements.txt
-python gaussian/gaussian_fit.py 1                 # training/Dataset 1 (or a folder of .ibw files)
-python gaussian/gaussian_fit.py 3 --frame 0491    # detailed data/model/residual figure for MoS2_0491
-python gaussian/gaussian_fit.py 2 --channel trace --ring-model never --show
-python gaussian/gaussian_fit.py --help            # all options
-```
-
-Per frame: line flattening with the blobs masked, blob detection with the sign set by the bias
-(dark at V > 0, bright at V < 0), tracking across the sweep, and a rotated 2D Gaussian + offset
-fit (`scipy.optimize.curve_fit`) for every tracked blob, plus a core + ring model at about -2 V.
-Frames where a blob is not detected are still fitted at the tracked position, so weak biases get
-an amplitude with an error bar. Results go to `out/<dataset>/`:
-
-- `quant/gaussian_fits.csv`: amplitude (nA), centre and FWHM (nm) with 1-sigma errors, per frame, channel and blob
-- `images/gaussian_overview.png`: flattened frames with fitted FWHM ellipses
-- `images/gaussian_fit_<frame>.png`: data, model, residual and radial profile for one frame
-- `images/gaussian_vs_bias.png`: amplitude, relative contrast, FWHM and centre versus bias
-
-Defaults marked `GUESS` in the script were picked by eye and should be checked. Fit errors come
-from the covariance matrix and are optimistic, because the scan-line noise is correlated.
-
-## Synthetic training data (`synthetic/`)
-
-`synthetic/sort_spots.py` sorts the detected current spots into good (well-defined half-max
-border) and bad, and builds a library of spot cut-outs and spot-free backgrounds.
-`synthetic/make_synthetic.py` pastes real and parametric spots onto those backgrounds to make
-labelled training images for a segmentation model. See [synthetic/README.md](synthetic/README.md).
-
-```bash
-python synthetic/sort_spots.py 1 2 3 4          # -> out/train/synthetic/library
-python synthetic/make_synthetic.py --n 2000     # -> out/train/synthetic/train

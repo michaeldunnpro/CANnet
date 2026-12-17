@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import config as C  # noqa: E402
 from data import SpotDataset, load_shards, object_recall, sample_weights  # noqa: E402
-from archs import ARCHS, build, load_model, save_model  # noqa: E402
+from model import ARCHS, build, load_model, save_model  # noqa: E402
 from losses import LOSSES, make_loss  # noqa: E402
 from model import load_numpy_weights  # noqa: E402
 
@@ -60,7 +60,7 @@ def parse_args(argv=None):
                         "regions out to make_synthetic.py --halo-level (the halo model used by "
                         "predict.py --halo-weights to reject false spots and to keep spot tails out "
                         "of the background current)")
-    p.add_argument("--arch", default="unet", choices=list(ARCHS), help="architecture (see archs.py)")
+    p.add_argument("--arch", default="unet", choices=list(ARCHS), help="architecture (only the plain U-Net, model.py)")
     p.add_argument("--base", type=int, default=C.BASE_CHANNELS, help="channels of the first level")
     p.add_argument("--seed", type=int, default=C.SEED)
     p.add_argument("--two-channel", action="store_true",

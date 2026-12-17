@@ -12,6 +12,7 @@ border and not some other one.
 """
 from __future__ import annotations
 
+import re
 import sys
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -22,13 +23,133 @@ from scipy import ndimage
 
 REPO = Path(__file__).resolve().parent.parent
 DATASET_DIRS = (REPO / "datasets", REPO / "training")  # where dataset names are looked up
-if str(REPO / "gaussian") not in sys.path:
-    sys.path.insert(0, str(REPO / "gaussian"))
 
-import gaussian_fit as bf  # noqa: E402  (loading, plane and masked line flattening)
-from gaussian_fit import dataset_name, out_dir  # noqa: E402,F401  (out/<dataset>/ folders)
 
-FWHM_PER_SIGMA = bf.FWHM_PER_SIGMA
+# --------------------------------------------------------------------------
+# Raw .ibw frames, output folders, flattening
+# --------------------------------------------------------------------------
+
+OUT = REPO / "out"
+
+
+def dataset_name(src) -> str:
+    """Name of a dataset's output folder: the folder in datasets/ with spaces as
+    underscores ("1" or "training/Dataset 1" -> "Dataset_1")."""
+    src = str(src)
+    if src.isdigit():
+        return f"Dataset_{src}"
+    p = Path(src)
+    if p.suffix.lower() == ".ibw":
+        p = p.parent
+    return p.name.replace(" ", "_")
+
+
+def out_dir(src) -> Path:
+    """out/<dataset>/, which holds images/ (figures) and quant/ (CSV files)."""
+    return OUT / dataset_name(src)
+CHANNELS = {"trace": 6, "retrace": 7}  # CurrentTrace / CurrentRetrace in wData[..., ch]
+FWHM_PER_SIGMA = 2.0 * np.sqrt(2.0 * np.log(2.0))
+
+# GUESS: by-eye blob size. Dataset 1/2 blobs are ~8-10 nm across; in the 10 nm
+# zooms (3/4) the blob fills ~40 % of the frame. Used only for smoothing, the
+# detection footprint and the fit window, not as a constraint on the fit.
+DEFAULT_FWHM_NM = 9.0
+DEFAULT_FWHM_FRACTION = 0.4
+
+
+@dataclass
+class Frame:
+    path: Path
+    name: str
+    index: int  # acquisition order within the dataset
+    bias: float  # V (SurfaceVoltage)
+    width_nm: float  # fast-scan size
+    height_nm: float  # slow-scan size
+    raw: dict  # channel -> 2D array [row=slow, col=fast] in nA
+    flat: dict = field(default_factory=dict)
+    mask: dict = field(default_factory=dict)
+    background: dict = field(default_factory=dict)  # median raw current off-blob (nA)
+
+    @property
+    def shape(self):
+        return next(iter(self.raw.values())).shape
+
+    @property
+    def dx(self):
+        return self.width_nm / self.shape[1]
+
+    @property
+    def dy(self):
+        return self.height_nm / self.shape[0]
+
+    def coords(self):
+        """Pixel-centre coordinates in nm, (X, Y) each shaped like the image."""
+        ny, nx = self.shape
+        x = (np.arange(nx) + 0.5) * self.dx
+        y = (np.arange(ny) + 0.5) * self.dy
+        return np.meshgrid(x, y)
+
+
+def _note_value(note: str, key: str) -> float | None:
+    m = re.search(rf"(?m)^{re.escape(key)}:\s*(\S+)", note)
+    return float(m.group(1)) if m else None
+
+
+def load_frame(path: Path, index: int, channels) -> Frame:
+    try:
+        from igor2 import binarywave
+    except ImportError:  # pragma: no cover
+        sys.exit("igor2 is required: pip install igor2")
+    wave = binarywave.load(str(path))["wave"]
+    note = wave["note"]
+    note = (note.decode("latin1") if isinstance(note, bytes) else note).replace("\r", "\n")
+    data = np.asarray(wave["wData"], dtype=float)  # [x(fast), y(slow), ch]
+    bias = _note_value(note, "SurfaceVoltage")
+    size = _note_value(note, "ScanSize")
+    fast = _note_value(note, "FastScanSize") or size
+    slow = _note_value(note, "SlowScanSize") or size
+    bias = 0.0 if bias is None or abs(bias) < 1e-9 else bias
+    raw = {c: data[:, :, CHANNELS[c]].T * 1e9 for c in channels}  # -> [row, col], nA
+    return Frame(path, path.stem, index, bias, fast * 1e9, slow * 1e9, raw)
+
+
+def flatten_lines(img, mask=None, order=0, min_frac=0.15):
+    """Subtract a per-scan-line polynomial fitted to the unmasked pixels.
+
+    Lines with fewer than ``min_frac`` usable pixels get their offset (order 0
+    term) interpolated from neighbouring lines and no slope.
+    """
+    ny, nx = img.shape
+    good = np.ones_like(img, bool) if mask is None else ~mask
+    x = np.linspace(-1, 1, nx)
+    out = np.empty_like(img)
+    ok = np.zeros(ny, bool)
+    offsets = np.zeros(ny)
+    for j in range(ny):
+        g = good[j]
+        if g.sum() >= max(5, min_frac * nx):
+            if order == 0:
+                fit = np.full(nx, np.median(img[j, g]))
+            else:
+                fit = np.polyval(np.polyfit(x[g], img[j, g], order), x)
+            out[j] = img[j] - fit
+            offsets[j] = fit.mean()
+            ok[j] = True
+    if not ok.all():
+        if ok.any():
+            fill = np.interp(np.flatnonzero(~ok), np.flatnonzero(ok), offsets[ok])
+        else:
+            fill = np.full((~ok).sum(), np.median(img))
+        out[~ok] = img[~ok] - fill[:, None]
+    return out
+
+
+def subtract_plane(img):
+    ny, nx = img.shape
+    yy, xx = np.mgrid[:ny, :nx]
+    A = np.c_[np.ones(img.size), xx.ravel(), yy.ravel()]
+    coef, *_ = np.linalg.lstsq(A, img.ravel(), rcond=None)
+    return img - (A @ coef).reshape(img.shape)
 
 
 # --------------------------------------------------------------------------
@@ -82,7 +203,7 @@ def load_images(sources, average=True) -> list[Image]:
     images = []
     for src in sources:
         tag, paths = _ibw_paths(str(src))
-        frames = [bf.load_frame(p, i, ["trace", "retrace"]) for i, p in enumerate(paths)]
+        frames = [load_frame(p, i, ["trace", "retrace"]) for i, p in enumerate(paths)]
         groups: "OrderedDict[object, list]" = OrderedDict()
         for f in frames:
             key = round(f.bias, 3) if average else f.name
@@ -111,8 +232,8 @@ def robust_std(a):
 
 
 def default_fwhm_nm(img: Image) -> float:
-    """Same rule as gaussian/gaussian_fit.py: ~9 nm spots, or 40 % of the frame for the zooms."""
-    return min(bf.DEFAULT_FWHM_NM, bf.DEFAULT_FWHM_FRACTION * img.size_nm)
+    """~9 nm spots, or 40 % of the frame for the zooms."""
+    return min(DEFAULT_FWHM_NM, DEFAULT_FWHM_FRACTION * img.size_nm)
 
 
 def smooth_sigma_px(img: Image, fwhm_nm: float) -> float:
@@ -131,10 +252,10 @@ def disk(shape, r, c, radius):
 # --------------------------------------------------------------------------
 
 def flatten(raw, mask=None):
-    """Plane, then per-line offset fitted to unmasked pixels (as in gaussian_fit)."""
+    """Plane, then per-line offset fitted to unmasked pixels."""
     if mask is None or not mask.any():
-        return bf.subtract_plane(raw)
-    return bf.flatten_lines(raw, mask, order=0)
+        return subtract_plane(raw)
+    return flatten_lines(raw, mask, order=0)
 
 
 @dataclass
@@ -197,7 +318,7 @@ def flatten_and_detect(img: Image, fwhm_nm, k_sigma=None, max_spots=None, n_iter
     Full frames start from an unmasked per-line flattening (small spots barely
     bias a line median, and heavy streaks otherwise hide every spot). Zooms
     start from a plane only, because an unmasked line fit erases a spot that
-    spans most of each line. Defaults as in gaussian_fit: k_sigma 5 and up to 6
+    spans most of each line. Defaults: k_sigma 5 and up to 6
     spots, or 2.5 and 1 spot for zooms.
     """
     zoom = is_zoom(img, fwhm_nm)
@@ -205,7 +326,7 @@ def flatten_and_detect(img: Image, fwhm_nm, k_sigma=None, max_spots=None, n_iter
         k_sigma = 2.5 if zoom else 5.0
     if max_spots is None:
         max_spots = 1 if zoom else 6
-    flat = flatten(img.raw) if zoom else bf.flatten_lines(img.raw, None, order=0)
+    flat = flatten(img.raw) if zoom else flatten_lines(img.raw, None, order=0)
     dets, mask = [], np.zeros(img.shape, bool)
     for _ in range(n_iter):
         dets = detect(flat, img, fwhm_nm, k_sigma, max_spots)

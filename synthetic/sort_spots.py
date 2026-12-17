@@ -45,7 +45,7 @@ def parse_args(argv=None):
     p.add_argument("--per-frame", action="store_true",
                    help="treat every frame separately instead of averaging all frames at one bias")
     p.add_argument("--fwhm-nm", type=float, default=None,
-                   help="expected spot FWHM (default: gaussian_fit's rule, min(9 nm, 0.4 x scan size))")
+                   help="expected spot FWHM (default: min(9 nm, 0.4 x scan size))")
     p.add_argument("--k-sigma", type=float, default=None,
                    help="detection threshold in smoothed-noise units (default 5, or 2.5 for zooms)")
     g = p.add_argument_group("good/bad criteria (all GUESSes)")
