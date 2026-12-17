@@ -158,7 +158,7 @@ hits, 6 off) with smaller halos (median 14 nm over both defects, against 17–18
 | `losses.py` | BCE + Dice, Tversky, and `false_spot_penalty` |
 | `predict.py` | inference on real sweeps with neighbour lookup, core + halo models, overlays, `spots.csv` |
 | `halo_eval.py` | scores a halo model together with the core model (synthetic validation, Dataset 1/2, D2 frames) |
-| `data.py`, `model.py`, `archs.py` | shard loading, U-Net, save / load |
+| `data.py`, `model.py` | shard loading, U-Net, build / save / load |
 | `weights/unet_spots_sweep.pt` | trained 3-frame model (half width, 20 epochs one-cycle, no penalty, seed 0); `.npz` = numpy export |
 | `weights/unet_halo_sweep.npz` | halo model (`--target halo`, 10 % level, same data and settings, epoch 11 of 20); numpy format, also loads with `--torch` |
 

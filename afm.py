@@ -3,7 +3,6 @@
 
   python afm.py run "Dataset 1"          # U-Net spots for training/Dataset 1 (numpy, no PyTorch needed)
   python afm.py run 1                    # same (a dataset number works too)
-  python afm.py run 1 --gaussian         # also the full Gaussian fits (slower: ~30 s more per dataset)
   python afm.py run 1 --torch            # predict with PyTorch instead (GPU / Metal: add --device mps)
   python afm.py run "Dataset 2" --per-frame --threshold 0.6   # extra flags go to unet/predict.py
   python afm.py run 2 --weights out/train/unet_k3_fp10_s0/weights.npz       # your own weights
@@ -20,9 +19,8 @@
 
 Layout of out/:
   out/<dataset>/images/   figures: U-Net overlay per bias (with the half-max comparison
-                          contours), overview_*.png; gaussian_*.png with --gaussian
-  out/<dataset>/quant/    numbers: spots.csv, background.csv, tracks.csv (U-Net);
-                          gaussian_fits.csv with --gaussian
+                          contours), overview_*.png
+  out/<dataset>/quant/    numbers: spots.csv, background.csv, tracks.csv
   out/train/              synthetic training data and trained U-Net runs
   out/defect_map/<Dataset_1+Dataset_2>/{images,quant}   from `map` (see defect_map/README.md)
 <dataset> is the folder name in datasets/ with spaces as underscores ("Dataset 1" -> Dataset_1).
@@ -34,7 +32,7 @@ folders in training/ (repo root); the folders in datasets/ are held out for vali
 Settings (environment variables still work; the flags are easier on Windows):
   all     PYTHON (default: the Python running this script)
   run     WEIGHTS or --weights (default: bundled unet/weights/unet_spots_sweep.npz; a .pt is
-          exported to .npz automatically when PyTorch is installed), GAUSSIAN=1 (same as --gaussian);
+          exported to .npz automatically when PyTorch is installed);
           the halo model (bundled unet/weights/unet_halo_sweep.npz, or --halo-weights) runs too:
           spots without halo support are dropped and halos are left out of the background
           (--no-halo: spots only; --halo-support 0: keep every spot, halos still shape the background)
@@ -143,14 +141,11 @@ def cmd_run(args):
     d = dataset_dir(args[0])
     out = Path("out") / out_name(d)
     # our own flags; everything else goes to unet/predict.py
-    gaussian = os.environ.get("GAUSSIAN", "0") not in ("", "0")
     backend = "numpy"
     rest = []
     it = iter(args[1:])
     for a in it:
-        if a == "--gaussian":
-            gaussian = True
-        elif a == "--torch":
+        if a == "--torch":
             backend = "torch"
         elif a == "--backend":
             backend = next(it, backend)
@@ -163,9 +158,6 @@ def cmd_run(args):
     weights = ["--weights", os.environ["WEIGHTS"]] if os.environ.get("WEIGHTS") else []
     py("unet/predict.py", d, "--out", out, "--max-figures", "1000", "--backend", backend,
        *weights, *rest)
-    if gaussian:
-        print(f"== Gaussian fits: {d.as_posix()} -> {out.as_posix()}", flush=True)
-        py("gaussian/gaussian_fit.py", d, "--outdir", out)
     print(f"done: figures in {(out / 'images').as_posix()}, numbers in {(out / 'quant').as_posix()}")
 
 
