@@ -12,6 +12,8 @@ It was developed as research code by "TeamCancancan" at Imperial College London.
 ### **Department of Chemistry**
 - Jon Hiew (MSci Student)
 - Fei Hong (MSci Student)
+
+This is a rapid prototype, so most of the code here is LLM-written or tuned, along with documentation. It's primarily meant to serve as a proof-of-concept for how conductive spots could be identified in future microscope images.
 ## Quick start (`afm.py`)
 
 Everything runs through one Python script in the repo root; all output goes to `out/`. It works the
