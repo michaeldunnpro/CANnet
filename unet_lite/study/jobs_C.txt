@@ -1,0 +1,12 @@
+w8_e20oc 0 --widths 8,16,32,64,128 --sched onecycle --lr 6e-3
+w8_e20oc 1 --widths 8,16,32,64,128 --sched onecycle --lr 6e-3
+w8_e20oc 2 --widths 8,16,32,64,128 --sched onecycle --lr 6e-3
+w8_bn 0 --widths 8,16,32,64,128 --norm batch
+w8_bn 1 --widths 8,16,32,64,128 --norm batch
+w8_bn 2 --widths 8,16,32,64,128 --norm batch
+w8_bn_crop64 0 --widths 8,16,32,64,128 --norm batch --crop 64
+w8_bn_crop64 1 --widths 8,16,32,64,128 --norm batch --crop 64
+w8_bn_crop64 2 --widths 8,16,32,64,128 --norm batch --crop 64
+w8_e10_b8 0 --widths 8,16,32,64,128 --epochs 10 --batch 8
+w8_e10_b8 1 --widths 8,16,32,64,128 --epochs 10 --batch 8
+w8_e10_b8 2 --widths 8,16,32,64,128 --epochs 10 --batch 8

@@ -1,0 +1,25 @@
+w8_e10 0 --widths 8,16,32,64,128 --epochs 10
+w8_e10 1 --widths 8,16,32,64,128 --epochs 10
+w8_e10 2 --widths 8,16,32,64,128 --epochs 10
+w8_e10oc 0 --widths 8,16,32,64,128 --epochs 10 --sched onecycle --lr 6e-3
+w8_e10oc 1 --widths 8,16,32,64,128 --epochs 10 --sched onecycle --lr 6e-3
+w8_e10oc 2 --widths 8,16,32,64,128 --epochs 10 --sched onecycle --lr 6e-3
+w8_e5oc 0 --widths 8,16,32,64,128 --epochs 5 --sched onecycle --lr 8e-3
+w8_e5oc 1 --widths 8,16,32,64,128 --epochs 5 --sched onecycle --lr 8e-3
+w8_e5oc 2 --widths 8,16,32,64,128 --epochs 5 --sched onecycle --lr 8e-3
+w8_crop64 0 --widths 8,16,32,64,128 --crop 64
+w8_crop64 1 --widths 8,16,32,64,128 --crop 64
+w8_crop64 2 --widths 8,16,32,64,128 --crop 64
+w8_crop64_e10oc 0 --widths 8,16,32,64,128 --crop 64 --epochs 10 --sched onecycle --lr 6e-3
+w8_crop64_e10oc 1 --widths 8,16,32,64,128 --crop 64 --epochs 10 --sched onecycle --lr 6e-3
+w8_crop64_e10oc 2 --widths 8,16,32,64,128 --crop 64 --epochs 10 --sched onecycle --lr 6e-3
+w8_e10oc_chlast 0 --widths 8,16,32,64,128 --epochs 10 --sched onecycle --lr 6e-3 --channels-last
+base_e10oc 0 --widths 16,32,64,128,256 --epochs 10 --sched onecycle --lr 6e-3
+base_e10oc 1 --widths 16,32,64,128,256 --epochs 10 --sched onecycle --lr 6e-3
+base_e10oc 2 --widths 16,32,64,128,256 --epochs 10 --sched onecycle --lr 6e-3
+w8d3_e10oc 0 --widths 8,16,32,64 --epochs 10 --sched onecycle --lr 6e-3
+w8d3_e10oc 1 --widths 8,16,32,64 --epochs 10 --sched onecycle --lr 6e-3
+w8d3_e10oc 2 --widths 8,16,32,64 --epochs 10 --sched onecycle --lr 6e-3
+w8d3_crop64_e10oc 0 --widths 8,16,32,64 --crop 64 --epochs 10 --sched onecycle --lr 6e-3
+w8d3_crop64_e10oc 1 --widths 8,16,32,64 --crop 64 --epochs 10 --sched onecycle --lr 6e-3
+w8d3_crop64_e10oc 2 --widths 8,16,32,64 --crop 64 --epochs 10 --sched onecycle --lr 6e-3
