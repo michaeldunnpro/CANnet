@@ -74,11 +74,29 @@ def _best_shift(ref, other, gate, span=15.0, step=0.25, weight=None):
     return best[1]
 
 
-def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10, span=15.0, step=0.25, row_nm=10.0):
+def _baseline_positions(g: pd.DataFrame):
+    """Defects of one dataset by unet/tracking.py's baseline: the frames whose spots
+    agree best with each other, and the spots they agree on. -> (positions (K, 2),
+    number of frames with spots)."""
+    import tracking as TR  # unet/ (on sys.path through session.py)
+    steps = []
+    for fi, h in g.sort_values(["bias", "fi"]).groupby("fi", sort=False):
+        steps.append([dict(image=str(fi), x_nm=r.x, y_nm=r.y, eq_diam_nm=r.eq_diam_nm, max_prob=r.max_prob)
+                      for r in h.itertuples()])
+    _, _, defects = TR.find_baseline(steps)
+    return np.array([[d["x"], d["y"]] for d in defects], float).reshape(-1, 2), len(steps)
+
+
+def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10, span=15.0, step=0.25, row_nm=10.0,
+                     new_min_frac=None):
     """Label every spot with a defect id ("A", "B", ...) or "" (not a persistent defect).
 
-    A defect is a cluster of detections seen in at least `min_frames` frames of a
-    dataset. Clusters of different datasets are linked after the translation that
+    A defect is a cluster of detections that holds one of the dataset's baseline
+    defects (unet/tracking.py: the spots that the most consistent frames agree on),
+    or that is seen in at least max(`min_frames`, `new_min_frac` x the frames with
+    spots) frames of a dataset (new_min_frac default: tracking.NEW_MIN_FRAC), so
+    pieces of a defect that comes out split at a few biases do not count as a
+    defect of their own. Clusters of different datasets are linked after the translation that
     best overlays the two constellations (the drift between the datasets), searched
     within +-span in steps of `step`. Defects are lettered top to bottom in rows of
     `row_nm`, then left to right. All lengths in nm; run_map.py scales them with the
@@ -91,7 +109,17 @@ def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10, span=15.0, st
         order = g.sort_values("max_prob", ascending=False).index.values
         centres, members = _cluster(g.loc[order, ["x", "y"]].values, gate)
         nfr = [spots.loc[order[m], "fi"].nunique() for m in members]
-        keep = [j for j in range(len(members)) if nfr[j] >= min_frames]
+        base, n_with = _baseline_positions(g)
+        if new_min_frac is None:
+            import tracking as TR
+            new_min_frac = TR.NEW_MIN_FRAC
+        need = max(min_frames, int(np.ceil(new_min_frac * n_with)))
+        in_base = set()
+        for b in base:  # the cluster nearest each baseline defect, if within the gate
+            d = np.hypot(*(centres - b).T)
+            if d.size and d.min() < gate:
+                in_base.add(int(np.argmin(d)))
+        keep = [j for j in range(len(members)) if j in in_base or nfr[j] >= need]
         per_ds[ds] = (centres[keep], [order[members[j]] for j in keep], [nfr[j] for j in keep])
     names = list(per_ds)
     ref_c = per_ds[names[0]][0]
