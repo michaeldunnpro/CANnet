@@ -1,88 +1,104 @@
-# TeamCancancanAFM
-Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
+# cafm-defect-spec
 
-## Quick start (`afm.py`)
+Blind, fully automated defect tracking and I–V spectroscopy for **conductive-AFM (C-AFM) bias-sweep
+series** stored as Igor Binary Waves (`.ibw`) — developed on MoS₂, but nothing in the pipeline is tied
+to a specific sample, scan size, number of datasets or number of scans per voltage.
 
-Everything runs through one Python script in the repo root; all output goes to `out/`. It works the
-same on Windows, macOS and Linux (no bash needed; on Windows use `py afm.py ...` or `python afm.py ...`).
-`run`, `map` and `clean` never need PyTorch; only `train` and `run --torch` do.
+For every sweep series the tool:
 
-```bash
-python afm.py run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 1 (or: run 1); numpy only
-python afm.py run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
-python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
-python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
-python afm.py train --target halo # the halo model (regions out to 10 % of each spot's peak)
-python afm.py clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
-python afm.py help                # all options and settings
-```
+1. **Audits and destripes** the current images (saturation masking at the amplifier limit, high-pass
+   row destriping that removes tip-change banding but keeps real slow-scan variation).
+2. **Tracks thermal/piezo drift** from the high-SNR frames and interpolates across the silent
+   (band-gap) frames, then **detects and catalogues defects** in drift-free coordinates.
+3. Extracts **defect-vs-pristine I–V curves**, dI/dV, and **blind onset voltages** (no hardcoded
+   defect positions or voltages), including mid-gap conducting pockets and contrast inversion.
+4. **Classifies** defects (Ward clustering + PCA, both raw and sweep-invariant), measures
+   **forward/reverse-sweep hysteresis** and writes a Markdown report.
 
-`out/` is split by dataset (the folder name in `Datasets/`, spaces as underscores):
+## Install
 
-```
-out/
-  Dataset_1/
-    images/   U-Net overlay per bias (with the half-max comparison contours), overview_D1.png;
-              gaussian_*.png with --gaussian
-    quant/    spots.csv, background.csv, tracks.csv (U-Net); gaussian_fits.csv with --gaussian
-  ...
-  train/      synthetic training data and trained U-Net runs (weights.pt and weights.npz)
-```
-
-Use your own trained weights with `python afm.py run "Dataset 2" --weights out/train/<run>/weights.npz`.
-Extra flags after the dataset go to `unet/predict.py`.
-To analyse a new dataset, put its folder of `.ibw` files in `Datasets/` and run it by name.
-
-## U-Net spot segmentation (`unet/`)
-
-A U-Net that takes each image with the frames at the neighbouring biases (bias ± 0.1 V) as extra
-input channels, with an optional false-spot penalty in the loss. It is trained with PyTorch (CUDA,
-Apple Metal or CPU); predictions run in plain numpy by default (`unet/numpy_unet.py`, same output
-as PyTorch), so running needs no PyTorch. Trained weights are bundled in both formats. `spots.csv` gives every spot its mean current with a total
-uncertainty and a `track_id` that follows the same defect through the sweep (`unet/tracking.py`).
-A second "halo" U-Net marks the wider region where each spot's current is still at least 10 % of
-its peak contrast: spots without a halo are dropped as false, and halos are left out of the
-background current (`--no-halo` turns it off). See [unet/README.md](unet/README.md).
+Requires Python ≥ 3.10.
 
 ```bash
-python unet/predict.py 2       # same as the U-Net part of python afm.py run 2
+git clone https://github.com/YOUR-USERNAME/cafm-defect-spec.git
+cd cafm-defect-spec
+python -m venv venv
+# Windows:  .\venv\Scripts\activate        Linux/macOS:  source venv/bin/activate
+pip install -e .          # add  ".[test]"  to also install pytest
 ```
 
-## Gaussian blob fitting (`gaussian/`)
-
-`gaussian/gaussian_fit.py` fits the impurity "current blobs" in the Current channels with 2D
-Gaussians and plots them for one dataset.
+## Usage
 
 ```bash
-pip install -r requirements.txt
-python gaussian/gaussian_fit.py 1                 # Datasets/Dataset 1 (or a folder of .ibw files)
-python gaussian/gaussian_fit.py 3 --frame 0491    # detailed data/model/residual figure for MoS2_0491
-python gaussian/gaussian_fit.py 2 --channel trace --ring-model never --show
-python gaussian/gaussian_fit.py --help            # all options
+cafm-spec --help
+cafm-spec run <input_path> --out <output_dir> [--saturation-nA 20.0] [--no-cache]
 ```
 
-Per frame: line flattening with the blobs masked, blob detection with the sign set by the bias
-(dark at V > 0, bright at V < 0), tracking across the sweep, and a rotated 2D Gaussian + offset
-fit (`scipy.optimize.curve_fit`) for every tracked blob, plus a core + ring model at about -2 V.
-Frames where a blob is not detected are still fitted at the tracked position, so weak biases get
-an amplitude with an error bar. Results go to `out/<dataset>/`:
+`<input_path>` is either
 
-- `quant/gaussian_fits.csv`: amplitude (nA), centre and FWHM (nm) with 1-sigma errors, per frame, channel and blob
-- `images/gaussian_overview.png`: flattened frames with fitted FWHM ellipses
-- `images/gaussian_fit_<frame>.png`: data, model, residual and radial profile for one frame
-- `images/gaussian_vs_bias.png`: amplitude, relative contrast, FWHM and centre versus bias
+* **one folder of `*.ibw` files** (a single sweep series), or
+* **a folder whose sub-folders each contain `*.ibw` files** — every such sub-folder (at any depth) is
+  treated as one dataset, in natural sort order (`scan 2` before `scan 10`).
 
-Defaults marked `GUESS` in the script were picked by eye and should be checked. Fit errors come
-from the covariance matrix and are optimistic, because the scan-line noise is correlated.
+Only `*.ibw` files are ever opened; `.png` and other files are ignored. Any number of datasets, any
+number of scans per bias voltage, and missing scan indices are supported. Files are expected to hold
+a `(ny, nx, 8)` wave with the current in the `CurrentTrace` / `CurrentRetrace` layers (layers 6 and 7
+if the wave has no labels); bias voltage (`SurfaceVoltage`) and scan size (`ScanSize`) are read from
+the wave note.
 
-## Synthetic training data (`synthetic/`)
+| Option | Meaning |
+|---|---|
+| `--out DIR` | output directory (default `./cafm_outputs`) |
+| `--saturation-nA NA` | amplifier saturation limit in nA; pixels at ≥ 99.5 % of it are masked (default `20.0`) |
+| `--no-cache` | neither read nor write the destriped-image cache in `<out>/cache/` |
 
-`synthetic/sort_spots.py` sorts the detected current spots into good (well-defined half-max
-border) and bad, and builds a library of spot cut-outs and spot-free backgrounds.
-`synthetic/make_synthetic.py` pastes real and parametric spots onto those backgrounds to make
-labelled training images for a segmentation model. See [synthetic/README.md](synthetic/README.md).
+Example:
 
 ```bash
-python synthetic/sort_spots.py 1 2 3 4          # -> out/train/synthetic/library
-python synthetic/make_synthetic.py --n 2000     # -> out/train/synthetic/train
+cafm-spec run /data/mos2_sweeps --out results
 ```
+
+### Graceful degradation
+
+* **One dataset**, or no pair of datasets with equal scan size and opposite sweep direction →
+  forward/reverse hysteresis is skipped.
+* **Fewer than 3 defects** in total → clustering is skipped (feature table and plots are still written).
+* The **sweep-invariant clustering** is produced only when at least two sweep directions are present
+  with ≥ 2 defects each; otherwise only the raw clustering is reported.
+* Datasets in which no drift lock or no defect is found are reported and skipped; the rest continue.
+
+### Outputs (`<out>/`)
+
+| File | Content |
+|---|---|
+| `01_file_audit.csv`, `01_destripe_check.png` | per-file audit; raw vs destriped example (chosen automatically) |
+| `02_tracking_D<n>.png`, `tracked/` | tracked-defect overview, drift tables, defect catalogues, masks |
+| `03_iv_curves/`, `03_spectroscopy_summary.csv`, `03_frame_level.csv` | I–V / dI/dV per defect, onsets, pockets, regimes |
+| `final_defect_catalog.csv` | final feature table with cluster labels and hysteresis |
+| `04_cluster_and_hysteresis.png`, `04_contrast_regimes_summary.png` | classification and contrast figures |
+| `RESULTS_SUMMARY.md` | data-driven written report |
+
+`D<n>` is the 1-based position of a dataset in the discovery order.
+
+## Method notes
+
+* Raw wave layout is `[x_fast, y_slow, layer]`; images are taken as `data[..., L].T` (`image[y, x]`).
+* Destriping is *high-pass*: only the part of the row offsets that varies faster than ~10 lines, plus
+  detected persistent steps, is removed; raw currents are never overwritten.
+* A frame is *informative* for drift tracking only if it contains a blob with peak ≥ 10 σ and radius
+  ≥ 5 px; registration is a data-constrained FFT cross-correlation on polarity-agnostic blob maps.
+* Onset detection is statistical: σ_bg is estimated from the quietest part of the sweep, and a bias
+  step is active when |ΔI − μ₀| > 3 σ_bg for ≥ 2 consecutive steps.
+
+## Development
+
+```bash
+pip install -e ".[test]"
+pytest
+```
+
+The unit tests use synthetic arrays only; no `.ibw` files are required.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,16 @@
+LICENSE
+README.md
+pyproject.toml
+src/cafm_defect_spec/__init__.py
+src/cafm_defect_spec/classify.py
+src/cafm_defect_spec/cli.py
+src/cafm_defect_spec/drift_track.py
+src/cafm_defect_spec/io_clean.py
+src/cafm_defect_spec/spectroscopy.py
+src/cafm_defect_spec.egg-info/PKG-INFO
+src/cafm_defect_spec.egg-info/SOURCES.txt
+src/cafm_defect_spec.egg-info/dependency_links.txt
+src/cafm_defect_spec.egg-info/entry_points.txt
+src/cafm_defect_spec.egg-info/requires.txt
+src/cafm_defect_spec.egg-info/top_level.txt
+tests/test_core.py

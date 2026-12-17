@@ -1,0 +1,2 @@
+[console_scripts]
+cafm-spec = cafm_defect_spec.cli:main
