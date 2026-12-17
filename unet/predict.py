@@ -102,6 +102,14 @@ def parse_args(argv=None):
     g.add_argument("--halo-support", type=float, default=C.HALO_SUPPORT,
                    help="keep a spot only if at least this fraction of its pixels is inside a halo "
                         "region (0 = no rejection; the halo still shapes the background)")
+    g = p.add_argument_group("zoom model (close-up scans: frames under 22.5 nm, e.g. Datasets 3-4)")
+    g.add_argument("--zoom-weights", default=None,
+                   help="spot model for close-up scans (default: the bundled unet/weights/unet_spots_zoom.npz, "
+                        "unless --weights is given)")
+    g.add_argument("--zoom-halo-weights", default=None,
+                   help="halo model for close-up scans (default: the bundled unet/weights/unet_halo_zoom.npz)")
+    g.add_argument("--no-zoom-model", action="store_true",
+                   help="use the main models for close-up scans too (as before 2026-12-17)")
     p.add_argument("--track-gate-scale", type=float, default=tracking.GATE_SCALE,
                    help="tracking: link spots at neighbouring biases if their centres are within "
                         "scale x (sum of their radii); see tracking.py")
@@ -113,6 +121,34 @@ def parse_args(argv=None):
                         "(default: out/<dataset>, or out/predictions for several datasets)")
     p.add_argument("--show", action="store_true")
     return p.parse_args(argv)
+
+
+def is_zoom_image(img) -> bool:
+    """A close-up scan in which one spot fills much of the frame (frames under 22.5 nm)."""
+    return cm.is_zoom(img, cm.default_fwhm_nm(img))
+
+
+def load_zoom_models(zoom_weights, zoom_halo_weights, device, backend, b, in_ch, halo=True, log=print):
+    """The model pair for close-up scans (config.BUNDLED_ZOOM_NPZ, BUNDLED_HALO_ZOOM_NPZ, or the given
+    files): models trained or fine-tuned on make_synthetic.py --zoom-fraction images, which learn the
+    real extent of a spot that fills the frame and that the zoom flattening has eaten into. Returns
+    (net, halo_net); either is None when there is no such file (the main model is used instead)."""
+    def one(path, bundled):
+        path = path or (bundled if bundled.exists() else None)
+        if path is None:
+            return None, None
+        net, meta, path = load_model(path, device, False, "numpy" if str(path).endswith(".npz") else backend)
+        if meta.get("bin", b) != b or net.config["in_ch"] != in_ch:
+            sys.exit(f"{path} does not take the same input as the main model")
+        return net, path
+    net, path = one(zoom_weights, C.BUNDLED_ZOOM_NPZ)
+    hnet, hpath = one(zoom_halo_weights, C.BUNDLED_HALO_ZOOM_NPZ) if halo else (None, None)
+    if net is None and hnet is None:
+        log("No zoom model: close-up scans use the main model")
+    else:
+        log(f"Close-up scans (under 22.5 nm) use {path or 'the main model'}"
+            + (f" and halo model {hpath}" if hnet is not None else ""))
+    return net, hnet
 
 
 def load_model(path, device, sensitive=False, backend="numpy"):
@@ -461,17 +497,27 @@ def main(argv=None):
         images = [im for im in images if any(abs(im.bias - v) < 0.051 for v in args.bias)]
     if not images:
         sys.exit("No images match")
+    zoom_net = zoom_halo_net = None
+    if any(is_zoom_image(im) for im in images) and not args.no_zoom_model:
+        if args.weights is not None and args.zoom_weights is None:
+            print("Close-up scans use the --weights model too (give --zoom-weights for a zoom model)")
+        else:
+            zoom_net, zoom_halo_net = load_zoom_models(args.zoom_weights, args.zoom_halo_weights, device,
+                                                       args.backend, b, net.config["in_ch"], halo_net is not None)
     rows, per_src, ious, bg_rows = [], {}, [], []
     for n_img, img in enumerate(images):
         fwhm = cm.default_fwhm_nm(img)
         flat, dets, _ = flat_of(img)
+        zoom = is_zoom_image(img)
+        net_i = (zoom_net if zoom and zoom_net is not None else net)
+        halo_i = (zoom_halo_net if zoom and zoom_halo_net is not None else halo_net)
         diff = ss.trace_retrace_diff(img) if net.config["in_ch"] == 2 and not sweep else None
         stack = [flat_of(im)[0] for im in neighbours[id(img)]] if sweep else None
-        prob = run_model(net, flat, b, device, not args.no_tta, diff, stack)
+        prob = run_model(net_i, flat, b, device, not args.no_tta, diff, stack)
         lab = hysteresis(prob, args.threshold, args.threshold_low, args.min_area_px)
         halo, rejected, n_rej = None, None, 0
-        if halo_net is not None:
-            prob_h = run_model(halo_net, flat, b, device, not args.no_tta, diff, stack)
+        if halo_i is not None:
+            prob_h = run_model(halo_i, flat, b, device, not args.no_tta, diff, stack)
             halo = hysteresis(prob_h, args.halo_threshold, min(args.threshold_low, args.halo_threshold),
                               args.min_area_px) > 0
             lab, rejected, n_rej = halo_filter(lab, halo, args.halo_support)

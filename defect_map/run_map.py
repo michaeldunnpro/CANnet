@@ -62,6 +62,11 @@ def parse_args(argv=None):
     p.add_argument("--halo-weights", default=None, help="halo model weights (default bundled)")
     p.add_argument("--no-halo", action="store_true",
                    help="core model alone: keep spots without halo support, halos not left out of the background")
+    p.add_argument("--zoom-weights", default=None,
+                   help="spot model for close-up scans under 22.5 nm (default bundled unet_spots_zoom.npz, "
+                        "unless --weights is given)")
+    p.add_argument("--zoom-halo-weights", default=None, help="halo model for close-up scans (default bundled)")
+    p.add_argument("--no-zoom-model", action="store_true", help="use the main models for close-up scans too")
     return p.parse_args(argv)
 
 
@@ -79,7 +84,9 @@ def main(argv=None):
           f"({window[0]}, {window[1]}) nm, size {window[2]} nm")
 
     # 1. U-Net (+ halo model) on every frame, spots, length scale
-    maps, halos = S.unet_maps(a.sources, frames, a.weights, a.halo_weights, halo=not a.no_halo)
+    maps, halos = S.unet_maps(a.sources, frames, a.weights, a.halo_weights, halo=not a.no_halo,
+                              zoom_weights=a.zoom_weights, zoom_halo_weights=a.zoom_halo_weights,
+                              zoom_model=not a.no_zoom_model)
     rows, labs = S.detect_spots(frames, maps, halos)
     spots = pd.DataFrame(rows)
     if spots.empty:

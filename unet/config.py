@@ -86,6 +86,11 @@ BUNDLED_WEIGHTS = REPO / "unet" / "weights" / "unet_spots_sweep.pt"  # 3-frame m
 BUNDLED_WEIGHTS_NPZ = BUNDLED_WEIGHTS.with_suffix(".npz")  # the same weights for numpy prediction
 BACKEND = "numpy"  # prediction: "numpy" (no PyTorch needed) or "torch" (GPU / Metal)
 BUNDLED_HALO_NPZ = REPO / "unet" / "weights" / "unet_halo_sweep.npz"  # halo model (train.py --target halo)
+# Zoom pair for close-up scans (frames under 22.5 nm, synthetic/common.py is_zoom, e.g. the 10 nm Datasets 3-4):
+# the two models above fine-tuned on zoom-style synthetic images (python afm.py train --zoom), used for those
+# frames instead of the pair above unless --no-zoom-model (or own --weights without --zoom-weights).
+BUNDLED_ZOOM_NPZ = REPO / "unet" / "weights" / "unet_spots_zoom.npz"
+BUNDLED_HALO_ZOOM_NPZ = REPO / "unet" / "weights" / "unet_halo_zoom.npz"
 BUNDLED_SENSITIVE = BUNDLED_WEIGHTS  # no sensitive variant for the sweep model
 THRESHOLD = 0.5  # a spot must reach this probability somewhere (seed) ...
 THRESHOLD_LOW = 0.3  # ... and extends over the connected pixels above this (hysteresis)

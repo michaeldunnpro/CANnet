@@ -14,6 +14,8 @@
   python afm.py train                    # synthetic data (once) + U-Net training
   python afm.py train --fp-weight 10 --seed 1 --epochs 40 --device mps --batch 32
   python afm.py train --target halo      # the halo model (regions out to 10 % of each spot's peak)
+  python afm.py train --zoom             # zoom model for close-up scans (bundled models fine-tuned
+  python afm.py train --zoom --target halo   #   on zoom-style synthetic images; add --target halo)
   python afm.py clean "Dataset 1"        # delete out/Dataset_1
   python afm.py clean                    # delete every dataset's results (keeps out/train)
   python afm.py clean --all              # also delete out/train (synthetic data, trained models)
@@ -33,11 +35,19 @@ Settings (environment variables still work; the flags are easier on Windows):
           exported to .npz automatically when PyTorch is installed), GAUSSIAN=1 (same as --gaussian);
           the halo model (bundled unet/weights/unet_halo_sweep.npz, or --halo-weights) runs too:
           spots without halo support are dropped and halos are left out of the background
-          (--no-halo: spots only; --halo-support 0: keep every spot, halos still shape the background)
+          (--no-halo: spots only; --halo-support 0: keep every spot, halos still shape the background);
+          close-up scans (frames under 22.5 nm, e.g. Datasets 3-4) use the zoom pair
+          unet/weights/unet_{spots,halo}_zoom.npz (--zoom-weights, --zoom-halo-weights;
+          --no-zoom-model: the main pair for every frame); also for `map`
   train   EPOCHS / --epochs (20), SEED / --seed (0), FP_WEIGHT / --fp-weight (0 = off; 10
           recommended), DEVICE / --device (auto|mps|cuda|cpu), SWEEP_K / --sweep-k (3),
-          N_TRAIN / --n-train (2000), N_VAL / --n-val (200), FORCE_DATA=1 / --force-data to
-          rebuild the synthetic data, TARGET / --target (core = spots, halo = halo model);
+          N_TRAIN / --n-train (2000), N_VAL / --n-val (200), N_ZOOM / --n-zoom (zoom-style images,
+          like the 10 nm close-ups of Datasets 3-4, mixed into the training set; default 0: they
+          made 86 nm spots ~20 % too big), FORCE_DATA=1 / --force-data to rebuild the synthetic
+          data, TARGET / --target (core = spots, halo = halo model);
+          --zoom: fine-tune a model for close-up scans instead: N_ZOOM (default 500) zoom-style
+          images + 100 for validation (D2), INIT / --init (default: the bundled model of that
+          target), EPOCHS default 10, peak learning rate 2e-3 (--lr); -> out/train/unet_zoom_*;
           other flags go to unet/train.py
 """
 import importlib.util
@@ -172,13 +182,18 @@ def cmd_train(args):
         v = take_option(args, flag)
         return v if v is not None else os.environ.get(env, default)
 
+    zoom = "--zoom" in args
+    if zoom:
+        args.remove("--zoom")
     sweep_k = setting("--sweep-k", "SWEEP_K", "3")
-    epochs = setting("--epochs", "EPOCHS", "20")
+    epochs = setting("--epochs", "EPOCHS", "10" if zoom else "20")
     seed = setting("--seed", "SEED", "0")
     fp_weight = setting("--fp-weight", "FP_WEIGHT", "0")
     device = setting("--device", "DEVICE", "auto")
     n_train = setting("--n-train", "N_TRAIN", "2000")
     n_val = setting("--n-val", "N_VAL", "200")
+    n_zoom = setting("--n-zoom", "N_ZOOM", "500" if zoom else "0")
+    init = setting("--init", "INIT", "")
     target = setting("--target", "TARGET", "core")
     if target not in ("core", "halo"):
         sys.exit(f"--target must be core or halo, not {target}")
@@ -191,7 +206,12 @@ def cmd_train(args):
     suffix = "" if sweep_k == "3" else f"_k{sweep_k}"
     train_dir = syn / f"train_sweep{suffix}"
     val_dir = syn / f"val_sweep{suffix}"
-    run_dir = Path("out/train") / f"unet{'_halo' if target == 'halo' else ''}_k{sweep_k}_fp{fp_weight}_s{seed}"
+    zoom_dir = syn / f"train_zoom{suffix}"
+    run_dir = Path("out/train") / f"unet{'_zoom' if zoom else ''}{'_halo' if target == 'halo' else ''}" \
+                                  f"_k{sweep_k}_fp{fp_weight}_s{seed}"
+    zoom_val_dir = syn / f"val_zoom{suffix}"
+    if zoom and int(n_zoom) <= 0:
+        sys.exit("--zoom needs N_ZOOM / --n-zoom > 0")
 
     print("== 1/4 Python packages", flush=True)
     check_packages(torch=True)
@@ -206,25 +226,51 @@ def cmd_train(args):
         force_data = True
     else:
         force_data = force
-    if force_data or not (ROOT / train_dir / "shard_000.npz").is_file():
-        py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_train,
-           "--exclude", "D2", "--sweep", sweep_k, "--out", train_dir)
-    else:
-        print(f"{train_dir.as_posix()} exists, skipping")
-    if force_data or not (ROOT / val_dir / "shard_000.npz").is_file():
-        py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_val,
-           "--include", "D2", "--seed", "1", "--sweep", sweep_k, "--out", val_dir)
-    else:
-        print(f"{val_dir.as_posix()} exists, skipping")
-    print(f"== 4/4 training -> {run_dir.as_posix()}", flush=True)
+    if not zoom:
+        if force_data or not (ROOT / train_dir / "shard_000.npz").is_file():
+            py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_train,
+               "--exclude", "D2", "--sweep", sweep_k, "--out", train_dir)
+        else:
+            print(f"{train_dir.as_posix()} exists, skipping")
+        if force_data or not (ROOT / val_dir / "shard_000.npz").is_file():
+            py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_val,
+               "--include", "D2", "--seed", "1", "--sweep", sweep_k, "--out", val_dir)
+        else:
+            print(f"{val_dir.as_posix()} exists, skipping")
+    train_dirs = [] if zoom else [train_dir]
+    if int(n_zoom) > 0:  # zoom-style images (synthetic/README.md); D2 held out as above
+        train_dirs.append(zoom_dir)
+        if force_data or not (ROOT / zoom_dir / "shard_000.npz").is_file():
+            py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_zoom, "--exclude", "D2",
+               "--seed", "2", "--sweep", sweep_k, "--zoom-fraction", "1", "--out", zoom_dir)
+        else:
+            print(f"{zoom_dir.as_posix()} exists, skipping")
+    if zoom:
+        if force_data or not (ROOT / zoom_val_dir / "shard_000.npz").is_file():
+            py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", "100", "--include", "D2",
+               "--seed", "3", "--sweep", sweep_k, "--zoom-fraction", "1", "--out", zoom_val_dir)
+        else:
+            print(f"{zoom_val_dir.as_posix()} exists, skipping")
+        val_dir = zoom_val_dir
+        weights_dir = ROOT / "unet" / "weights"
+        init = init or str(weights_dir / ("unet_halo_sweep.npz" if target == "halo" else "unet_spots_sweep.npz"))
+        if take_option(list(args), "--lr") is None:
+            args += ["--lr", "2e-3"]
+    if init:
+        args += ["--init", init]
+    print(f"== 4/4 training -> {run_dir.as_posix()}" + (f" (fine-tuning {init})" if zoom else ""), flush=True)
     py("unet/train.py", "--sweep-k", sweep_k, "--epochs", epochs, "--seed", seed,
-       "--fp-weight", fp_weight, "--device", device, "--train", train_dir, "--val", val_dir,
+       "--fp-weight", fp_weight, "--device", device, "--train", *train_dirs, "--val", val_dir,
        "--target", target, "--out", run_dir, *args)
     py("unet/export_numpy.py", run_dir / "weights.pt", "--check")
     print(f"done: {(run_dir / 'weights.pt').as_posix()} (PyTorch) and "
           f"{(run_dir / 'weights.npz').as_posix()} (numpy)")
-    flag = "--halo-weights" if target == "halo" else "--weights"
-    print(f'use:  python afm.py run "Dataset 2" {flag} {(run_dir / "weights.npz").as_posix()}')
+    if zoom:
+        flag = "--zoom-halo-weights" if target == "halo" else "--zoom-weights"
+        print(f'use:  python afm.py run "Dataset 3" {flag} {(run_dir / "weights.npz").as_posix()}')
+    else:
+        flag = "--halo-weights" if target == "halo" else "--weights"
+        print(f'use:  python afm.py run "Dataset 2" {flag} {(run_dir / "weights.npz").as_posix()}')
 
 
 def has_halos(shard):
