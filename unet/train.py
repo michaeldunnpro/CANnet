@@ -31,7 +31,7 @@ sys.path.insert(0, str(HERE))
 import config as C  # noqa: E402
 from data import SpotDataset, load_shards, object_recall, sample_weights  # noqa: E402
 from archs import ARCHS, build, load_model, save_model  # noqa: E402
-from losses import LOSSES, make_loss  # noqa: E402
+from losses import LOSSES, make_loss, split_penalty  # noqa: E402
 from model import load_numpy_weights  # noqa: E402
 
 
@@ -54,6 +54,11 @@ def parse_args(argv=None):
     p.add_argument("--loss", default=C.LOSS, choices=LOSSES)
     p.add_argument("--fp-weight", type=float, default=C.FP_WEIGHT,
                    help="weight of the false-spot penalty (peak probability per tile away from true spots); 0 = off")
+    p.add_argument("--conn-weight", type=float, default=C.CONN_WEIGHT,
+                   help="weight of the connectivity term (losses.split_penalty): pieces of one true spot "
+                        "that would come out as separate regions get their saddle pushed up; 0 = off")
+    p.add_argument("--texture-prob", type=float, default=C.TEXTURE_AUG_PROB,
+                   help="chance per training image of the textured-spot augmentation (data.add_spot_texture)")
     p.add_argument("--fp-window", type=int, default=C.FP_WINDOW, help="tile size of the false-spot penalty, in input px")
     p.add_argument("--target", default=C.TARGET, choices=["core", "halo"],
                    help="what to segment: core = half-max regions (the spot model), halo = the wider "
@@ -183,7 +188,7 @@ def main(argv=None):
         inst, instv, depths, depv = inst[:-n], inst[-n:], depths[:-n], depths[-n:]
     print(f"train {X.shape}, validation {Xv.shape}")
 
-    ds = SpotDataset(X, Y, True, args.noise_prob, C.NOISE_AUG_MAX, args.seed, W)
+    ds = SpotDataset(X, Y, True, args.noise_prob, C.NOISE_AUG_MAX, args.seed, W, texture_prob=args.texture_prob)
     w = sample_weights(depths, C.FAINT_DEPTH, args.faint_oversample)
     sampler = torch.utils.data.WeightedRandomSampler(torch.from_numpy(w), len(ds), replacement=True,
                                                      generator=torch.Generator().manual_seed(args.seed))
@@ -213,6 +218,8 @@ def main(argv=None):
     loss_fn = make_loss(args.loss, C.TVERSKY_ALPHA, C.TVERSKY_BETA, C.POS_WEIGHT, args.fp_weight, args.fp_window)
     print(f"loss {args.loss} + {args.fp_weight:g} x false-spot penalty, faint oversampling {args.faint_oversample:g}x, noise augmentation p={args.noise_prob:g}, "
           f"checkpoint by {args.select_by}; {args.sched} schedule, peak lr {args.lr:g}")
+    if args.conn_weight or args.texture_prob:
+        print(f"connectivity term weight {args.conn_weight:g}, textured-spot augmentation p={args.texture_prob:g}")
     decay = [p for n, p in net.named_parameters() if p.ndim == 4]
     no_decay = [p for n, p in net.named_parameters() if p.ndim != 4]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": C.WEIGHT_DECAY},
@@ -225,12 +232,17 @@ def main(argv=None):
     rows, best, start = [], -float("inf"), time.time()
     for epoch in range(1, args.epochs + 1):
         net.train()
-        tl, n = 0.0, 0
+        tl, n, n_split = 0.0, 0, 0
         for x, y, w in dl:
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
             w = w.to(device, non_blocking=True) if W is not None else None
             with torch.autocast(device.type, enabled=use_amp):
-                loss = loss_fn(net(x), y, w) if w is not None else loss_fn(net(x), y)
+                z = net(x)
+                loss = loss_fn(z, y, w) if w is not None else loss_fn(z, y)
+            if args.conn_weight:
+                sp, k = split_penalty(z, y, C.THRESHOLD_LOW)
+                loss = loss + args.conn_weight * sp
+                n_split += k
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.unscale_(opt)
@@ -244,14 +256,15 @@ def main(argv=None):
         row = dict(epoch=epoch, train_loss=tl / max(1, n), val_loss=ev["loss"], val_dice=ev["dice"],
                    val_recall=ev["recall"], val_faint_recall=ev["faint_recall"],
                    false_regions_per_image=ev["false_regions_per_image"],
-                   minutes=(time.time() - start) / 60)
+                   minutes=(time.time() - start) / 60, split_pieces=n_split)
         rows.append(row)
         print(f"epoch {epoch}: train {row['train_loss']:.4f}  val {ev['loss']:.4f}  Dice {ev['dice']:.3f}  "
               f"recall {ev['recall']:.3f} (faint {ev['faint_recall']:.3f})  "
-              f"false regions/img {ev['false_regions_per_image']:.2f}  {row['minutes']:.1f} min\n"
+              f"false regions/img {ev['false_regions_per_image']:.2f}  {row['minutes']:.1f} min"
+              + (f"  split pieces penalised {n_split}" if args.conn_weight else "") + "\n"
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
-                    loss=args.loss, fp_weight=args.fp_weight, sched=args.sched, lr=args.lr, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
+                    loss=args.loss, fp_weight=args.fp_weight, conn_weight=args.conn_weight, texture_prob=args.texture_prob, sched=args.sched, lr=args.lr, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
                     sweep=args.sweep, target=args.target)
         save_model(net, out / "last.pt", **meta)
         score = ev["faint_recall"] if args.select_by == "faint_recall" else ev["dice"]

@@ -154,13 +154,42 @@ def sample_weights(depths, faint_depth, factor):
     return w
 
 
+def add_spot_texture(x, y, rng, amp=(0.3, 1.0)):
+    """Textured-spot augmentation: adds a zero-mean pattern inside the true spots
+    (a softened mask of the label y), the same in every frame of the stack, so a
+    spot gets dips inside it, as the atomic lattice or patchy contrast of a
+    close-up scan gives, while its label stays one region. Half the time the
+    pattern is a hexagonal lattice (period 3-6 px at the binned resolution), else
+    smooth random patches (Gaussian-filtered noise, sigma 1.5-4 px); it is scaled
+    to unit std and then to amp (drawn from the range) x the spot's contrast."""
+    from scipy import ndimage
+    m = np.asarray(y)[0] > 0.5
+    if not m.any():
+        return x
+    h, w = m.shape
+    c = x[x.shape[0] // 2]
+    contrast = abs(float(np.median(c[m]) - np.median(c[~m]))) if (~m).any() else 1.0
+    if rng.random() < 0.5:
+        period, th = rng.uniform(3, 6), rng.uniform(0, np.pi / 3)
+        yy, xx = np.mgrid[:h, :w]
+        t = sum(np.cos(2 * np.pi / period * (xx * np.cos(th + j * np.pi / 3) + yy * np.sin(th + j * np.pi / 3))
+                       + rng.uniform(0, 2 * np.pi)) for j in range(3))
+    else:
+        t = ndimage.gaussian_filter(rng.normal(size=(h, w)), rng.uniform(1.5, 4))
+    t = (t - t.mean()) / (t.std() + 1e-9)
+    soft = ndimage.gaussian_filter(m.astype(np.float32), 1.0)
+    return (x + rng.uniform(*amp) * contrast * t * soft).astype(np.float32)
+
+
 class SpotDataset(torch.utils.data.Dataset if torch is not None else object):
     """Flips (never transposes: scan lines are horizontal) and optional extra
     noise, which makes every spot fainter relative to the background while
     keeping its label, teaching the network to call fainter spots."""
 
-    def __init__(self, X, Y, augment=True, noise_prob=0.0, noise_max=0.0, seed=0, W=None):
+    def __init__(self, X, Y, augment=True, noise_prob=0.0, noise_max=0.0, seed=0, W=None,
+                 texture_prob=0.0, texture_amp=(0.3, 1.0)):
         self.X, self.Y = X, Y
+        self.texture_prob, self.texture_amp = texture_prob, texture_amp
         self.W = W if W is not None else np.ones((len(X), 1, 1, 1), np.float32)
         self.augment = augment
         self.noise_prob, self.noise_max = noise_prob, noise_max
@@ -176,6 +205,8 @@ class SpotDataset(torch.utils.data.Dataset if torch is not None else object):
                 x, y, w = flip(x, (-1,)), y[..., ::-1], w[..., ::-1]
             if self.rng.random() < 0.5:
                 x, y, w = x[..., ::-1, :], y[..., ::-1, :], w[..., ::-1, :]
+            if self.texture_prob > 0 and self.rng.random() < self.texture_prob:
+                x = add_spot_texture(x, y, self.rng, self.texture_amp)
             if self.noise_max > 0 and self.rng.random() < self.noise_prob:
                 s = self.rng.uniform(0, self.noise_max)
                 # independent noise in every channel (the two scans' noise is independent too)

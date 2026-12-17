@@ -8,6 +8,7 @@ spots are pushed over the threshold.
 """
 from __future__ import annotations
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -103,3 +104,82 @@ def _make_base(name, alpha, beta, pos_weight):
 
 
 LOSSES = ["bce_dice", "bce_tversky", "focal_dice", "bce_focal_tversky", "bce_dice_img"]
+
+
+# --------------------------------------------------------------------------
+# Connectivity: one true spot should come out as one region
+# --------------------------------------------------------------------------
+
+def _split_pairs(p, region, low):
+    """0-dimensional persistence of the probability map p inside one true spot
+    (`region`, a boolean mask): pixels are switched on from the brightest down and
+    merged with their 4-connected neighbours (union-find), so every extra local
+    peak is paired with the saddle pixel where it joins a brighter one. Returns
+    (peak index, saddle index) pairs (flat indices) of peaks >= low whose saddle
+    is < low, i.e. pieces that hysteresis would cut off as a separate region."""
+    h, w = p.shape
+    pf = p.ravel()
+    pix = np.flatnonzero(region.ravel())
+    order = pix[np.argsort(-pf[pix], kind="stable")]
+    parent = {}
+    peak = {}  # root -> index of its brightest pixel
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    pairs = []
+    for i in order:
+        parent[i] = i
+        peak[i] = i
+        r, c = divmod(int(i), w)
+        for j in ((i - w) if r else -1, (i + w) if r < h - 1 else -1, (i - 1) if c else -1, (i + 1) if c < w - 1 else -1):
+            if j < 0 or j not in parent:
+                continue
+            a, b = find(i), find(j)
+            if a == b:
+                continue
+            old, young = (a, b) if pf[peak[a]] >= pf[peak[b]] else (b, a)
+            if pf[peak[young]] >= low and pf[i] < low:
+                pairs.append((peak[young], i))
+            parent[young] = old
+    return pairs
+
+
+def split_penalty(z, y, low=0.3, margin=1):
+    """Connectivity term (persistence-based, after Hu et al. 2019, "Topology-preserving
+    deep image segmentation", NeurIPS): inside every true spot (4-connected regions of
+    y, grown by `margin` px) the prediction should form a single region. For each
+    extra piece above `low` (predict.py's extend threshold) the term adds
+    (peak - saddle)^2 with the peak held fixed, so the gradient lifts the saddle
+    and bridges the gap rather than deleting the piece. Pieces are looked for only
+    where the thresholded prediction already shows two regions in one spot, so
+    the term costs nothing on images without splits. Returns (mean over images,
+    number of pieces penalised)."""
+    from scipy import ndimage
+    p_t = torch.sigmoid(z.float())[:, 0]
+    p_np = p_t.detach().cpu().numpy()
+    y_np = y.detach().cpu().numpy()[:, 0] > 0.5
+    terms, n = [], 0
+    grown = int(margin)
+    for k in range(len(p_np)):
+        if not y_np[k].any():
+            continue
+        gt, ng = ndimage.label(y_np[k])
+        if grown:
+            gt = ndimage.grey_dilation(gt, size=(2 * grown + 1, 2 * grown + 1))
+        pred, _ = ndimage.label(p_np[k] >= low)
+        for c in range(1, ng + 1):
+            reg = gt == c
+            ids = np.unique(pred[reg])
+            if (ids > 0).sum() < 2:
+                continue
+            for a, b in _split_pairs(p_np[k], reg, low):
+                pk = p_t[k].reshape(-1)
+                terms.append((pk[a].detach() - pk[b]) ** 2)
+                n += 1
+    if not terms:
+        return z.sum() * 0.0, 0
+    return torch.stack(terms).sum() / len(p_np), n

@@ -74,6 +74,8 @@ FAINT_DEPTH = 4.0  # spots shallower than this (x pixel noise) count as faint
 FAINT_OVERSAMPLE = 1.0  # images with a faint spot are drawn this many times more often
 NOISE_AUG_PROB = 0.0  # chance of adding extra noise to a training image ...
 NOISE_AUG_MAX = 0.7  # ... with std up to this (in units of the image's pixel noise)
+CONN_WEIGHT = 0.0  # weight of the connectivity term (losses.split_penalty: one true spot -> one region); 0 = off
+TEXTURE_AUG_PROB = 0.0  # chance of a textured-spot augmentation (data.add_spot_texture: lattice or patches inside spots)
 
 SENSITIVE = dict(LOSS="bce_tversky", FAINT_OVERSAMPLE=3.0, NOISE_AUG_PROB=0.3,
                  SELECT_BY="faint_recall")
