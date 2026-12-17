@@ -83,12 +83,19 @@ The neighbouring frames are found in the dataset automatically. Output, in
   `--per-frame`. Only the total is written.
 - `tracks.csv`: one row per track (the same defect followed through the sweep): `source`,
   `track_id`, number of images it was detected in, bias range, median position and size.
-- Tracking (`tracking.py`): images are taken in bias order; a spot joins a track if its circle
-  (radius `eq_diam_nm / 2`) overlaps the circle of the track's last detection, and among those
-  pairs the closest win (Hungarian assignment). Tracks stay open through biases where the spot
-  was not detected (near 0 V). Options `--track-gate-scale` (default 1: circles touch) and
-  `--track-max-gap` (default: no limit). Re-track an existing file with
-  `python unet/tracking.py out/Dataset_1/quant/spots.csv`. Ids are per dataset.
+- Tracking (`tracking.py`), per dataset. First a baseline: the images whose spots agree best
+  with each other (spots agree when their circles of radius `eq_diam_nm / 2` overlap) fix the
+  number of defects and where they are; the most typical of them is the starting point. Walking
+  out from it in bias, each spot is paired with a defect (circles overlap, closest pairs win by
+  Hungarian assignment); a left-over spot within 2 x (r_spot + r_defect) of a defect is a piece
+  of it (a defect that comes out split, such as the ring at -2 V on a close-up) and gets its
+  track id, so one defect can have several rows in an image. Other spots become a new defect only
+  if they persist in a quarter of the images with spots; otherwise they get `track_id` 0 (not a
+  defect). Datasets 3 and 4 give one track each (were 4 and 5), Datasets 1 and 2 two each (one
+  stray spot at +0.7 V in D2 is now 0). `--track-mode sequential` gives the old step-by-step
+  linker; `--track-gate-scale` (default 1: circles touch) and `--track-max-gap` as before.
+  Re-track an existing file with `python unet/tracking.py out/Dataset_1/quant/spots.csv`
+  (`--merge-scale`, `--new-min-frac`, `--mode`). Ids are per dataset.
 - overlays per image and per dataset.
 
 ## Core and halo models

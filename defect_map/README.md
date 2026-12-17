@@ -16,9 +16,15 @@ the net can be applied at (the 86 nm scans and the 10 nm zooms alike).
    scans get the earlier fixed values: cluster gate 0.7 L (6 nm), shift search
    ±1.75 L (15 nm), grid around each defect ±1.75 L (15 nm). `--scale-nm` overrides
    L. A warning is printed if L is outside the 9–115 px the net was trained on.
-3. **Defects.** Persistent clusters of detections (≥ 10 frames, or a quarter of the
-   frames for datasets with fewer than 40) are the defects. Clusters of different
-   datasets are linked after the shift that best overlays the two constellations.
+3. **Defects.** Per dataset, the baseline of `unet/tracking.py` (the frames whose spots
+   agree best with each other, and the spots they agree on) gives the defects; the
+   cluster of detections around each is kept. Any other cluster counts only if it is
+   seen in at least a quarter of the frames with spots (and ≥ 10 frames, or a quarter
+   of the frames for datasets with fewer than 40), so pieces of a defect that comes out
+   split at a few biases (the ring at -2 V on a close-up) are not a defect of their own:
+   `map 3 4` now gives one defect (A, same size as before); `map 1 2` is unchanged.
+   Clusters of different datasets are linked after the shift that best overlays the two
+   constellations.
 4. **Drift** (`drift.py`). The fit is
    `observed position = p_k + d(t) + s·down`, with one fixed position `p_k` per
    defect, one drift path `d(t)` shared by all defects over the whole session, and
