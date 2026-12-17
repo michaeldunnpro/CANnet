@@ -21,6 +21,7 @@ import numpy as np
 from scipy import ndimage
 
 REPO = Path(__file__).resolve().parent.parent
+DATASET_DIRS = (REPO / "datasets", REPO / "training")  # where dataset names are looked up
 if str(REPO / "gaussian") not in sys.path:
     sys.path.insert(0, str(REPO / "gaussian"))
 
@@ -62,10 +63,8 @@ def _ibw_paths(src: str) -> tuple[str, list[Path]]:
     p = Path(src)
     if p.suffix.lower() == ".ibw" and p.is_file():
         return p.parent.name.replace("Dataset ", "D"), [p]
-    if not p.is_dir():
-        p = REPO / "Datasets" / src  # a folder name in Datasets/
-    if not p.is_dir():
-        p = REPO / "Datasets" / f"Dataset {src}"
+    if not p.is_dir():  # a folder name or number in datasets/ or training/
+        p = next((c for base in DATASET_DIRS for c in (base / src, base / f"Dataset {src}") if c.is_dir()), p)
     paths = sorted(p.glob("*.ibw"))
     if not paths:
         sys.exit(f"No .ibw files found for {src!r}")

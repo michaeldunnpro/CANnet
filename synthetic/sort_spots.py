@@ -22,7 +22,7 @@ Outputs (in --out, default out/train/synthetic/library):
 
 Examples:
   python synthetic/sort_spots.py 1 2 3 4
-  python synthetic/sort_spots.py "Datasets/Dataset 1" --per-frame --min-snr 10
+  python synthetic/sort_spots.py "training/Dataset 1" --per-frame --min-snr 10
 """
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One entry point for the project. Works on Windows, macOS and Linux; run from anywhere:
 
-  python afm.py run "Dataset 1"          # U-Net spots for Datasets/Dataset 1 (numpy, no PyTorch needed)
+  python afm.py run "Dataset 1"          # U-Net spots for training/Dataset 1 (numpy, no PyTorch needed)
   python afm.py run 1                    # same (a dataset number works too)
   python afm.py run 1 --gaussian         # also the full Gaussian fits (slower: ~30 s more per dataset)
   python afm.py run 1 --torch            # predict with PyTorch instead (GPU / Metal: add --device mps)
@@ -11,7 +11,7 @@
   python afm.py map 1 2                  # one drift model + "true" defect areas for datasets recorded
                                          # on the same scan window (Dataset 1 + 2) -> out/defect_map/
   python afm.py map 3 4                  # same for the 10 nm zooms (any zoom the U-Net works at)
-  python afm.py train                    # synthetic data (once) + U-Net training
+  python afm.py train                    # synthetic data (once) + U-Net training on training/
   python afm.py train --fp-weight 10 --seed 1 --epochs 40 --device mps --batch 32
   python afm.py train --target halo      # the halo model (regions out to 10 % of each spot's peak)
   python afm.py clean "Dataset 1"        # delete out/Dataset_1
@@ -25,7 +25,11 @@ Layout of out/:
                           gaussian_fits.csv with --gaussian
   out/train/              synthetic training data and trained U-Net runs
   out/defect_map/<Dataset_1+Dataset_2>/{images,quant}   from `map` (see defect_map/README.md)
-<dataset> is the folder name in Datasets/ with spaces as underscores ("Dataset 1" -> Dataset_1).
+<dataset> is the folder name in datasets/ with spaces as underscores ("Dataset 1" -> Dataset_1).
+
+Datasets: every folder of .ibw files in training/ or datasets/ can be named by `run`,
+`map` and `clean` (by folder name or number). `train` cuts spots and backgrounds only from the
+folders in training/ (repo root); the folders in datasets/ are held out for validation.
 
 Settings (environment variables still work; the flags are easier on Windows):
   all     PYTHON (default: the Python running this script)
@@ -48,7 +52,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATASETS = ROOT / "Datasets"
+DATASETS = ROOT / "datasets"
+TRAINING = ROOT / "training"  # the datasets `train` learns from
 OUT = ROOT / "out"
 PYTHON = os.environ.get("PYTHON") or sys.executable
 
@@ -56,11 +61,23 @@ PYTHON = os.environ.get("PYTHON") or sys.executable
 def usage(code=0):
     stream = sys.stdout if code == 0 else sys.stderr
     print(__doc__, file=stream)
-    print("Datasets found:", file=stream)
-    if DATASETS.is_dir():
-        for d in sorted(p for p in DATASETS.iterdir() if p.is_dir()):
-            print(f"  {d.name}", file=stream)
+    train, held_out = dataset_folders()
+    print("Datasets found (training = used by `train`):", file=stream)
+    for d in sorted(train + held_out, key=lambda d: d.name):
+        print(f"  {d.name}{'  (training)' if d in train else ''}", file=stream)
     sys.exit(code)
+
+
+def dataset_folders():
+    """-> (folders in training/, the other folders in datasets/)."""
+    def folders(base):
+        return sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
+    return folders(TRAINING), folders(DATASETS)
+
+
+def source_tag(d):
+    """Source tag the synthetic scripts give a dataset folder ("Dataset 1" -> D1)."""
+    return d.name.replace("Dataset ", "D").replace(" ", "_")
 
 
 def py(*args):
@@ -89,11 +106,12 @@ def check_packages(torch=False):
 
 
 def dataset_dir(name):
-    """'Dataset 1' or 1 -> Datasets/Dataset 1 (relative to the repo root)."""
-    for cand in (DATASETS / name, DATASETS / f"Dataset {name}"):
-        if cand.is_dir():
-            return cand.relative_to(ROOT)
-    print(f"No folder '{name}' in Datasets/", file=sys.stderr)
+    """'Dataset 1' or 1 -> training/Dataset 1 or datasets/Dataset 1 (relative to the repo root)."""
+    for base in (DATASETS, TRAINING):
+        for cand in (base / name, base / f"Dataset {name}"):
+            if cand.is_dir():
+                return cand.relative_to(ROOT)
+    print(f"No folder '{name}' in datasets/ or training/", file=sys.stderr)
     usage(1)
 
 
@@ -195,9 +213,22 @@ def cmd_train(args):
 
     print("== 1/4 Python packages", flush=True)
     check_packages(torch=True)
-    print(f"== 2/4 spot library and backgrounds ({syn.as_posix()}/library)", flush=True)
-    if force or not (ROOT / syn / "library" / "backgrounds").is_dir():
-        py("synthetic/sort_spots.py", "1", "2", "3", "4", "--out", syn / "library")
+    train_sets, held_out = dataset_folders()
+    if not train_sets:
+        sys.exit(f"No dataset folders in {TRAINING.relative_to(ROOT).as_posix()}/: put the training data there")
+    val_sets = held_out or train_sets  # nothing held out: validate on fresh images of the training data
+    train_tags = ",".join(source_tag(d) for d in train_sets)
+    val_tags = ",".join(source_tag(d) for d in val_sets)
+    print(f"training data: {', '.join(d.name for d in train_sets)} ({TRAINING.relative_to(ROOT).as_posix()}/)")
+    print(f"validation data: {', '.join(d.name for d in val_sets)}"
+          + ("" if held_out else " (nothing else in datasets/, so the training data itself)"))
+    lib = syn / "library"
+    lib_key = " ".join(sorted({source_tag(d) for d in train_sets + val_sets}))
+    print(f"== 2/4 spot library and backgrounds ({lib.as_posix()})", flush=True)
+    if force or not (ROOT / lib / "backgrounds").is_dir() or stamp(lib) not in (None, lib_key):
+        py("synthetic/sort_spots.py", *[d.relative_to(ROOT) for d in train_sets + held_out], "--out", lib)
+        (ROOT / lib / "sources.txt").write_text(lib_key + "\n")
+        force = True  # new library: the stacks below are stale
     else:
         print("exists, skipping (FORCE_DATA=1 or --force-data to rebuild)")
     print(f"== 3/4 synthetic {sweep_k}-frame stacks", flush=True)
@@ -206,14 +237,18 @@ def cmd_train(args):
         force_data = True
     else:
         force_data = force
-    if force_data or not (ROOT / train_dir / "shard_000.npz").is_file():
-        py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_train,
-           "--exclude", "D2", "--sweep", sweep_k, "--out", train_dir)
+    if (force_data or not (ROOT / train_dir / "shard_000.npz").is_file()
+            or stamp(train_dir) not in (None, train_tags)):
+        py("synthetic/make_synthetic.py", "--library", lib, "--n", n_train,
+           "--include", train_tags, "--sweep", sweep_k, "--out", train_dir)
+        (ROOT / train_dir / "sources.txt").write_text(train_tags + "\n")
     else:
         print(f"{train_dir.as_posix()} exists, skipping")
-    if force_data or not (ROOT / val_dir / "shard_000.npz").is_file():
-        py("synthetic/make_synthetic.py", "--library", syn / "library", "--n", n_val,
-           "--include", "D2", "--seed", "1", "--sweep", sweep_k, "--out", val_dir)
+    if (force_data or not (ROOT / val_dir / "shard_000.npz").is_file()
+            or stamp(val_dir) not in (None, val_tags)):
+        py("synthetic/make_synthetic.py", "--library", lib, "--n", n_val,
+           "--include", val_tags, "--seed", "1", "--sweep", sweep_k, "--out", val_dir)
+        (ROOT / val_dir / "sources.txt").write_text(val_tags + "\n")
     else:
         print(f"{val_dir.as_posix()} exists, skipping")
     print(f"== 4/4 training -> {run_dir.as_posix()}", flush=True)
@@ -225,6 +260,12 @@ def cmd_train(args):
           f"{(run_dir / 'weights.npz').as_posix()} (numpy)")
     flag = "--halo-weights" if target == "halo" else "--weights"
     print(f'use:  python afm.py run "Dataset 2" {flag} {(run_dir / "weights.npz").as_posix()}')
+
+
+def stamp(folder):
+    """The datasets a library or synthetic set was made from (sources.txt), or None if not recorded."""
+    f = ROOT / folder / "sources.txt"
+    return f.read_text().strip() if f.is_file() else None
 
 
 def has_halos(shard):

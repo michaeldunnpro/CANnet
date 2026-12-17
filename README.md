@@ -1,6 +1,17 @@
 # TeamCancancanAFM
-Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
+This is a project repo for Problem 1.24 of the AI Microscopy Hackathon '26, used to prototype a machine learning framework for the automated identification and tracking of defects in imagery from Conductive Atomic Force Microscopy in MoS2. 
 
+<img src="figs/logo.jpeg" alt="screenshot" align="right" width="300">
+
+It was developed as research code by "TeamCancancan" at Imperial College London. That team consisted of the following group members:
+### **Department of Materials**
+- Julia V Svae (Undergraduate)
+- Joel A Harock (MSc Student)
+- Maryam A Sarwar (MSc Student)
+- Michael Dunn (MSc Student)
+### **Department of Chemistry**
+- Jon Hiew (MSci Student)
+- Fei Hong (MSci Student)
 ## Quick start (`afm.py`)
 
 Everything runs through one Python script in the repo root; all output goes to `out/`. It works the
@@ -8,7 +19,7 @@ same on Windows, macOS and Linux (no bash needed; on Windows use `py afm.py ...`
 `run`, `map` and `clean` never need PyTorch; only `train` and `run --torch` do.
 
 ```bash
-python afm.py run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 1 (or: run 1); numpy only
+python afm.py run "Dataset 1"     # U-Net spots for the folder training/Dataset 1 (or: run 1); numpy only
 python afm.py run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
 python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
 python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
@@ -17,7 +28,7 @@ python afm.py clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets
 python afm.py help                # all options and settings
 ```
 
-`out/` is split by dataset (the folder name in `Datasets/`, spaces as underscores):
+`out/` is split by dataset (the folder name in `datasets/` or `training/`, spaces as underscores):
 
 ```
 out/
@@ -31,7 +42,23 @@ out/
 
 Use your own trained weights with `python afm.py run "Dataset 2" --weights out/train/<run>/weights.npz`.
 Extra flags after the dataset go to `unet/predict.py`.
-To analyse a new dataset, put its folder of `.ibw` files in `Datasets/` and run it by name.
+To analyse a new dataset, put its folder of `.ibw` files in `datasets/` (or `training/` to train on it) and run it by name.
+
+### Datasets (`training/` and `datasets/`)
+
+```
+training/        the datasets `python afm.py train` learns from (now Dataset 1 and Dataset 3)
+  Dataset 1/
+  Dataset 3/
+datasets/        held out: `train` validates on these (Dataset 4 has no usable spots or backgrounds)
+  Dataset 2/
+  Dataset 4/
+```
+
+`run`, `map` and `clean` find a dataset in either folder by name or number. `train` cuts spot
+templates and backgrounds only from the folders in `training/` and builds its validation set
+from the folders in `datasets/`; move a folder between the two and the next `train` rebuilds the
+synthetic data to match (it records the datasets used in `sources.txt`).
 
 ## U-Net spot segmentation (`unet/`)
 
@@ -55,7 +82,7 @@ Gaussians and plots them for one dataset.
 
 ```bash
 pip install -r requirements.txt
-python gaussian/gaussian_fit.py 1                 # Datasets/Dataset 1 (or a folder of .ibw files)
+python gaussian/gaussian_fit.py 1                 # training/Dataset 1 (or a folder of .ibw files)
 python gaussian/gaussian_fit.py 3 --frame 0491    # detailed data/model/residual figure for MoS2_0491
 python gaussian/gaussian_fit.py 2 --channel trace --ring-model never --show
 python gaussian/gaussian_fit.py --help            # all options
@@ -85,4 +112,3 @@ labelled training images for a segmentation model. See [synthetic/README.md](syn
 ```bash
 python synthetic/sort_spots.py 1 2 3 4          # -> out/train/synthetic/library
 python synthetic/make_synthetic.py --n 2000     # -> out/train/synthetic/train
-```
