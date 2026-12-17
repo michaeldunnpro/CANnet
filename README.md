@@ -120,3 +120,7 @@ flowchart TD
 
 The core and halo runs use the same data. `--target` only chooses which labels the loss sees.
 Settings are in [unet/README.md](unet/README.md#train).
+
+## License
+
+CANnet is released under the GNU General Public License v3.0. See [LICENSE](LICENSE).
