@@ -55,26 +55,34 @@ def _cluster(xy, gate):
     return np.array(centres), members
 
 
-def _best_shift(ref, other, gate, span=15.0, step=0.25):
-    """Translation that best maps cluster centres `other` onto `ref` (robust nearest match)."""
+def _best_shift(ref, other, gate, span=15.0, step=0.25, weight=None):
+    """Translation that best maps cluster centres `other` onto `ref` (robust nearest match).
+
+    Each cluster of `other` counts with its weight (frames it was seen in), so a
+    defect seen in many frames decides the shift rather than a cluster seen in a few;
+    among equal costs the smallest shift wins.
+    """
+    w = np.ones(len(other)) if weight is None else np.asarray(weight, float)
     best = (np.inf, np.zeros(2))
     for tx in np.arange(-span, span + 1e-9, step):
         for ty in np.arange(-span, span + 1e-9, step):
             moved = other + (tx, ty)
             d = np.min(np.hypot(*(moved[:, None, :] - ref[None, :, :]).transpose(2, 0, 1)), axis=1)
-            cost = np.sum(np.minimum(d, gate) ** 2)
+            cost = np.sum(w * np.minimum(d, gate) ** 2) + 1e-6 * (tx * tx + ty * ty)
             if cost < best[0] - 1e-9:
                 best = (cost, np.array([tx, ty]))
     return best[1]
 
 
-def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10):
+def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10, span=15.0, step=0.25, row_nm=10.0):
     """Label every spot with a defect id ("A", "B", ...) or "" (not a persistent defect).
 
     A defect is a cluster of detections seen in at least `min_frames` frames of a
     dataset. Clusters of different datasets are linked after the translation that
-    best overlays the two constellations (the drift between the datasets).
-    Returns (labels per spot, dict id -> rough sample position).
+    best overlays the two constellations (the drift between the datasets), searched
+    within +-span in steps of `step`. Defects are lettered top to bottom in rows of
+    `row_nm`, then left to right. All lengths in nm; run_map.py scales them with the
+    session's length scale. Returns (labels per spot, dict id -> rough sample position).
     """
     spots = spots.reset_index(drop=True)
     labels = np.array([""] * len(spots), dtype=object)
@@ -82,8 +90,9 @@ def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10):
     for ds, g in spots.groupby("dataset", sort=False):
         order = g.sort_values("max_prob", ascending=False).index.values
         centres, members = _cluster(g.loc[order, ["x", "y"]].values, gate)
-        keep = [j for j, m in enumerate(members) if spots.loc[order[m], "fi"].nunique() >= min_frames]
-        per_ds[ds] = (centres[keep], [order[members[j]] for j in keep])
+        nfr = [spots.loc[order[m], "fi"].nunique() for m in members]
+        keep = [j for j in range(len(members)) if nfr[j] >= min_frames]
+        per_ds[ds] = (centres[keep], [order[members[j]] for j in keep], [nfr[j] for j in keep])
     names = list(per_ds)
     ref_c = per_ds[names[0]][0]
     linked = {}  # (dataset, cluster index) -> global index
@@ -94,7 +103,7 @@ def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10):
         cen = per_ds[ds][0]
         if len(cen) == 0:
             continue
-        shift = _best_shift(np.array(globals_), cen, gate) if globals_ else np.zeros(2)
+        shift = _best_shift(np.array(globals_), cen, gate, span, step, per_ds[ds][2]) if globals_ else np.zeros(2)
         for j, c in enumerate(cen):
             d = np.hypot(*(np.array(globals_) - (c + shift)).T) if globals_ else np.array([np.inf])
             if d.size and d.min() < gate:
@@ -103,7 +112,7 @@ def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10):
                 globals_.append(c + shift)
                 linked[(ds, j)] = len(globals_) - 1
     # name by position in the first dataset's frame: top to bottom, then left to right
-    order = sorted(range(len(globals_)), key=lambda i: (round(globals_[i][1] / 10), globals_[i][0]))
+    order = sorted(range(len(globals_)), key=lambda i: (round(globals_[i][1] / row_nm), globals_[i][0]))
     letter = {g: chr(ord("A") + r) for r, g in enumerate(order)}
     for (ds, j), g in linked.items():
         labels[per_ds[ds][1][j]] = letter[g]
@@ -115,6 +124,43 @@ def identify_defects(spots: pd.DataFrame, gate=6.0, min_frames=10):
             far = g.index[np.argsort(np.hypot(g.x - med[0], g.y - med[1]).values)[1:]]
             labels[far] = ""
     return labels, {letter[g]: globals_[g] for g in range(len(globals_))}
+
+
+def relabel(spots: pd.DataFrame, disp, p: dict, gate, row_nm=10.0):
+    """Second pass, in sample coordinates: once the drift is known, the defects are
+    re-identified without it.
+
+    Defects whose fitted positions lie within `gate` of each other are merged (one
+    defect split in two by drift), and every frame's spots are matched to the
+    defects again: each defect takes the nearest spot whose drift-corrected position
+    lies within `gate` of it (one spot per defect and frame, nearest pairs first).
+    Returns (labels per spot, dict id -> position) with the defects lettered again.
+    """
+    ks = sorted(p, key=lambda k: -(spots.defect == k).sum())
+    keep = []
+    for k in ks:
+        if all(np.hypot(*(np.asarray(p[k]) - np.asarray(p[j]))) >= gate for j in keep):
+            keep.append(k)
+    pos = np.array([p[k] for k in keep])
+    order = sorted(range(len(keep)), key=lambda i: (round(pos[i][1] / row_nm), pos[i][0]))
+    pos = pos[order]
+    names = [chr(ord("A") + r) for r in range(len(pos))]
+    xs = spots.x.values - disp[spots.fi.values, 0]
+    ys = spots.y.values - disp[spots.fi.values, 1]
+    labels = np.array([""] * len(spots), dtype=object)
+    for fi, idx in spots.groupby("fi").indices.items():
+        d = np.hypot(xs[idx, None] - pos[None, :, 0], ys[idx, None] - pos[None, :, 1])
+        taken_s, taken_k = set(), set()
+        for flat in np.argsort(d, axis=None):
+            i, k = np.unravel_index(flat, d.shape)
+            if d[i, k] >= gate:
+                break
+            if i in taken_s or k in taken_k:
+                continue
+            labels[idx[i]] = names[k]
+            taken_s.add(i)
+            taken_k.add(k)
+    return labels, dict(zip(names, map(tuple, pos)))
 
 
 # --------------------------------------------------------------------------
@@ -172,7 +218,7 @@ def fit_drift(obs: pd.DataFrame, t_min, defects, lam, weights=None, huber=HUBER,
 
 
 def block_cv(obs, t_min, defects, lam, nfold=6, seeds=(0, 1, 2, 3), huber_c=1.0):
-    """Huber loss (c = 1 nm) of held-out spots when whole (dataset, bias) groups are left out."""
+    """Huber loss (scale huber_c, nm) of held-out spots when whole (dataset, bias) groups are left out."""
     grp = obs.dataset.astype(str) + "_" + obs.bias.round(2).astype(str)
     ug = grp.unique()
     losses, meds = [], []
@@ -200,9 +246,10 @@ def bootstrap(obs, t_min, defects, lam, n_boot=200, seed=0):
     return np.std(ds, axis=0)
 
 
-def estimate(spots: pd.DataFrame, t_min, vmin=DRIFT_VMIN, lam=None, n_boot=200, log=print):
+def estimate(spots: pd.DataFrame, t_min, vmin=DRIFT_VMIN, lam=None, n_boot=200, huber_c=1.0, log=print):
     """Full drift estimate from labelled spots (column `defect`).
 
+    huber_c (nm) is the scale of the cross-validation loss (about 0.12 L).
     Returns dict with d, sd, s, p (dict id -> sample position), lam, cv (table),
     used (boolean per spot), res (per spot, all spots incl. unused), defects.
     """
@@ -212,7 +259,7 @@ def estimate(spots: pd.DataFrame, t_min, vmin=DRIFT_VMIN, lam=None, n_boot=200, 
     obs = lab[use].reset_index(drop=True)
     cv = None
     if lam is None:
-        rows = [(lam_, *block_cv(obs, t_min, defects, lam_)) for lam_ in LAM_GRID]
+        rows = [(lam_, *block_cv(obs, t_min, defects, lam_, huber_c=huber_c)) for lam_ in LAM_GRID]
         cv = pd.DataFrame(rows, columns=["lam", "cv_huber_loss", "cv_median_err_nm"])
         lam = float(cv.lam[cv.cv_huber_loss.idxmin()])
         log("drift smoothing by held-out-bias cross-validation:\n" + cv.round(4).to_string(index=False))
