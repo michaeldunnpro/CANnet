@@ -1,17 +1,19 @@
 # TeamCancancanAFM
 Project repo for Problem 1.24 of the AI Microscopy Hackathon '26
 
-## Quick start (`afm.sh`)
+## Quick start (`afm.py`)
 
-Everything runs through one script in the repo root; all output goes to `out/`.
+Everything runs through one Python script in the repo root; all output goes to `out/`. It works the
+same on Windows, macOS and Linux (no bash needed; on Windows use `py afm.py ...` or `python afm.py ...`).
+`run`, `map` and `clean` never need PyTorch; only `train` and `run --torch` do.
 
 ```bash
-./afm.sh run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 1 (or: run 1); numpy only
-./afm.sh run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
-./afm.sh run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
-./afm.sh train               # synthetic training data (once) + U-Net training (needs PyTorch)
-./afm.sh clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
-./afm.sh help                # all options and settings
+python afm.py run "Dataset 1"     # U-Net spots for the folder Datasets/Dataset 1 (or: run 1); numpy only
+python afm.py run 1 --gaussian    # also the full Gaussian fits (about 30 s more per dataset)
+python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
+python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
+python afm.py clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
+python afm.py help                # all options and settings
 ```
 
 `out/` is split by dataset (the folder name in `Datasets/`, spaces as underscores):
@@ -26,7 +28,7 @@ out/
   train/      synthetic training data and trained U-Net runs (weights.pt and weights.npz)
 ```
 
-Use your own trained weights with `WEIGHTS=out/train/<run>/weights.npz ./afm.sh run "Dataset 2"`.
+Use your own trained weights with `python afm.py run "Dataset 2" --weights out/train/<run>/weights.npz`.
 Extra flags after the dataset go to `unet/predict.py`.
 To analyse a new dataset, put its folder of `.ibw` files in `Datasets/` and run it by name.
 
@@ -40,7 +42,7 @@ uncertainty and a `track_id` that follows the same defect through the sweep (`un
 See [unet/README.md](unet/README.md).
 
 ```bash
-python unet/predict.py 2       # same as the U-Net part of ./afm.sh run 2
+python unet/predict.py 2       # same as the U-Net part of python afm.py run 2
 ```
 
 ## Gaussian blob fitting (`gaussian/`)

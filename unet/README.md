@@ -12,7 +12,7 @@ in 16 min instead of 39.5 min with the same accuracy within seed noise: faint-sp
 false spots per image 0.762 vs 0.768, D2 single-frame hits 134 vs 131 of 164, D2 border IoU 0.85
 vs 0.88. The bundled weights are seed 0 of that setting, trained with the study's trainer
 (`unet_lite/train.py`, branch `claude/unet-lite`: same data, loss and schedule as `train.py` here). Against the previous bundled weights on
-`./afm.sh run`: both defects tracked at 31/30 (was 29/29) of 41 biases in D1 and 35/35 (was 33/32)
+`python afm.py run`: both defects tracked at 31/30 (was 29/29) of 41 biases in D1 and 35/35 (was 33/32)
 in D2; median IoU with the half-max spots 0.851 / 0.855 (was 0.786 / 0.782). The old model:
 `--base 16 --sched cosine --lr 2e-3`.
 
@@ -24,16 +24,16 @@ they are in the git history before this change.)
 ## Train
 
 ```bash
-./afm.sh train                                     # packages, data (once) and training
-FP_WEIGHT=10 SEED=1 ./afm.sh train                 # with the false-spot penalty, another seed
-EPOCHS=40 DEVICE=mps ./afm.sh train --batch 32     # extra flags go to unet/train.py
-./afm.sh train --base 16 --sched cosine --lr 2e-3  # the earlier, full-width model
+python afm.py train                                      # packages, data (once) and training
+python afm.py train --fp-weight 10 --seed 1              # with the false-spot penalty, another seed
+python afm.py train --epochs 40 --device mps --batch 32  # other flags go to unet/train.py
+python afm.py train --base 16 --sched cosine --lr 2e-3   # the earlier, full-width model
 ```
 
-`./afm.sh train` (repo root) installs missing packages, runs `synthetic/sort_spots.py` and
+`python afm.py train` (repo root) installs missing packages, runs `synthetic/sort_spots.py` and
 `synthetic/make_synthetic.py --sweep 3` once into `out/train/synthetic/` (D2 held out for
-validation), then trains into `out/train/unet_k3_fp<weight>_s<seed>/`. Settings it reads from the
-environment: `EPOCHS`, `SEED`, `FP_WEIGHT`, `DEVICE`, `N_TRAIN`, `N_VAL`, `SWEEP_K`, `FORCE_DATA=1`,
+validation), then trains into `out/train/unet_k3_fp<weight>_s<seed>/`. Settings, as flags or
+environment variables: `--epochs`/`EPOCHS`, `--seed`/`SEED`, `--fp-weight`/`FP_WEIGHT`, `--device`/`DEVICE`, `--n-train`/`N_TRAIN`, `--n-val`/`N_VAL`, `--sweep-k`/`SWEEP_K`, `--force-data`/`FORCE_DATA=1`,
 `PYTHON`.
 
 Check that it is the sweep model: training prints `unet: 486,553 parameters, 3 input channel(s)`
@@ -44,10 +44,10 @@ Check that it is the sweep model: training prints `unet: 486,553 parameters, 3 i
 ## Predict
 
 ```bash
-./afm.sh run "Dataset 2"                                   # bundled weights, numpy
-WEIGHTS=out/train/unet_k3_fp0_s0/weights.npz ./afm.sh run 2 --per-frame
-./afm.sh run 2 --torch --device mps                        # PyTorch on Apple Metal
-python unet/predict.py 2                                   # the same as ./afm.sh run 2
+python afm.py run "Dataset 2"                                   # bundled weights, numpy
+python afm.py run 2 --per-frame --weights out/train/unet_k3_fp0_s0/weights.npz
+python afm.py run 2 --torch --device mps                        # PyTorch on Apple Metal
+python unet/predict.py 2                                   # the same as python afm.py run 2
 ```
 
 Prediction backends (`--backend`, default `numpy`):
@@ -59,7 +59,7 @@ Prediction backends (`--backend`, default `numpy`):
 - `torch`: the PyTorch model from `.pt` weights, on CPU, CUDA or Apple Metal (`--device`).
 
 `python unet/export_numpy.py <weights.pt> --check` converts trained weights to `.npz` (and
-compares both outputs); `./afm.sh train` does this after training, and the numpy backend also
+compares both outputs); `python afm.py train` does this after training, and the numpy backend also
 converts a `.pt` you pass with `--weights` if PyTorch is installed.
 
 The neighbouring frames are found in the dataset automatically. Output, in
