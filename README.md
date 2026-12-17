@@ -28,7 +28,7 @@ in a similar fashion. Output files are output into the `out` folder and are labe
 ```bash
 python afm.py train
 ```
-assuming pytorch is installed. Training is performed out of the training `folder`.
+assuming pytorch is installed. Training is performed out of the folder `training` by default.
 
 
 
