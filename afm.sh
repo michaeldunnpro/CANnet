@@ -7,6 +7,8 @@
 #   ./afm.sh run 1 --torch            # predict with PyTorch instead (GPU / Metal: add --device mps)
 #   ./afm.sh run "Dataset 2" --per-frame --threshold 0.6   # extra flags go to unet/predict.py
 #   WEIGHTS=out/train/unet_k3_fp10_s0/weights.npz ./afm.sh run "Dataset 2"   # your own weights
+#   ./afm.sh map 1 2                  # one drift model + "true" defect areas for datasets recorded
+#                                     # on the same scan window (Dataset 1 + 2) -> out/defect_map/
 #   ./afm.sh train                    # synthetic data (once) + U-Net training
 #   FP_WEIGHT=10 SEED=1 EPOCHS=40 DEVICE=mps ./afm.sh train --batch 32
 #   ./afm.sh clean "Dataset 1"        # delete out/Dataset_1
@@ -19,6 +21,7 @@
 #   out/<dataset>/quant/    numbers: spots.csv, background.csv, tracks.csv (U-Net);
 #                           gaussian_fits.csv with --gaussian
 #   out/train/              synthetic training data and trained U-Net runs
+#   out/defect_map/<Dataset_1+Dataset_2>/{images,quant}   from `map` (see defect_map/README.md)
 # <dataset> is the folder name in Datasets/ with spaces as underscores ("Dataset 1" -> Dataset_1).
 #
 # Settings read from the environment:
@@ -97,6 +100,21 @@ cmd_run() {
   echo "done: figures in $out/images, numbers in $out/quant"
 }
 
+cmd_map() {
+  [ $# -ge 1 ] || usage 1
+  local dirs=() rest=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --*) rest+=("$@"); break ;;
+      *) dirs+=("$(dataset_dir "$1")") ;;
+    esac
+    shift
+  done
+  check_packages
+  echo "== defect map: ${dirs[*]}"
+  "$PYTHON" defect_map/run_map.py "${dirs[@]}" ${rest[@]+"${rest[@]}"}
+}
+
 cmd_train() {
   local SWEEP_K=${SWEEP_K:-3} EPOCHS=${EPOCHS:-20} SEED=${SEED:-0} FP_WEIGHT=${FP_WEIGHT:-0}
   local DEVICE=${DEVICE:-auto} N_TRAIN=${N_TRAIN:-2000} N_VAL=${N_VAL:-200} FORCE_DATA=${FORCE_DATA:-0}
@@ -154,6 +172,7 @@ cmd_clean() {
 mkdir -p out
 case "${1:-}" in
   run) shift; cmd_run "$@" ;;
+  map) shift; cmd_map "$@" ;;
   train) shift; cmd_train "$@" ;;
   clean) shift; cmd_clean "$@" ;;
   -h|--help|help|"") usage 0 ;;
