@@ -1,29 +1,28 @@
 #!/usr/bin/env python3
 """One entry point for the project. Works on Windows, macOS and Linux; run from anywhere:
 
-  python afm.py run "Dataset 1"          # U-Net spots for training/Dataset 1 (numpy, no PyTorch needed)
+  python afm.py run "Dataset 1"          # U-Net spots for Dataset 1 (numpy, no PyTorch needed)
   python afm.py run 1                    # same (a dataset number works too)
   python afm.py run 1 --torch            # predict with PyTorch instead (GPU / Metal: add --device mps)
   python afm.py run "Dataset 2" --per-frame --threshold 0.6   # extra flags go to unet/predict.py
-  python afm.py run 2 --weights out/train/unet_k3_fp10_s0/weights.npz       # your own weights
+  python afm.py run 2 --weights out/train/unet_k3_fp0_s0/weights.npz        # your own weights
   python afm.py run 2 --no-halo          # spot (core) model alone, without the halo model
   python afm.py map 1 2                  # one drift model + "true" defect areas for datasets recorded
                                          # on the same scan window (Dataset 1 + 2) -> out/defect_map/
   python afm.py map 3 4                  # same for the 10 nm zooms (any zoom the U-Net works at)
   python afm.py train                    # synthetic data (once) + U-Net training on training/
-  python afm.py train --fp-weight 10 --seed 1 --epochs 40 --device mps --batch 32
+  python afm.py train --seed 1 --epochs 40 --device mps --batch 32
   python afm.py train --target halo      # the halo model (regions out to 10 % of each spot's peak)
   python afm.py clean "Dataset 1"        # delete out/Dataset_1
   python afm.py clean                    # delete every dataset's results (keeps out/train)
   python afm.py clean --all              # also delete out/train (synthetic data, trained models)
 
-Layout of out/:
-  out/<dataset>/images/   figures: U-Net overlay per bias (with the half-max comparison
-                          contours), overview_*.png
+Layout of out/ (every file is described in out/README.md):
+  out/<dataset>/images/   figures: U-Net overlay per bias, overview_*.png
   out/<dataset>/quant/    numbers: spots.csv, background.csv, tracks.csv
   out/train/              synthetic training data and trained U-Net runs
-  out/defect_map/<Dataset_1+Dataset_2>/{images,quant}   from `map` (see defect_map/README.md)
-<dataset> is the folder name in datasets/ with spaces as underscores ("Dataset 1" -> Dataset_1).
+  out/defect_map/<Dataset_1+Dataset_2>/{images,quant}   from `map`
+<dataset> is the dataset's folder name with spaces as underscores ("Dataset 1" -> Dataset_1).
 
 Datasets: every folder of .ibw files in training/ or datasets/ can be named by `run`,
 `map` and `clean` (by folder name or number). `train` cuts spots and backgrounds only from the
@@ -36,8 +35,8 @@ Settings (environment variables still work; the flags are easier on Windows):
           the halo model (bundled unet/weights/unet_halo_sweep.npz, or --halo-weights) runs too:
           spots without halo support are dropped and halos are left out of the background
           (--no-halo: spots only; --halo-support 0: keep every spot, halos still shape the background)
-  train   EPOCHS / --epochs (20), SEED / --seed (0), FP_WEIGHT / --fp-weight (0 = off; 10
-          recommended), DEVICE / --device (auto|mps|cuda|cpu), SWEEP_K / --sweep-k (3),
+  train   EPOCHS / --epochs (20), SEED / --seed (0),
+          DEVICE / --device (auto|mps|cuda|cpu), SWEEP_K / --sweep-k (3),
           N_TRAIN / --n-train (2000), N_VAL / --n-val (200), FORCE_DATA=1 / --force-data to
           rebuild the synthetic data, TARGET / --target (core = spots, halo = halo model);
           other flags go to unet/train.py
@@ -280,7 +279,7 @@ def cmd_clean(args):
     if args and args[0] == "--all":
         print("removing out/ contents (results, synthetic data, trained models)")
         for p in OUT.iterdir():
-            if p.name != ".gitkeep":
+            if p.name not in (".gitkeep", "README.md"):
                 remove(p)
         for p in list(ROOT.rglob("__pycache__")):
             if p.is_dir() and DATASETS not in p.parents:
@@ -292,7 +291,7 @@ def cmd_clean(args):
     else:
         print("removing every dataset's results in out/ (out/train kept; --all removes it too)")
         for p in OUT.iterdir():
-            if p.name not in (".gitkeep", "train"):
+            if p.name not in (".gitkeep", "README.md", "train"):
                 remove(p)
 
 

@@ -7,7 +7,7 @@
     python unet/predict.py 2 --per-frame --bias -0.8 -1.5
     python unet/predict.py 1 --threshold 0.6                  # fewer stray regions
 
-(python afm.py run "Dataset 2" runs this and the Gaussian fit together.)
+(python afm.py run "Dataset 2" runs this; outputs are described in out/README.md.)
 
 Two models run on every image when the halo model is available (bundled
 unet/weights/unet_halo_sweep.npz, or --halo-weights; --no-halo turns it off):

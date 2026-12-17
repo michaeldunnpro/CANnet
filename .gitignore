@@ -1,6 +1,7 @@
-# all generated output lives in out/ (see afm.py)
+# all generated output lives in out/ (see afm.py and out/README.md)
 out/*
 !out/.gitkeep
+!out/README.md
 __pycache__/
 runs/
 # older output folders, from before out/

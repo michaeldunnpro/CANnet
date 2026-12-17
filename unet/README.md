@@ -1,172 +1,166 @@
-# Neighbouring-bias ("sweep") U-Net
+# U-Nets: training, prediction and tracking
 
-A U-Net that sees each image together with the frames at the neighbouring biases of the same
-sweep: bias − 0.1 V, bias and bias + 0.1 V as three input channels. The defects do not move
-between biases, so the neighbours add evidence at faint biases. On held-out D2 the bundled model
-finds the two defects in 135 of 164 single frames, against 115–118 for the single-frame model.
+Two U-Nets of the same design run on every image. Each sees the image together with the frames
+at the neighbouring biases of the same sweep (bias − 0.1 V, bias, bias + 0.1 V). The defects
+do not move between biases, so the neighbours add evidence where a spot is faint.
 
-Since 2026-12-17 the network is half as wide as before (channels 8-16-32-64-128, 486,553
-parameters instead of 1,942,577) and trains with a one-cycle learning rate (peak 6e-3, no
-false-spot penalty). In the compact U-Net study (3 seeds per setting, 1 CPU thread) this trained
-in 16 min instead of 39.5 min with the same accuracy within seed noise: faint-spot recall at 0.25
-false spots per image 0.762 vs 0.768, D2 single-frame hits 134 vs 131 of 164, D2 border IoU 0.85
-vs 0.88. The bundled weights are seed 0 of that setting, trained with the study's trainer
-(`unet_lite/train.py`, branch `claude/unet-lite`: same data, loss and schedule as `train.py` here). Against the previous bundled weights on
-`python afm.py run`: both defects tracked at 31/30 (was 29/29) of 41 biases in D1 and 35/35 (was 33/32)
-in D2; median IoU with the half-max spots 0.851 / 0.855 (was 0.786 / 0.782). The old model:
-`--base 16 --sched cosine --lr 2e-3`.
+- The **core** model (`weights/unet_spots_sweep.*`) segments each spot's half-max region.
+- The **halo** model (`weights/unet_halo_sweep.npz`) segments the wider region where the spot's
+  profile is still at least 10 % of its peak.
 
-This is the repository's U-Net: training, prediction and the trained weights all live in this
-folder. It uses `synthetic/` to make the training data and `gaussian/gaussian_fit.py` /
-`synthetic/common.py` to read the `.ibw` files. (The earlier numpy U-Net and the single-frame PyTorch U-Net were removed;
-they are in the git history before this change.)
+Both are trained only on synthetic data (see [synthetic/README.md](../synthetic/README.md)) and
+run in numpy at prediction time, so PyTorch is needed only for training.
+
+## Architecture (`model.py`, mirrored in `numpy_unet.py`)
+
+```mermaid
+flowchart LR
+    X["input 3×128×128<br/>frames at V−0.1, V, V+0.1"] --> E0
+    subgraph enc [encoder: conv block, then 2×2 max-pool]
+        direction TB
+        E0["8×128×128"] --> E1["16×64×64"] --> E2["32×32×32"] --> E3["64×16×16"]
+    end
+    E3 --> B["bottleneck<br/>128×8×8"] --> D3
+    subgraph dec [decoder: 2×2 up-conv, concat skip, conv block]
+        direction BT
+        D3["64×16×16"] --> D2["32×32×32"] --> D1["16×64×64"] --> D0["8×128×128"]
+    end
+    D0 --> H["1×1 conv<br/>logits 1×128×128"]
+    E0 -. skip .-> D0
+    E1 -. skip .-> D1
+    E2 -. skip .-> D2
+    E3 -. skip .-> D3
+```
+
+- **Conv block:** two rounds of 3×3 conv (no bias) → GroupNorm(8) → LeakyReLU(0.01).
+- **Down and up:** 2×2 max-pool down; 2×2 stride-2 transposed conv up; skips are concatenated.
+- **Size:** widths 8-16-32-64-128 (`BASE_CHANNELS = 8`, `DEPTH = 4` in `config.py`), 486,553
+  parameters.
+- **Input:** a 256 px scan is 2×2-binned to 128 px (`BIN = 2`). Each frame has its median
+  subtracted and is divided by its pixel noise.
+- **Core vs halo:** identical networks. Only the training labels and the use of their output
+  differ.
 
 ## Train
 
 ```bash
-python afm.py train                                      # packages, data (once) and training
-python afm.py train --target halo                        # the halo model (see below)
-python afm.py train --fp-weight 10 --seed 1              # with the false-spot penalty, another seed
-python afm.py train --epochs 40 --device mps --batch 32  # other flags go to unet/train.py
-python afm.py train --base 16 --sched cosine --lr 2e-3   # the earlier, full-width model
+python afm.py train                                      # synthetic data (once), then training
+python afm.py train --target halo                        # the halo model
+python afm.py train --epochs 40 --seed 1 --device mps    # other flags go to unet/train.py
+python unet/train.py --train <dir> --val <dir>           # data already made
 ```
 
-`python afm.py train` (repo root) installs missing packages, runs `synthetic/sort_spots.py` and
-`synthetic/make_synthetic.py --sweep 3` once into `out/train/synthetic/` (D2 held out for
-validation), then trains into `out/train/unet_k3_fp<weight>_s<seed>/`. Settings, as flags or
-environment variables: `--epochs`/`EPOCHS`, `--seed`/`SEED`, `--fp-weight`/`FP_WEIGHT`, `--device`/`DEVICE`, `--n-train`/`N_TRAIN`, `--n-val`/`N_VAL`, `--sweep-k`/`SWEEP_K`, `--force-data`/`FORCE_DATA=1`,
-`PYTHON`.
+`python afm.py train` installs missing packages, builds the synthetic data in
+`out/train/synthetic/` and trains into `out/train/unet_k3_fp0_s<seed>/` (`unet_halo_...` for the
+halo model). It then exports the weights to numpy with `export_numpy.py --check`. Settings, as
+flags or environment variables:
 
-Check that it is the sweep model: training prints `unet: 486,553 parameters, 3 input channel(s)`
-(the single-frame model has 1), and `--sweep` data is required, so it cannot fall back silently.
-`config.py` holds the defaults: `BASE_CHANNELS = 8`, `LR = 6e-3`, `LR_SCHEDULE = "onecycle"`
-(30 % linear warm-up, then cosine down to 1/1000 of the peak), 20 epochs, batch 16.
+- `--epochs`/`EPOCHS`, `--seed`/`SEED`, `--device`/`DEVICE`
+- `--n-train`/`N_TRAIN`, `--n-val`/`N_VAL`, `--sweep-k`/`SWEEP_K`
+- `--target`/`TARGET`, `--force-data`/`FORCE_DATA=1` (rebuild the synthetic data)
+
+Defaults live in `config.py`:
+
+- 20 epochs × 125 steps, batch 16.
+- Loss: BCE (spot pixels weighted 2) + soft Dice.
+- Optimiser: AdamW with a one-cycle learning rate (30 % warm-up to 6e-3, then cosine down to
+  1/1000).
+- `weights.pt` is the epoch with the best validation Dice among epochs with ≤ 0.5 false
+  regions per validation image.
+
+Training prints `unet: 486,553 parameters, 3 input channel(s)`. It needs `--sweep` data, so it
+cannot silently fall back to single frames.
 
 ## Predict
 
 ```bash
-python afm.py run "Dataset 2"                                   # bundled weights, numpy
+python afm.py run "Dataset 2"                                    # bundled weights, numpy
 python afm.py run 2 --per-frame --weights out/train/unet_k3_fp0_s0/weights.npz
-python afm.py run 2 --torch --device mps                        # PyTorch on Apple Metal
-python unet/predict.py 2                                   # the same as python afm.py run 2
+python afm.py run 2 --torch --device mps                         # PyTorch, e.g. on Apple Metal
+python afm.py run 2 --no-halo                                    # core model alone
 ```
 
-Prediction backends (`--backend`, default `numpy`):
+`afm.py run` calls `predict.py`. For each bias it:
 
-- `numpy`: `numpy_unet.py` runs the forward pass with numpy alone, from `.npz` weights
-  (`weights/unet_spots_sweep.npz` is the bundled model). No PyTorch needed. On datasets 1 and 2
-  its probability maps differ from PyTorch's by at most 1.4e-6, and `spots.csv`,
-  `background.csv` and `tracks.csv` are identical.
-- `torch`: the PyTorch model from `.pt` weights, on CPU, CUDA or Apple Metal (`--device`).
+1. Averages Trace, Retrace and both frames, then line-flattens the result (`--per-frame` keeps
+   the frames separate).
+2. Stacks the image with its neighbouring biases, bins it and normalises it. It averages the
+   prediction over 4 flips, then upsamples it ×2.
+3. Takes spots from the core probability by hysteresis: a seed pixel ≥ 0.5, grown over pixels
+   ≥ 0.3, at least 20 px.
+4. Keeps a spot only if at least 90 % of it lies inside a halo region (`--halo-support`). Rejected
+   spots are drawn orange.
+5. Measures each spot's size, position and mean current.
+6. Measures the background current outside every spot (grown by `--bg-margin-px`, default 3) and
+   every halo.
+7. Tracks the spots across biases (below).
 
-`python unet/export_numpy.py <weights.pt> --check` converts trained weights to `.npz` (and
-compares both outputs); `python afm.py train` does this after training, and the numpy backend also
-converts a `.pt` you pass with `--weights` if PyTorch is installed.
+**Uncertainties.** `unc_total = sqrt(noise² + repeat²)`, made of two parts:
 
-The neighbouring frames are found in the dataset automatically. Output, in
-`out/<dataset>/` (CSV files in `quant/`, figures in `images/`):
+- *Noise:* pixel noise and line streaks, measured on half the Trace − Retrace map.
+- *Repeat:* the standard error of the same mean over the frames at that bias. It is 0 with
+  `--per-frame`.
 
-- `spots.csv`: one row per spot with `image`, `source`, `bias`, `track_id`, `x_nm`, `y_nm`, `area_nm2`,
-  `eq_diam_nm` (diameter of the circle with the same area), `halo_eq_diam_nm` (the same for its
-  halo, with the halo model), `mean_current_nA`, `unc_total_nA`, and the image's `background_nA`,
-  `unc_total_background_nA`.
-- `background.csv`: one row per image, also images without spots: the mean current outside all
-  detected spots (each spot grown by `--bg-margin-px`, default 3) and all halo regions, its
-  total uncertainty, the fraction of the image it covers, and `n_rejected` (spots dropped for
-  lack of halo support).
-- Uncertainties: each `unc_total` is two components added in quadrature,
-  `sqrt(noise² + repeat²)`. *Noise* is pixel noise and scan-line streaks within the image,
-  measured on the half Trace − Retrace map (spots: the region moved to 64 random places;
-  background: each scan line one independent sample). *Repeat* is the frame-to-frame
-  repeatability: the same mean taken in each of the frames at that bias (two runs), standard
-  error `std / sqrt(n)`, i.e. half their difference for two frames. Repeat is 0 with
-  `--per-frame`. Only the total is written.
-- `tracks.csv`: one row per track (the same defect followed through the sweep): `source`,
-  `track_id`, number of images it was detected in, bias range, median position and size.
-- Tracking (`tracking.py`), per dataset. First a baseline: the images whose spots agree best
-  with each other (spots agree when their circles of radius `eq_diam_nm / 2` overlap) fix the
-  number of defects and where they are; the most typical of them is the starting point. Walking
-  out from it in bias, each spot is paired with a defect (circles overlap, closest pairs win by
-  Hungarian assignment); a left-over spot within 2 x (r_spot + r_defect) of a defect is a piece
-  of it (a defect that comes out split, such as the ring at -2 V on a close-up) and gets its
-  track id, so one defect can have several rows in an image. Other spots become a new defect only
-  if they persist in a quarter of the images with spots; otherwise they get `track_id` 0 (not a
-  defect). Datasets 3 and 4 give one track each (were 4 and 5), Datasets 1 and 2 two each (one
-  stray spot at +0.7 V in D2 is now 0). `--track-mode sequential` gives the old step-by-step
-  linker; `--track-gate-scale` (default 1: circles touch) and `--track-max-gap` as before.
-  Re-track an existing file with `python unet/tracking.py out/Dataset_1/quant/spots.csv`
-  (`--merge-scale`, `--new-min-frac`, `--mode`). Ids are per dataset.
-- overlays per image and per dataset.
+**Backends.** `--backend numpy` (default) runs `numpy_unet.py` on `.npz` weights.
+`--torch` uses PyTorch on CPU, CUDA or Metal. The two differ by ≤ 1.4e-6 in probability and give
+identical CSVs. `export_numpy.py <weights.pt> --check` converts a `.pt` file to `.npz`. The numpy
+backend also does this itself when PyTorch is installed.
 
-## Core and halo models
+Outputs (`spots.csv`, `background.csv`, `tracks.csv`, figures) are described in
+[out/README.md](../out/README.md).
 
-Two U-Nets of the same design run side by side on every image (since 2026-12-17, branch
-`claude/core-halo`):
+### What the halo model adds
 
-- the **core** model (`weights/unet_spots_sweep.*`): the half-max region of each spot, as before;
-- the **halo** model (`weights/unet_halo_sweep.npz`, `train.py --target halo`): the wider region
-  where a spot's current is still at least 10 % of its peak contrast (current less than 90 % of
-  the way back to the background), from the `halos` labels of `make_synthetic.py --halo-level 0.1`.
+`halo_eval.py` scores a halo model together with the core model. The bundled pair gives:
 
-`predict.py` combines them in two ways:
+| | core alone | core + halo (support 0.9) |
+|---|---|---|
+| synthetic validation: false regions per image | 0.30 | 0.073 |
+| 82 single D2 frames: defect hits of 164 / regions off the defects | 135 / 17 | 130 / 4 |
+| spot-tail pixels (10–50 % of peak) counted as background | 72 % | 15 % |
 
-1. **False-spot rejection.** A core region is kept only if at least `--halo-support` (default 0.9;
-   0.5 in the first version) of its pixels lie inside a halo region. Rejected regions are drawn orange in the overlays and
-   counted per image in `background.csv` (`n_rejected`).
-2. **Background current.** Every halo region is left out of `background_nA`, besides each spot
-   grown by `--bg-margin-px`, so the spot tails no longer pull the background towards the spot
-   current. `spots.csv` gains `halo_eq_diam_nm` (equivalent diameter of the halo around the spot).
+The core alone cannot reach that false-alarm rate at any threshold. Halos are somewhat small for
+real tails: 25–26 nm for defect A, where the real 10 % contour is 29–32 nm.
 
-`--no-halo` runs the core model alone (old output); `--halo-support 0` keeps every spot but still
-leaves the halos out of the background; `--halo-weights` takes your own halo model.
+## Tracking (`tracking.py`)
 
-The bundled halo model was trained on exactly the images of the bundled core model (the halo
-labels do not change the images), 20 epochs one-cycle, seed 0, best validation Dice (epoch 11:
-halo Dice 0.81). Brief first run, one seed; `python unet/halo_eval.py --halo <weights>` scores a
-halo model with the core model (`out/train/halo/halo_eval_support.csv` on the training machine):
+`predict.py` gives every spot a `track_id`, so that one defect can be followed through the sweep.
+Each dataset is tracked on its own, and each spot is treated as a circle with the spot's area.
 
-| | core alone | core + halo, support 0.9 (default) | support 0.5 |
-|---|---|---|---|
-| synthetic D2 validation: false regions per image | 0.30 | 0.073 | 0.12 |
-| recall / faint recall (depth < 4) | 0.896 / 0.755 | 0.873 / 0.706 | 0.878 / 0.715 |
-| faint recall at 0.25 / 0.1 false regions per image | 0.748 / never reached | 0.706 / 0.706 | 0.724 / 0.708 |
-| spot-tail pixels (10–50 % of peak) counted as background | 72 % | 15 % | 15 % |
-| 82 single D2 frames: defect hits of 164 / regions off the defects | 135 / 17 | 130 / 4 | 130 / 7 |
-| same, core alone with the seed threshold raised to 0.8–0.95 | 132–134 / 10 | | |
-| Dataset 1 / 2 per bias: hits of 82, off-defect regions | 61 / 0, 69 / 8 | 60 / 0, 68 / 1 | 61 / 0, 68 / 3 |
+1. **Baseline.** Two images agree on a spot when their circles overlap. Spots are paired one to
+   one by Hungarian assignment. The image that agrees best with all the others, together with
+   the images that agree with it fully, fixes the number of defects and their median position
+   and size. Images with split or false spots agree poorly and drop out by themselves.
+2. **Walk out in bias.** Starting at that image, each image's spots are paired with the defects.
+   A defect follows its spot (slow drift) only when that spot is alone, of similar size and close
+   by. A left-over spot within 2 × (r_spot + r_defect) of a defect is a *piece* of it and gets
+   its id, so one defect can have several rows in one image.
+3. **Everything else** becomes a new defect only if it is seen in at least a quarter of the
+   images with spots. Otherwise it gets `track_id` 0 (not a defect).
 
-So on synthetic data the filter mostly moves the operating point (faint recall at 0.25 false per
-image is within seed noise of the core alone), but it reaches false-alarm rates the core model
-cannot reach at any threshold, and on the real D2 frames it removes confident false regions that
-a higher threshold keeps. With support 0.9, `python afm.py run 2` drops 8 of 77 spots: all four
-detections of the stray in the bright upper-right region (−2.0 to −1.8 V and +0.3 V; 0.5 kept
-two), 2 tiny regions at +1.8/+2.0 V, a 34 nm blob at +0.1 V, and defect A at +0.1 V (contrast
-nearly zero there); in Dataset 1 it drops one detection of defect A, at −0.6 V. Leaving the halos out raises the +V background current by a
-median 12 pA (D1) / 4 pA (D2), up to 54 pA, against a background uncertainty of about 30 pA.
-Median halo diameter on the real defects: A 24.7–26.2 nm, B 15.3–16.6 nm (cores 10 and 7 nm); the
-real 10 % contour from the radial profile is 29–32 nm (A) and 18–19 nm (B), so the halo is
-somewhat small for real tails (the real-spot templates are cut out too tightly, see
-`synthetic/README.md`). A 25 % halo model was also tried: about the same rejection (D2 frames 132
-hits, 6 off) with smaller halos (median 14 nm over both defects, against 17–18 nm).
+Datasets 1 and 2 give two defects each, and Datasets 3 and 4 give one. Options:
+
+- `--track-mode sequential` uses the older step-by-step linker.
+- `--track-gate-scale` and `--track-max-gap` tune the matching.
+- `python unet/tracking.py out/Dataset_1/quant/spots.csv` re-tracks an existing file, with
+  `--merge-scale`, `--new-min-frac` and `--mode`.
+
+Tracking across frames of a whole session, with a drift model, is in
+[defect_map/README.md](../defect_map/README.md).
 
 ## Files
 
 | File | Contents |
 |---|---|
-| `config.py` | device, data folders, `SWEEP_K`, `FP_WEIGHT`, `FP_WINDOW`, training and prediction settings |
-| `train.py` | training (always sweep input; `--fp-weight`, `--fp-window`, `--sweep-k`, `--seed`, ...) |
-| `losses.py` | BCE + Dice, Tversky, and `false_spot_penalty` |
-| `predict.py` | inference on real sweeps with neighbour lookup, core + halo models, overlays, `spots.csv` |
-| `halo_eval.py` | scores a halo model together with the core model (synthetic validation, Dataset 1/2, D2 frames) |
-| `data.py`, `model.py` | shard loading, U-Net, build / save / load |
-| `weights/unet_spots_sweep.pt` | trained 3-frame model (half width, 20 epochs one-cycle, no penalty, seed 0); `.npz` = numpy export |
-| `weights/unet_halo_sweep.npz` | halo model (`--target halo`, 10 % level, same data and settings, epoch 11 of 20); numpy format, also loads with `--torch` |
-
-## False-spot penalty
-
-`--fp-weight W` adds `W x false_spot_penalty` to the loss. The image is cut into
-`--fp-window` px tiles (16 by default, on the 128 px binned input). Pixels within 3 px of a true
-spot are masked, and the highest probability left in each tile is averaged. A small, faint false
-blob covers few pixels, so per-pixel BCE barely notices it; this term charges it as much as a large
-one. On a trained model the term is about 0.02 against about 0.3 for BCE + Dice, so useful weights
-are roughly 1–20.
+| `config.py` | device, data folders, model, training and prediction defaults |
+| `model.py` | the U-Net, build / save / load |
+| `numpy_unet.py` | the same forward pass in numpy, for `.npz` weights |
+| `data.py` | shard loading, binning, normalisation, flips |
+| `losses.py` | BCE + Dice and Tversky losses |
+| `train.py` | training (`--target core\|halo`, `--epochs`, `--seed`, ...) |
+| `export_numpy.py` | `.pt` → `.npz`, with `--check` |
+| `predict.py` | prediction on real sweeps: both models, currents, overlays, CSVs |
+| `tracking.py` | track ids across biases; also re-tracks a `spots.csv` |
+| `halo_eval.py` | scores a halo model together with the core model |
+| `weights/unet_spots_sweep.{pt,npz}` | bundled core model (20 epochs, seed 0) |
+| `weights/unet_halo_sweep.npz` | bundled halo model (epoch 11 of 20, same data); also loads with `--torch` |

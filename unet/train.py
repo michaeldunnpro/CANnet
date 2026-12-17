@@ -5,7 +5,6 @@ make_synthetic.py --sweep 3. Settings live in config.py; flags override them.
 
     python afm.py train                               # data + training, from the repo root
     python unet/train.py                         # data already made
-    python unet/train.py --fp-weight 10          # add the false-spot penalty
     python unet/train.py --device mps --epochs 40 --seed 1 --out out/train/sweep_s1
 
 At start it prints "N input channel(s)": 3 means the sweep model. The best
