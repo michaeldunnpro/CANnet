@@ -60,6 +60,90 @@ templates and backgrounds only from the folders in `training/` and builds its va
 from the folders in `datasets/`; move a folder between the two and the next `train` rebuilds the
 synthetic data to match (it records the datasets used in `sources.txt`).
 
+## Architecture
+
+Two U-Nets with identical architecture run on every image. The **core** model segments each spot's
+half-max region, and the **halo** model segments the wider region where the spot's profile is still
+at least 10 % of its peak. Both are trained only on synthetic images built from real spots and
+backgrounds, and both run in numpy at prediction time.
+
+### Network (`unet/model.py`, mirrored in `unet/numpy_unet.py`)
+
+```mermaid
+flowchart LR
+    X["input 3×128×128<br/>frames at V−0.1, V, V+0.1"] --> E0
+    subgraph enc [encoder: conv block, then 2×2 max-pool]
+        direction TB
+        E0["8×128×128"] --> E1["16×64×64"] --> E2["32×32×32"] --> E3["64×16×16"]
+    end
+    E3 --> B["bottleneck<br/>128×8×8"] --> D3
+    subgraph dec [decoder: 2×2 up-conv, concat skip, conv block]
+        direction BT
+        D3["64×16×16"] --> D2["32×32×32"] --> D1["16×64×64"] --> D0["8×128×128"]
+    end
+    D0 --> H["1×1 conv<br/>logits 1×128×128"]
+    E0 -. skip .-> D0
+    E1 -. skip .-> D1
+    E2 -. skip .-> D2
+    E3 -. skip .-> D3
+```
+
+- Each box is two blocks of 3×3 conv (no bias) → GroupNorm(8) → LeakyReLU(0.01). Downsampling is
+  2×2 max-pool and upsampling is a 2×2 stride-2 transposed conv. The model has 486,553 parameters.
+- A 256 px scan is 2×2-binned to 128 px before the network (`BIN` in `unet/config.py`). Each frame
+  has its median subtracted and is divided by its pixel noise.
+- The core and halo weights (`unet/weights/unet_{spots,halo}_sweep.npz`) share this architecture.
+  They differ only in their training labels and in how their output is used.
+
+### Prediction (`python afm.py run N` → `unet/predict.py`)
+
+```mermaid
+flowchart TD
+    A[".ibw files"] --> B["average Trace, Retrace and both frames per bias; line-flatten"]
+    B --> C["stack with neighbouring biases; bin, normalise, 4 flips"]
+    C --> CORE["core U-Net"] --> HC["hysteresis 0.5 / 0.3, ≥ 20 px → spots"]
+    C --> HALO["halo U-Net"] --> HH["hysteresis → halo mask"]
+    HC --> F["keep spots ≥ 90 % inside a halo"]
+    HH --> F
+    HH --> BG
+    F --> S["per spot: size, position, mean current ± unc."]
+    F --> BG["background current outside spots and halos"]
+    S --> T["tracking across biases → track_id"]
+    T --> O1[("spots.csv, tracks.csv")]
+    BG --> O2[("background.csv")]
+```
+
+Probabilities are the mean over the 4 flips and are upsampled ×2 back to the scan's resolution.
+Uncertainties combine noise (taken from ½(Trace − Retrace)) and frame-to-frame repeatability.
+Tracking (`unet/tracking.py`) takes the most mutually consistent images as a baseline that fixes
+the defects. `python afm.py map` runs the same two nets on every single frame of a session. It then
+fits one drift path, tracks each defect onto its detections, and stacks the regions into a "true"
+area per defect (see [defect_map/README.md](defect_map/README.md)).
+
+### Training (`python afm.py train`)
+
+```mermaid
+flowchart TD
+    TR["training/ (D1, D3)"] --> SS["sort_spots.py: good spot cut-outs + spot-free backgrounds"]
+    HO["datasets/ (held out)"] --> SS
+    SS --> MT["make_synthetic.py --sweep 3: 2000 stacks from training/"]
+    SS --> MV["make_synthetic.py --sweep 3: 200 stacks from datasets/"]
+    MT --> L["load: bin, normalise; labels = cores, or halos with --target halo"]
+    MV --> L
+    L --> TL["train.py: 20 epochs, batch 16, BCE + Dice, AdamW, one-cycle lr 6e-3"]
+    TL --> W[("weights.pt: best val Dice with ≤ 0.5 false regions/img → weights.npz")]
+```
+
+Each synthetic example is built as follows:
+
+- **Background:** a real spot-free background and its neighbouring-bias backgrounds, cropped and
+  flipped alike, with extra line and white noise.
+- **Spots:** 1–4 real or parametric spots with a random size (about 9–115 px), depth and polarity.
+- **Neighbouring frames:** each spot's depth varies in these frames and sometimes vanishes.
+- **Labels:** the half-max core and the 10 % halo, both taken from each spot's noise-free profile.
+
+The core and halo runs use the same data. `--target` only chooses which labels the loss sees.
+
 ## U-Net spot segmentation (`unet/`)
 
 A U-Net that takes each image with the frames at the neighbouring biases (bias ± 0.1 V) as extra
