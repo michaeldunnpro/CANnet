@@ -49,6 +49,9 @@ frames (164 defect sightings). IoU = median IoU with the half-max regions on Dat
 | Half width, 20 ep cosine | 0.49 M | 191 | 17.2 | 0.760 | 131.0 | 16.0 | 0.869 |
 | Half width, depth 3, 20 ep | 0.12 M | 147 | 14.7 | 0.755 | 131.7 | 19.7 | 0.874 |
 | Quarter width 4-64, 20 ep | 0.12 M | 49 | 10.2 | 0.743 | 128.0 | 18.0 | 0.821 |
+| Quarter width 4-64, 20 ep one-cycle * | 0.12 M | 49 | 9.8 | 0.749 | 131.0 | 18.7 | 0.821 |
+| Eighth width 2-32, 20 ep * | 0.03 M | 13 | 6.5 | 0.641 | 126.0 | 50.0 | 0.620 |
+| Eighth width 2-32, 20 ep one-cycle * | 0.03 M | 13 | 6.6 | 0.690 | 130.3 | 40.3 | 0.764 |
 | Half width, 1 conv/block | 0.24 M | 106 | 9.5 | 0.715 | 128.0 | 18.7 | 0.861 |
 | Half-UNet, 16 ch everywhere | 0.03 M | 146 | 19.8 | 0.701 | 129.0 | 26.7 | 0.818 |
 | Half width, BatchNorm | 0.49 M | 191 | 17.2 | 0.770 | 118.7 | 35.3 | 0.882 |
@@ -61,6 +64,10 @@ frames (164 defect sightings). IoU = median IoU with the half-max regions on Dat
 | Half width, 64 px crops (GroupNorm) | 0.49 M | 191 | 3.9 | never 0.25 fp | 126.0 | 60.3 | 0.592 |
 | Bundled `unet/` model (penalty on) | 1.94 M | 758 | | 0.766 | 129 | 14 | 0.782 |
 
+\* Added 2026-12-17 (`study/jobs_D.txt`) on a slower machine; their minutes are scaled by 0.853, the ratio
+for an identical rerun of the quarter-width seed 0 (10.1 vs 11.8 min, bit-identical results). Eighth width
+breaks down: low recall with a wide seed spread (0.56-0.73) and many false regions on real frames.
+
 Training-step time at 4 threads (batch 16, 128 px; `speed.py --extra`), ms:
 
 | Variant | Default | Channels-last | 64 px crop |
@@ -69,6 +76,7 @@ Training-step time at 4 threads (batch 16, 128 px; `speed.py --extra`), ms:
 | Half width 8-128 | 125 | 106 | 38 |
 | Half width, depth 3 | 117 | 87 | 31 |
 | Quarter width 4-64 | 90 | 65 | 34 |
+| Eighth width 2-32 (re-timed on the slower machine: baseline 374, half 154, quarter 98) | 81 | 52 | 30 |
 | Baseline, depthwise-separable | 276 | 168 | 60 |
 | Baseline, ghost modules | 262 | 234 | 91 |
 | Half width, depthwise-separable | 150 | 94 | 46 |
@@ -81,6 +89,8 @@ Training-step time at 4 threads (batch 16, 128 px; `speed.py --extra`), ms:
   depthwise-separable and ghost convolutions cut FLOPs 2-5x but are not faster
   (ShuffleNet V2's warning, Ma et al. 2018).
 - Fewer epochs cost accuracy for every model; one-cycle recovers part of it.
+- Quarter width (4-64) is the knee: ~10 min, detection kept, borders a bit worse (D2 IoU 0.82).
+  Eighth width (2-32) loses accuracy and saves little time (fixed per-layer costs dominate).
 - 64 px crops break GroupNorm models (statistics differ between crops and whole
   frames); BatchNorm over-detects on real frames (running statistics from
   synthetic data).

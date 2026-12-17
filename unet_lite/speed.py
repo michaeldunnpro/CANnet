@@ -23,6 +23,7 @@ VARIANTS = {
     "baseline": dict(),
     "w8": dict(widths="8,16,32,64,128"),
     "w4": dict(widths="4,8,16,32,64"),
+    "w2": dict(widths="2,4,8,16,32"),
     "w8_d3": dict(widths="8,16,32,64"),
     "w16_d3": dict(widths="16,32,64,128"),
     "const16": dict(widths="16,16,16,16,16"),
