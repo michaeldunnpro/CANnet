@@ -2,10 +2,19 @@
 
 A U-Net that sees each image together with the frames at the neighbouring biases of the same
 sweep: bias − 0.1 V, bias and bias + 0.1 V as three input channels. The defects do not move
-between biases, so the neighbours add evidence at faint biases. On held-out D2 it finds the two
-defects in 126–129 of 164 single frames, against 115–118 for the single-frame model, at the cost
-of looser borders and a few more stray regions (see the "Follow-up" section of the architecture
-study doc).
+between biases, so the neighbours add evidence at faint biases. On held-out D2 the bundled model
+finds the two defects in 135 of 164 single frames, against 115–118 for the single-frame model.
+
+Since 2026-12-17 the network is half as wide as before (channels 8-16-32-64-128, 486,553
+parameters instead of 1,942,577) and trains with a one-cycle learning rate (peak 6e-3, no
+false-spot penalty). In the compact U-Net study (3 seeds per setting, 1 CPU thread) this trained
+in 16 min instead of 39.5 min with the same accuracy within seed noise: faint-spot recall at 0.25
+false spots per image 0.762 vs 0.768, D2 single-frame hits 134 vs 131 of 164, D2 border IoU 0.85
+vs 0.88. The bundled weights are seed 0 of that setting, trained with the study's trainer
+(`unet_lite/train.py`, branch `claude/unet-lite`: same data, loss and schedule as `train.py` here). Against the previous bundled weights on
+`./afm.sh run`: both defects tracked at 31/30 (was 29/29) of 41 biases in D1 and 35/35 (was 33/32)
+in D2; median IoU with the half-max spots 0.851 / 0.855 (was 0.786 / 0.782). The old model:
+`--base 16 --sched cosine --lr 2e-3`.
 
 This is the repository's U-Net: training, prediction and the trained weights all live in this
 folder. It uses `synthetic/` to make the training data and `gaussian/gaussian_fit.py` /
@@ -18,6 +27,7 @@ they are in the git history before this change.)
 ./afm.sh train                                     # packages, data (once) and training
 FP_WEIGHT=10 SEED=1 ./afm.sh train                 # with the false-spot penalty, another seed
 EPOCHS=40 DEVICE=mps ./afm.sh train --batch 32     # extra flags go to unet/train.py
+./afm.sh train --base 16 --sched cosine --lr 2e-3  # the earlier, full-width model
 ```
 
 `./afm.sh train` (repo root) installs missing packages, runs `synthetic/sort_spots.py` and
@@ -26,8 +36,10 @@ validation), then trains into `out/train/unet_k3_fp<weight>_s<seed>/`. Settings 
 environment: `EPOCHS`, `SEED`, `FP_WEIGHT`, `DEVICE`, `N_TRAIN`, `N_VAL`, `SWEEP_K`, `FORCE_DATA=1`,
 `PYTHON`.
 
-Check that it is the sweep model: training prints `unet: 1,942,577 parameters, 3 input channel(s)`
+Check that it is the sweep model: training prints `unet: 486,553 parameters, 3 input channel(s)`
 (the single-frame model has 1), and `--sweep` data is required, so it cannot fall back silently.
+`config.py` holds the defaults: `BASE_CHANNELS = 8`, `LR = 6e-3`, `LR_SCHEDULE = "onecycle"`
+(30 % linear warm-up, then cosine down to 1/1000 of the peak), 20 epochs, batch 16.
 
 ## Predict
 
@@ -85,7 +97,7 @@ The neighbouring frames are found in the dataset automatically. Output, in
 | `losses.py` | BCE + Dice, Tversky, and `false_spot_penalty` |
 | `predict.py` | inference on real sweeps with neighbour lookup, overlays, `spots.csv` |
 | `data.py`, `model.py`, `archs.py` | shard loading, U-Net, save / load |
-| `weights/unet_spots_sweep.pt` | trained 3-frame model (20 epochs, no penalty) |
+| `weights/unet_spots_sweep.pt` | trained 3-frame model (half width, 20 epochs one-cycle, no penalty, seed 0); `.npz` = numpy export |
 
 ## False-spot penalty
 
