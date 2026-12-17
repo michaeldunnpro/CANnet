@@ -34,7 +34,7 @@ assuming pytorch is installed. Training is performed out of the folder `training
 
 ## Example Results
 
-Following are some example tracking, identification results:
+The following are some example tracking, identification results (Dataset 2, excluded from training data):
 
 <table><tr>
 <td valign="top"><img src="figs/tracking_D2.gif" alt="Dataset 2 bias sweep with tracked defects" width="460"></td>
