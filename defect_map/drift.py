@@ -22,6 +22,11 @@ from the other biases). Bias-dependent appearance shifts that both defects share
 cannot be told apart from drift from two opposite sweeps alone, so the drift is
 fitted where the appearance is simple and those shifts are reported instead
 (apparent offsets, visible_regions.csv).
+
+Where each defect is drawn and read in a frame (local_tracks) leans on the U-Net's
+own detection in that frame: the smooth drift path is only the fallback, for frames
+where the defect is not seen, and the per-frame offsets from it (detection jitter,
+the ring-regime shift) fade into those gaps from the nearest frames that see it.
 """
 from __future__ import annotations
 
@@ -31,8 +36,11 @@ from scipy import sparse
 from scipy.sparse.linalg import spsolve
 
 DRIFT_VMIN = -1.45  # V: spots at lower bias are not used to fit the drift
-LAM_GRID = (0.3, 1.0, 3.0, 10.0, 30.0, 100.0)  # (nm/min^2)^-2 smoothing candidates
+LAM_GRID = (0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0)  # (nm/min^2)^-2 smoothing candidates
 HUBER = 2.0  # residuals beyond 2 robust sd get down-weighted
+LOCAL_WEIGHT = 1.0  # how far each frame's track moves from the drift model to its own detection
+LOCAL_FADE_MIN = 1.0  # min: a detection's offset fades back to the drift model over this time
+LOCAL_SIZE = (0.5, 2.0)  # x median size: detections outside this range do not move the track
 
 
 # --------------------------------------------------------------------------
@@ -272,6 +280,61 @@ def bootstrap(obs, t_min, defects, lam, n_boot=200, seed=0):
         cnt = pd.Series(rng.choice(fr, len(fr))).value_counts()
         ds.append(fit_drift(obs, t_min, defects, lam, weights=obs.fi.map(cnt).fillna(0).values)["d"])
     return np.std(ds, axis=0)
+
+
+def local_tracks(spots: pd.DataFrame, disp, p: dict, t_min, gate, weight=LOCAL_WEIGHT,
+                 fade_min=LOCAL_FADE_MIN, size=LOCAL_SIZE):
+    """Per-defect track that leans on the U-Net's own detections, frame by frame.
+
+    The drift model puts defect k at p_k + disp[i] in frame i, the same smooth path
+    for every defect. Where the U-Net sees k in frame i, the local measurement is the
+    area-weighted centre of its region there, together with any unlabelled pieces
+    whose centres lie within `gate` of the drift position (so a defect that comes out
+    split counts as one). The track moves `weight` of the way from the drift model to
+    that measurement (1: onto it, 0: drift model only). Frames that do not see k take
+    the offset interpolated in time between the nearest frames that do, fading back
+    to the drift model as exp(-dt / fade_min), dt the time to the nearest such frame.
+    A measurement whose equivalent diameter lies outside `size` x the median of k's
+    measurements (a stray piece, an oversized blob) does not move the track.
+
+    Returns (track, offset, measured): dicts k -> displacement (nF x 2) to use in
+    place of disp for defect k, its local offset from the drift model (nF x 2), and
+    whether frame i had a measurement that was used (nF bool).
+    """
+    t = np.asarray(t_min, float)
+    nF = len(t)
+    xs, ys = spots.x.values, spots.y.values
+    area = spots.eq_diam_nm.values ** 2
+    lab = spots.defect.values
+    by_frame = spots.groupby("fi").indices
+    track, offset, measured = {}, {}, {}
+    for k, pk in p.items():
+        pred = np.asarray(pk, float)[None, :] + disp
+        off = np.full((nF, 2), np.nan)
+        size_k = np.full(nF, np.nan)
+        for fi, idx in by_frame.items():
+            own = idx[lab[idx] == k]
+            if not len(own):
+                continue
+            free = idx[(lab[idx] == "") & (np.hypot(xs[idx] - pred[fi, 0], ys[idx] - pred[fi, 1]) < gate)]
+            m = np.r_[own, free]
+            w = area[m]
+            off[fi] = (np.sum(w * xs[m]) / w.sum() - pred[fi, 0], np.sum(w * ys[m]) / w.sum() - pred[fi, 1])
+            size_k[fi] = np.sqrt(w.sum())
+        ok = np.isfinite(size_k)
+        if ok.any():
+            med = np.median(size_k[ok])
+            ok &= (size_k >= size[0] * med) & (size_k <= size[1] * med)
+        e = np.zeros((nF, 2))
+        if ok.any() and weight > 0:
+            j = np.flatnonzero(ok)
+            for c in range(2):
+                e[:, c] = np.interp(t, t[j], off[j, c])
+            dt = np.min(np.abs(t[:, None] - t[j][None, :]), axis=1)
+            fade = np.exp(-dt / fade_min) if fade_min > 0 else (dt == 0).astype(float)
+            e *= (weight * fade)[:, None]
+        track[k], offset[k], measured[k] = disp + e, e, ok
+    return track, offset, measured
 
 
 def estimate(spots: pd.DataFrame, t_min, vmin=DRIFT_VMIN, lam=None, n_boot=200, huber_c=1.0, log=print):

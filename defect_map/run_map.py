@@ -18,7 +18,10 @@ confident detections), so it works at any zoom the net can be applied at:
      re-identifies the defects in drift-corrected coordinates and fits again,
   4. for each defect, stacks the U-Net region it shows at every bias into a
      membership map and a "true" area (truearea.py),
-  5. draws that true area onto every frame at its drifted position (also at the
+  5. tracks each defect frame by frame: onto the U-Net's own detection where the
+     frame sees it, along the drift path (pulled towards the nearest detections)
+     where it does not (drift.local_tracks),
+  6. draws that true area onto every frame at its tracked position (also at the
      biases where the defect is invisible) and reads the current inside it.
 
 Output: out/defect_map/<Dataset_1+Dataset_2>/images and quant (see README.md).
@@ -50,6 +53,12 @@ def parse_args(argv=None):
     p.add_argument("--smooth", type=float, default=None,
                    help="drift smoothing lambda (default: chosen by held-out-bias cross-validation)")
     p.add_argument("--boot", type=int, default=200, help="bootstrap fits for the drift uncertainty")
+    p.add_argument("--local-weight", type=float, default=DR.LOCAL_WEIGHT,
+                   help="how far each frame's track moves from the smooth drift path to that frame's own "
+                        f"U-Net detection (1 = onto it, 0 = drift path only; default {DR.LOCAL_WEIGHT:g})")
+    p.add_argument("--local-fade", type=float, default=DR.LOCAL_FADE_MIN,
+                   help="minutes over which a detection's offset fades back to the drift path in frames "
+                        f"that do not see the defect (default {DR.LOCAL_FADE_MIN:g})")
     p.add_argument("--scale-nm", type=float, default=None,
                    help="length scale L (nm) that sizes every length of the map (default: median "
                         "diameter of the confident U-Net detections)")
@@ -121,6 +130,14 @@ def main(argv=None):
           f"x {est['res_sd'][0]:.2f} y {est['res_sd'][1]:.2f} nm, down-scan offset ({est['s'][0]:+.2f}, {est['s'][1]:+.2f}) nm")
     for k in est["defects"]:
         print(f"  defect {k} at ({p[k][0]:.2f}, {p[k][1]:.2f}) nm in sample coordinates")
+    track, loc_off, loc_ok = DR.local_tracks(spots, disp, p, t_min, gate, weight=a.local_weight,
+                                             fade_min=a.local_fade)
+    for k in est["defects"]:
+        n = int(loc_ok[k].sum())
+        d0 = np.hypot(*loc_off[k][loc_ok[k]].T) / max(a.local_weight, 1e-9) if n else np.array([])
+        print(f"  defect {k}: track leans on {n} detections (local weight {a.local_weight:g}, fade "
+              f"{a.local_fade:g} min); they lie median {np.median(d0):.2f}, max {np.max(d0):.2f} nm from "
+              "the smooth drift path" if n and a.local_weight > 0 else f"  defect {k}: drift path only")
     spots["used_for_drift"] = False
     spots.loc[est["spot_index"], "used_for_drift"] = est["used"]
     spots["x_sample_nm"] = spots.x - disp[spots.fi, 0]
@@ -185,7 +202,7 @@ def main(argv=None):
         if halos:
             excl |= halos[f.name]
         for k, g in grids.items():
-            excl |= g.place(tas[k]["union"], disp[i], raw.shape, fdx)
+            excl |= g.place(tas[k]["union"], track[k][i], raw.shape, fdx)
         bg = ndimage.distance_transform_edt(~excl) > grow * dx / fdx
         if bg.mean() >= 0.05:
             bgc[i] = float(np.median(raw[bg]))
@@ -199,7 +216,7 @@ def main(argv=None):
     cur_rows = []
     for i, f in enumerate(frames):
         for k, g in grids.items():
-            R = g.sample(maps[f.name][2], disp[i], maps[f.name][3])
+            R = g.sample(maps[f.name][2], track[k][i], maps[f.name][3])
             t, c = tas[k]["true"], tas[k]["core"]
             inside = np.isfinite(R[t])
             I_true = float(np.mean(R[t][inside])) if inside.any() else np.nan
@@ -208,7 +225,9 @@ def main(argv=None):
             den = bgc[i] - off
             ok = np.isfinite(den) and abs(den) > 0.005
             cur_rows.append(dict(dataset=f.dataset, name=f.name, bias=f.bias, t_min=f.t_min, defect=k,
-                                 visible=views[k][i] is not None, frac_true_area_in_frame=float(inside.mean()),
+                                 visible=views[k][i] is not None,
+                                 x_track_nm=float(p[k][0] + track[k][i][0]), y_track_nm=float(p[k][1] + track[k][i][1]),
+                                 frac_true_area_in_frame=float(inside.mean()),
                                  I_true_area_nA=I_true, I_core_nA=I_core, I_background_nA=bgc[i], I_offset_nA=off,
                                  ratio_true=(I_true - off) / den if ok else np.nan,
                                  ratio_core=(I_core - off) / den if ok else np.nan))
@@ -247,7 +266,8 @@ def main(argv=None):
     vis.drop(columns=[c for c in ("region",) if c in vis.columns]).to_csv(q / "visible_regions.csv", index=False)
     pd.Series(dict(length_scale_nm=L, pixel_nm=dx, gate_nm=gate, grid_half_width_nm=TA.WIN * L,
                    background_margin_nm=TA.BG_MARGIN * L, min_frames=min_frames, halo_model=bool(halos),
-                   drift_vmin_V=vmin, drift_smoothing=est["lam"])).to_csv(q / "settings.csv", header=["value"],
+                   drift_vmin_V=vmin, drift_smoothing=est["lam"], local_weight=a.local_weight,
+                   local_fade_min=a.local_fade)).to_csv(q / "settings.csv", header=["value"],
                                                                            index_label="setting")
     cur.to_csv(q / "true_area_current.csv", index=False)
     np.savez_compressed(q / "maps.npz", **{f"{k}_membership": tas[k]["memb"] for k in tas},
@@ -261,14 +281,14 @@ def main(argv=None):
     flat_stack = [maps[f.name][1] for f in frames]
     for ds in datasets:
         idx = [i for i, f in enumerate(frames) if f.dataset == ds]
-        FG.overlay_figure(im / f"overlay_{ds}.png", frames, idx, flat_stack, geo, disp,
+        FG.overlay_figure(im / f"overlay_{ds}.png", frames, idx, flat_stack, geo, track,
                           {n: lb > 0 for n, lb in labs.items()}, {f.name: maps[f.name][3] for f in frames},
-                          f"{ds.replace('_', ' ')}: true area of each defect (white, drift-tracked) and this "
+                          f"{ds.replace('_', ' ')}: true area of each defect (white, tracked) and this "
                           "frame's U-Net region (cyan)")
         if a.gif_ms > 0:
-            FG.overlay_gif(im / f"overlay_{ds}.gif", frames, idx, flat_stack, geo, disp,
+            FG.overlay_gif(im / f"overlay_{ds}.gif", frames, idx, flat_stack, geo, track,
                            {n: lb > 0 for n, lb in labs.items()}, {f.name: maps[f.name][3] for f in frames},
-                           f"{ds.replace('_', ' ')}: true area (white, drift-tracked), U-Net region (cyan)",
+                           f"{ds.replace('_', ' ')}: true area (white, tracked), U-Net region (cyan)",
                            ms=a.gif_ms)
     FG.current_figure(im / "true_area_current.png", cur)
     FG.evidence_figure(im / "evidence.png", canvas, z_maps, titles, geo, L)
