@@ -16,49 +16,27 @@ It was developed as research code by "TeamCancancan" at Imperial College London.
 This is a rapid prototype, so most of the code here is LLM-written or tuned, along with documentation. It's primarily meant to serve as a proof-of-concept for how CAFM conductive spots could be identified going forward.
 ## Quick start (`afm.py`)
 
-Everything runs through one Python script in the repo root; all output goes to `out/`. It works the
-same on Windows, macOS and Linux (no bash needed; on Windows use `py afm.py ...` or `python afm.py ...`).
-`run`, `map` and `clean` never need PyTorch; only `train` and `run --torch` do.
+Start by either downloading or cloning the repository.
+
+To run the pre-trained net on a dataset of interest, run
 
 ```bash
-python afm.py run "Dataset 1"     # U-Net spots for the folder training/Dataset 1 (or: run 1); numpy only
-python afm.py run 1 --torch       # predict with PyTorch instead of numpy (same results; GPU / Metal)
-python afm.py train               # synthetic training data (once) + U-Net training (needs PyTorch)
-python afm.py train --target halo # the halo model (regions out to 10 % of each spot's peak)
-python afm.py clean "Dataset 1"   # delete out/Dataset_1; `clean` = all datasets, `clean --all` = also out/train
-python afm.py help                # all options and settings
+python afm.py run "Dataset 1"
 ```
-
-`out/` is split by dataset (the folder name in `datasets/` or `training/`, spaces as underscores):
-
+, from the repository root,
+with "Dataset 1" substituted for a dataset folder contained in `datasets`. Your own CAFM datasets can be introduced, provided they match the output format of the original data (256x256, `*.ibw`). An interpolant and estimated position of detected defects in every frame can be recovered using
+```bash
+python afm.py map "Dataset 1"
 ```
-out/
-  Dataset_1/
-    images/   U-Net overlay per bias (with the half-max comparison contours), overview_D1.png
-    quant/    spots.csv, background.csv, tracks.csv
-  ...
-  train/      synthetic training data and trained U-Net runs (weights.pt and weights.npz)
+in a similar fashion. Output files are output into the `out` and are labelled by dataset.
+
+Training code is also included, and can be run from 
+```bash
+python afm.py train
 ```
+assuming pytorch is installed.
 
-Use your own trained weights with `python afm.py run "Dataset 2" --weights out/train/<run>/weights.npz`.
-Extra flags after the dataset go to `unet/predict.py`.
-To analyse a new dataset, put its folder of `.ibw` files in `datasets/` (or `training/` to train on it) and run it by name.
 
-### Datasets (`training/` and `datasets/`)
-
-```
-training/        the datasets `python afm.py train` learns from (now Dataset 1 and Dataset 3)
-  Dataset 1/
-  Dataset 3/
-datasets/        held out: `train` validates on these (Dataset 4 has no usable spots or backgrounds)
-  Dataset 2/
-  Dataset 4/
-```
-
-`run`, `map` and `clean` find a dataset in either folder by name or number. `train` cuts spot
-templates and backgrounds only from the folders in `training/` and builds its validation set
-from the folders in `datasets/`; move a folder between the two and the next `train` rebuilds the
-synthetic data to match (it records the datasets used in `sources.txt`).
 
 ## Synthetic training data (`synthetic/`)
 
