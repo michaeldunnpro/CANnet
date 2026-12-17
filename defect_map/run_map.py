@@ -60,6 +60,8 @@ def parse_args(argv=None):
                         "the frames of a dataset with fewer than 40)")
     p.add_argument("--weights", default=None, help="U-Net weights (.npz; default bundled)")
     p.add_argument("--halo-weights", default=None, help="halo model weights (default bundled)")
+    p.add_argument("--gif-ms", type=int, default=300,
+                   help="milliseconds per frame of the overlay GIFs (0 = no GIFs)")
     p.add_argument("--no-halo", action="store_true",
                    help="core model alone: keep spots without halo support, halos not left out of the background")
     return p.parse_args(argv)
@@ -263,6 +265,11 @@ def main(argv=None):
                           {n: lb > 0 for n, lb in labs.items()}, {f.name: maps[f.name][3] for f in frames},
                           f"{ds.replace('_', ' ')}: true area of each defect (white, drift-tracked) and this "
                           "frame's U-Net region (cyan)")
+        if a.gif_ms > 0:
+            FG.overlay_gif(im / f"overlay_{ds}.gif", frames, idx, flat_stack, geo, disp,
+                           {n: lb > 0 for n, lb in labs.items()}, {f.name: maps[f.name][3] for f in frames},
+                           f"{ds.replace('_', ' ')}: true area (white, drift-tracked), U-Net region (cyan)",
+                           ms=a.gif_ms)
     FG.current_figure(im / "true_area_current.png", cur)
     FG.evidence_figure(im / "evidence.png", canvas, z_maps, titles, geo, L)
     print(f"done in {time.time() - t0:.0f} s: figures in {im}, numbers in {q}")

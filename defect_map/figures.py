@@ -156,3 +156,60 @@ def evidence_figure(path, canvas, z_maps, titles, defects_geo, L):
     fig.colorbar(im, ax=axs, shrink=0.6, label="mean U-Net probability")
     fig.savefig(path, dpi=130)
     plt.close(fig)
+
+
+def overlay_gif(path, frames, idx, stack_img, defects_geo, disp, frame_masks, dx, title, ms=300, dpi=100):
+    """Animated version of overlay_figure: one GIF frame per scan frame, in recording
+    order, with the drift-tracked true area (white), this frame's U-Net region (cyan)
+    and a bias trace marking where in the sweep the frame sits."""
+    plt = _plt()
+    from PIL import Image
+
+    biases = np.array([frames[i].bias for i in idx])
+    images = []
+    for j, i in enumerate(idx):
+        img = stack_img[i]
+        d = dx[frames[i].name] if isinstance(dx, dict) else dx
+        lo, hi = np.nanpercentile(img, [2, 98])
+        ext = [0, img.shape[1] * d, img.shape[0] * d, 0]
+        fig = plt.figure(figsize=(4.6, 5.4), dpi=dpi)
+        ax = fig.add_axes([0.12, 0.30, 0.84, 0.61])
+        ax.imshow(img, cmap="gray", vmin=lo, vmax=hi, extent=ext)
+        m = frame_masks[frames[i].name]
+        if m.any():
+            yy = (np.arange(m.shape[0]) + 0.5) * d
+            ax.contour((np.arange(m.shape[1]) + 0.5) * d, yy, m.astype(float), [0.5], colors="c", linewidths=1.0)
+        for k, (cx, cy, offx, offy, mask) in defects_geo.items():
+            ax.contour(cx + disp[i][0] + offx, cy + disp[i][1] + offy, mask.astype(float), [0.5],
+                       colors="w", linewidths=1.2)
+            tx, ty = cx + disp[i][0], cy + disp[i][1]
+            if ext[0] <= tx <= ext[1] and ext[3] <= ty <= ext[2]:
+                ax.text(tx, ty, k, color="w", fontsize=8, ha="center", va="center")
+        ax.set_xlim(ext[0], ext[1])
+        ax.set_ylim(ext[2], ext[3])
+        ax.set_xlabel("x (nm)", fontsize=8)
+        ax.set_ylabel("y (nm)", fontsize=8)
+        ax.tick_params(labelsize=7)
+        ax.set_title(f"{frames[i].bias:+.2f} V   {frames[i].name}   t = {frames[i].t_min:.1f} min", fontsize=8)
+        fig.suptitle(title, fontsize=8)
+        bx = fig.add_axes([0.12, 0.09, 0.84, 0.11])
+        bx.plot(np.arange(len(idx)), biases, color="0.6", lw=0.8)
+        bx.plot(j, biases[j], "o", color="tab:red", ms=4)
+        bx.set_ylabel("bias (V)", fontsize=7)
+        bx.set_xlabel("frame", fontsize=7)
+        bx.tick_params(labelsize=6)
+        fig.canvas.draw()
+        images.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3]))
+        plt.close(fig)
+    if not images:
+        return
+    # one fixed palette for all frames (grey ramp + the overlay colours): smaller file than
+    # per-frame palettes, and the few red/cyan pixels are not merged into greys
+    ramp = [(v, v, v) for v in np.linspace(0, 255, 96).astype(int)]
+    tints = [tuple(int(round(255 - t * (255 - c))) for c in base)
+             for base in ((0, 191, 191), (214, 39, 40), (0, 255, 255)) for t in (0.25, 0.5, 0.75, 1.0)]
+    cols = ramp + tints
+    palimg = Image.new("P", (1, 1))
+    palimg.putpalette([c for rgb in cols for c in rgb] + [0] * 3 * (256 - len(cols)))
+    pal = [im.quantize(palette=palimg, dither=Image.Dither.NONE) for im in images]
+    pal[0].save(path, save_all=True, append_images=pal[1:], duration=ms, loop=0, optimize=True)
