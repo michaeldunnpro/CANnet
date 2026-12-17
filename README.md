@@ -32,6 +32,21 @@ assuming pytorch is installed. Training is performed out of the folder `training
 
 
 
+## Example Results
+
+Following are some example tracking, identification results:
+
+<img src="figs/tracking_D2.gif" alt="Dataset 2 bias sweep with tracked defects" width="460">
+
+*Dataset 2, one frame per bias from −2 V to +2 V (`python afm.py map 1 2`). Cyan: what the U-Net
+finds in that frame. White: each defect's "true" area, placed at its tracked position, also where
+the defect is invisible (the −1.5 to −0.7 V plateau).*
+
+![Tracked defects A and B in Dataset 2 at eight biases](figs/tracking_D2.png)
+
+*The same two defects (A, B) at eight biases. The white contours stay on the defects as the dark
+spots at +V turn into faint bright spots and the dark core with a bright ring at −2 V.*
+
 ## Synthetic training data (`synthetic/`)
 
 The U-Nets never see a hand-drawn label. They learn from synthetic images built out of real
