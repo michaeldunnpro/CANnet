@@ -60,6 +60,12 @@ def main(argv=None):
     t0 = time.time()
     frames = S.read_frames(a.sources)
     window = S.check_one_window(frames)
+    if window[2] < TA.MIN_SCAN_NM:
+        sys.exit(f"The scan window is {window[2]:g} nm wide, but the defect map needs at least "
+                 f"{TA.MIN_SCAN_NM:g} nm: each defect's true area is measured against a background ring "
+                 f"{TA.ANNULUS_NM[0]:g}-{TA.ANNULUS_NM[1]:g} nm from its centre, and in a zoom scan the defect "
+                 "fills the frame (Datasets 3 and 4 are 10 nm zooms on one defect). Map the 86 nm datasets "
+                 "instead, e.g. python afm.py map 1 2.")
     datasets = list(dict.fromkeys(f.dataset for f in frames))
     name = "+".join(datasets)
     out = Path(a.out) if a.out else S.REPO / "out" / "defect_map" / name
@@ -114,8 +120,7 @@ def main(argv=None):
     wins, tas, vis_rows, def_rows, geo = {}, {}, [], [], {}
     for k in est["defects"]:
         w = TA.Window(canvas, p[k])
-        r0, c0 = w.r0, w.c0
-        bg_mask[r0 - w.hw:r0 + w.hw + 1, c0 - w.hw:c0 + w.hw + 1] = False
+        bg_mask[w.slices(bg_mask.shape)[0]] = False
         wins[k] = w
     for k in est["defects"]:
         w = wins[k]

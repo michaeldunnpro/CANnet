@@ -103,8 +103,8 @@ Two U-Nets of the same design run side by side on every image (since 2026-12-17,
 
 `predict.py` combines them in two ways:
 
-1. **False-spot rejection.** A core region is kept only if at least `--halo-support` (default 0.5)
-   of its pixels lie inside a halo region. Rejected regions are drawn orange in the overlays and
+1. **False-spot rejection.** A core region is kept only if at least `--halo-support` (default 0.9;
+   0.5 in the first version) of its pixels lie inside a halo region. Rejected regions are drawn orange in the overlays and
    counted per image in `background.csv` (`n_rejected`).
 2. **Background current.** Every halo region is left out of `background_nA`, besides each spot
    grown by `--bg-margin-px`, so the spot tails no longer pull the background towards the spot
@@ -116,24 +116,25 @@ leaves the halos out of the background; `--halo-weights` takes your own halo mod
 The bundled halo model was trained on exactly the images of the bundled core model (the halo
 labels do not change the images), 20 epochs one-cycle, seed 0, best validation Dice (epoch 11:
 halo Dice 0.81). Brief first run, one seed; `python unet/halo_eval.py --halo <weights>` scores a
-halo model with the core model (`out/train/halo/halo_eval.csv` on the training machine):
+halo model with the core model (`out/train/halo/halo_eval_support.csv` on the training machine):
 
-| | core alone | core + halo (support 0.5) |
-|---|---|---|
-| synthetic D2 validation: false regions per image | 0.30 | 0.12 |
-| recall / faint recall (depth < 4) | 0.896 / 0.755 | 0.878 / 0.715 |
-| faint recall at 0.25 / 0.1 false regions per image | 0.748 / never reached | 0.724 / 0.708 |
-| spot-tail pixels (10–50 % of peak) counted as background | 72 % | 14 % |
-| 82 single D2 frames: defect hits of 164 / regions off the defects | 135 / 17 | 130 / 7 |
-| same, core alone with the seed threshold raised to 0.8–0.95 | 132–134 / 10 | |
-| Dataset 1 / 2 per bias: hits of 82, off-defect regions | 61 / 0, 69 / 8 | 61 / 0, 68 / 3 |
+| | core alone | core + halo, support 0.9 (default) | support 0.5 |
+|---|---|---|---|
+| synthetic D2 validation: false regions per image | 0.30 | 0.073 | 0.12 |
+| recall / faint recall (depth < 4) | 0.896 / 0.755 | 0.873 / 0.706 | 0.878 / 0.715 |
+| faint recall at 0.25 / 0.1 false regions per image | 0.748 / never reached | 0.706 / 0.706 | 0.724 / 0.708 |
+| spot-tail pixels (10–50 % of peak) counted as background | 72 % | 15 % | 15 % |
+| 82 single D2 frames: defect hits of 164 / regions off the defects | 135 / 17 | 130 / 4 | 130 / 7 |
+| same, core alone with the seed threshold raised to 0.8–0.95 | 132–134 / 10 | | |
+| Dataset 1 / 2 per bias: hits of 82, off-defect regions | 61 / 0, 69 / 8 | 60 / 0, 68 / 1 | 61 / 0, 68 / 3 |
 
 So on synthetic data the filter mostly moves the operating point (faint recall at 0.25 false per
 image is within seed noise of the core alone), but it reaches false-alarm rates the core model
 cannot reach at any threshold, and on the real D2 frames it removes confident false regions that
-a higher threshold keeps. In `python afm.py run 2` it drops 6 of 77 spots: 2 stray spots in the
-bright upper-right region, 2 tiny regions at +1.8/+2.0 V, a 34 nm blob at +0.1 V, and defect A at
-+0.1 V (contrast nearly zero there). Leaving the halos out raises the +V background current by a
+a higher threshold keeps. With support 0.9, `python afm.py run 2` drops 8 of 77 spots: all four
+detections of the stray in the bright upper-right region (−2.0 to −1.8 V and +0.3 V; 0.5 kept
+two), 2 tiny regions at +1.8/+2.0 V, a 34 nm blob at +0.1 V, and defect A at +0.1 V (contrast
+nearly zero there); in Dataset 1 it drops one detection of defect A, at −0.6 V. Leaving the halos out raises the +V background current by a
 median 12 pA (D1) / 4 pA (D2), up to 54 pA, against a background uncertainty of about 30 pA.
 Median halo diameter on the real defects: A 24.7–26.2 nm, B 15.3–16.6 nm (cores 10 and 7 nm); the
 real 10 % contour from the radial profile is 29–32 nm (A) and 18–19 nm (B), so the halo is

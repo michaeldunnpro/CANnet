@@ -92,7 +92,7 @@ THRESHOLD_LOW = 0.3  # ... and extends over the connected pixels above this (hys
 TTA_FLIPS = True  # average the four flips at prediction time
 MIN_AREA_PX = 20
 HALO_THRESHOLD = 0.5  # halo model: a halo region must reach this probability somewhere
-HALO_SUPPORT = 0.5  # a spot is kept only if this fraction of its pixels is inside a halo region
+HALO_SUPPORT = 0.9  # a spot is kept only if this fraction of its pixels is inside a halo region (0.5 until 2026-12-17)
 
 
 def get_device(name=None):

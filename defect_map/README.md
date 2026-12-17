@@ -43,8 +43,12 @@ python defect_map/run_map.py 1 2 --smooth 10 --boot 50
 ```
 
 Datasets that were not recorded on the same scan window are refused: XOffset,
-YOffset and ScanSize must match. Dataset 3 and Dataset 4 are a 10 nm zoom, so they
-are a different window. Running D1 + D2 takes about 2 minutes on a laptop CPU.
+YOffset and ScanSize must match. Scans narrower than 30 nm are refused too, before
+any work: each defect is measured against a background ring 11–14 nm from its
+centre, and Dataset 3 and Dataset 4 are 10 nm zooms in which the defect fills the
+frame (`map 3 4` used to crash in `truearea.bias_cube`). A defect near the frame
+edge is fine: the part of its window past the canvas is left empty (NaN). Running
+D1 + D2 takes about 2 minutes on a laptop CPU.
 
 ## Output: `out/defect_map/<Dataset_1+Dataset_2>/`
 

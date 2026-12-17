@@ -16,7 +16,7 @@ unet/weights/unet_halo_sweep.npz, or --halo-weights; --no-halo turns it off):
               least 10 % of its peak contrast (train.py --target halo)
 and they are combined in two ways:
   1. false-spot rejection: a core region is kept only if at least
-     --halo-support (default 0.5) of its pixels lie inside a halo region; the
+     --halo-support (default 0.9) of its pixels lie inside a halo region; the
      rejected ones are drawn orange in the overlays and counted in
      background.csv (n_rejected)
   2. background current: every halo region is left out of the background as
@@ -220,7 +220,7 @@ def hysteresis(prob, high, low, min_area):
     return out
 
 
-def halo_filter(lab, halo, support=0.5):
+def halo_filter(lab, halo, support=C.HALO_SUPPORT):
     """Keep the core regions with at least `support` of their pixels inside the halo
     mask. Returns (relabelled kept regions, bool map of the rejected ones, n rejected)."""
     n = int(lab.max())
