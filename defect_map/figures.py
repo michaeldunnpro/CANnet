@@ -82,7 +82,7 @@ def atlas_figure(path, k, win, ta, vis_df):
 
 
 def overlay_figure(path, frames, idx, stack_img, defects_geo, disp, frame_masks, dx, title):
-    """Every frame of one dataset with each defect's true area (white, drift-tracked)
+    """Every frame of one dataset with each defect's true area (white, tracked)
     and the U-Net region of that frame (cyan)."""
     plt = _plt()
     n = len(idx)
@@ -102,7 +102,8 @@ def overlay_figure(path, frames, idx, stack_img, defects_geo, disp, frame_masks,
             yy = (np.arange(m.shape[0]) + 0.5) * d
             ax.contour((np.arange(m.shape[1]) + 0.5) * d, yy, m.astype(float), [0.5], colors="c", linewidths=0.5)
         for k, (cx, cy, offx, offy, mask) in defects_geo.items():
-            ax.contour(cx + disp[i][0] + offx, cy + disp[i][1] + offy, mask.astype(float), [0.5],
+            dk = disp[k] if isinstance(disp, dict) else disp  # per-defect track, or one shift for all
+            ax.contour(cx + dk[i][0] + offx, cy + dk[i][1] + offy, mask.astype(float), [0.5],
                        colors="w", linewidths=0.7)
         ax.set_xlim(ext[0], ext[1])
         ax.set_ylim(ext[2], ext[3])
@@ -160,7 +161,7 @@ def evidence_figure(path, canvas, z_maps, titles, defects_geo, L):
 
 def overlay_gif(path, frames, idx, stack_img, defects_geo, disp, frame_masks, dx, title, ms=300, dpi=100):
     """Animated version of overlay_figure: one GIF frame per scan frame, in recording
-    order, with the drift-tracked true area (white), this frame's U-Net region (cyan)
+    order, with the tracked true area (white), this frame's U-Net region (cyan)
     and a bias trace marking where in the sweep the frame sits."""
     plt = _plt()
     from PIL import Image
@@ -180,9 +181,10 @@ def overlay_gif(path, frames, idx, stack_img, defects_geo, disp, frame_masks, dx
             yy = (np.arange(m.shape[0]) + 0.5) * d
             ax.contour((np.arange(m.shape[1]) + 0.5) * d, yy, m.astype(float), [0.5], colors="c", linewidths=1.0)
         for k, (cx, cy, offx, offy, mask) in defects_geo.items():
-            ax.contour(cx + disp[i][0] + offx, cy + disp[i][1] + offy, mask.astype(float), [0.5],
+            dk = disp[k] if isinstance(disp, dict) else disp  # per-defect track, or one shift for all
+            ax.contour(cx + dk[i][0] + offx, cy + dk[i][1] + offy, mask.astype(float), [0.5],
                        colors="w", linewidths=1.2)
-            tx, ty = cx + disp[i][0], cy + disp[i][1]
+            tx, ty = cx + dk[i][0], cy + dk[i][1]
             if ext[0] <= tx <= ext[1] and ext[3] <= ty <= ext[2]:
                 ax.text(tx, ty, k, color="w", fontsize=8, ha="center", va="center")
         ax.set_xlim(ext[0], ext[1])
