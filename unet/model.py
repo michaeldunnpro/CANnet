@@ -95,19 +95,8 @@ def _numpy_name_map(depth):
 
 
 def load_numpy_weights(npz_path):
-    """Build a torch UNet from a numpy-format .npz weight file: one written by
-    export_numpy.py (arrays named as in the state dict, "__config__"), or the
-    earlier numpy model's format (config inside "__meta__")."""
+    """Build a torch UNet from a numpy-format .npz weight file (earlier numpy model)."""
     d = np.load(npz_path)
-    if "__config__" in d.files:
-        cfg = json.loads(str(d["__config__"]))
-        cfg.pop("arch", None)
-        net = UNet(**cfg)
-        sd = net.state_dict()
-        for k in sd:
-            sd[k] = torch.from_numpy(d[k].astype(np.float32)).reshape(sd[k].shape)
-        net.load_state_dict(sd)
-        return net, json.loads(str(d["__meta__"]))
     meta = json.loads(str(d["__meta__"]))
     net = UNet(**meta["config"])
     sd = net.state_dict()

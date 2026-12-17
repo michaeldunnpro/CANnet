@@ -21,15 +21,6 @@ same border definition used to sort the real spots. Images are stored in
 units of the background pixel noise, so all biases and both scan sizes share
 one intensity scale.
 
-With --zoom-fraction, that fraction of the images is made like a close-up
-scan instead (the 10 nm zooms of Datasets 3 and 4): one spot of 0.25-1.3 times
-the frame width, often cut by the frame edges, with long tails, in a raw-like
-frame (real background, scan-line offsets, a tilted plane) that is then
-flattened with the same code as a real zoom (common.flatten_and_detect). That
-flattening eats into the spot's tails and makes it look smaller; the labels
-stay the half-max region of the clean spot, so the model learns the spot's
-real extent. The other images are the same as without zoom images.
-
 Outputs (in --out, default out/train/synthetic/train):
   shard_000.npz ...   images float32 (N, H, W); labels uint8 (N, H, W) with
                       0 = background and 1..k = spot instance (half-max core);
@@ -46,7 +37,6 @@ Examples:
   python synthetic/make_synthetic.py --n 2000
   python synthetic/make_synthetic.py --n 500 --exclude D3,D4 --out out/train/synthetic/val
   python synthetic/make_synthetic.py --n 1000 --real-fraction 0 --size 128
-  python synthetic/make_synthetic.py --n 500 --exclude D2 --sweep 3 --zoom-fraction 1 --out out/train/synthetic/train_zoom
 """
 from __future__ import annotations
 
@@ -63,7 +53,6 @@ import common as cm  # noqa: E402
 
 HALO_LEVEL = 0.1  # halo border: profile at 10 % of its peak (current 90 % of the way back to background)
 HALO_SMOOTH_PX = 1.0  # Gaussian smoothing of the profile before the halo threshold (real templates are noisy)
-ZOOM_NM = 10.0  # nominal frame size of a zoom-style image: any size under 22.5 nm is flattened as a zoom (common.is_zoom)
 
 
 def parse_args(argv=None):
@@ -132,35 +121,6 @@ def parse_args(argv=None):
                         "where the spot's profile is at least this fraction of its peak, i.e. where "
                         "the current is less than (1 - level) of the way back to the background "
                         "(0.1: 90 %%); 0 = no halo labels")
-    g = p.add_argument_group("zoom-style images (close-up scans such as Datasets 3 and 4)")
-    g.add_argument("--zoom-fraction", type=float, default=0.0,
-                   help="fraction of images made like a close-up scan (see above); 1 = only such images, "
-                        "e.g. a separate folder that train.py mixes in (--train dir1 dir2)")
-    g.add_argument("--zoom-diam", default="0.25,1.1",
-                   help="range of the big spot's half-max diameter, as a fraction of the image size")
-    g.add_argument("--zoom-tail", default="1.0,2.5",
-                   help="range of the exponent p of parametric zoom spots, profile 2^-(r/R)^p (2 = Gaussian, "
-                        "smaller = longer tails; real spots reach 10 %% of their peak at 2.6-3.1 half-max "
-                        "radii, p ~ 1.1-1.3)")
-    g.add_argument("--zoom-real-fraction", type=float, default=0.3,
-                   help="fraction of big zoom spots copied from real good spots (only spots no wider than "
-                        "0.25 x size: wider ones were cut from zoom scans and are already flattened)")
-    g.add_argument("--zoom-depth-scale", type=float, default=2.0,
-                   help="zoom spots reach this times the usual max depth (the flattening takes much of it away)")
-    g.add_argument("--zoom-extra", type=float, default=0.2,
-                   help="chance of 1-2 extra small spots next to the big one")
-    g.add_argument("--zoom-highpass", type=float, default=0.5,
-                   help="chance of taking out part of the background's slow texture (real zoom backgrounds "
-                        "are close to plain pixel noise)")
-    g.add_argument("--zoom-lattice", type=float, default=0.6,
-                   help="chance of an atomic lattice in the background (period 6.5-10 px, std 0.05-1 x pixel "
-                        "noise, as measured in the Dataset 3/4 frames: MoS2 at 0.039 nm/px)")
-    g.add_argument("--zoom-tilt", type=float, default=20.0,
-                   help="max peak-to-peak height of the tilted plane added before flattening, in pixel-noise units")
-    g.add_argument("--zoom-min-contrast", type=float, default=1.0,
-                   help="the big spot must still differ from the rest of the frame by this much after flattening "
-                        "(median inside its half-max region minus median outside, in pixel-noise units); weaker "
-                        "spots are made deeper (up to 3 times), so that no label marks a spot the flattening erased")
     p.add_argument("--no-preview", action="store_true")
     return p.parse_args(argv)
 
@@ -187,8 +147,7 @@ def load_library(args):
         mask = d["mask"]
         spots.append(dict(id=f.stem, template=d["template"].astype(float), mask=mask,
                           centre=tuple(d["centre"]), diam=2 * np.sqrt(mask.sum() / np.pi),
-                          depth=float(d["depth_over_noise_px"]), source=str(d["source"]),
-                          dx_nm=float(d["dx_nm"]) if "dx_nm" in d.files else None))
+                          depth=float(d["depth_over_noise_px"]), source=str(d["source"])))
     for f in sorted((lib / "backgrounds").glob("*.npz")):
         d = np.load(f)
         if not _pick_sources(str(d["source"]), args):
@@ -582,236 +541,6 @@ def make_sweep(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
     return stack[c], labels, meta, np.stack(stack), (halos if args.halo_level > 0 else None)
 
 
-# --------------------------------------------------------------------------
-# Zoom-style images (close-up scans: one spot fills much of the frame)
-# --------------------------------------------------------------------------
-
-def _frac_range(text):
-    lo, hi = (float(v) for v in text.split(","))
-    return lo, hi
-
-
-def render_parametric_at(shape, centre, diam, rng, p_range, ring_fraction):
-    """A parametric spot (as render_parametric, with a profile exponent drawn
-    from p_range) evaluated directly on the frame grid, centred at `centre`
-    (may lie outside the frame): a spot this big with long tails would need a
-    patch many times the frame. Returns the profile (1 at the centre), its
-    half-max region inside the frame and info."""
-    R0 = diam / 2
-    aspect = np.exp(rng.uniform(-0.3, 0.3))
-    theta = rng.uniform(0, np.pi)
-    p_exp = rng.uniform(*p_range)
-    harm = [(k, rng.uniform(0, 0.08), rng.uniform(0, 2 * np.pi)) for k in (2, 3, 4)]
-    ring = None
-    if rng.random() < ring_fraction:
-        ring = (rng.uniform(0.15, 0.45), rng.uniform(1.4, 2.2), rng.uniform(0.25, 0.6))
-    yy, xx = np.mgrid[:shape[0], :shape[1]].astype(float)
-    yy -= centre[0]
-    xx -= centre[1]
-    xr = xx * np.cos(theta) + yy * np.sin(theta)
-    yr = -xx * np.sin(theta) + yy * np.cos(theta)
-    phi = np.arctan2(yr, xr)
-    rr = np.hypot(xr / aspect, yr * aspect) / R0
-    rad = 1 + sum(a * np.cos(k * (phi - ph)) for k, a, ph in harm)
-    reff = rr / rad
-    prof = 2.0 ** (-reff ** p_exp)
-    pk = 1.0
-    if ring is not None:
-        a, r_ring, w = ring
-        prof = prof - a * np.exp(-((reff - r_ring) / w) ** 2)
-        pk = 1.0 - a * np.exp(-(r_ring / w) ** 2)  # profile at the centre
-    prof = prof / pk
-    mask = ndimage.binary_fill_holes(prof > 0.5)  # the half-max region is star-shaped about the centre
-    info = dict(kind="parametric", aspect=round(float(aspect), 3), angle_deg=round(float(np.degrees(theta)), 1),
-                profile_exponent=round(float(p_exp), 2),
-                ripples=[round(float(a), 3) for _, a, _ in harm],
-                ring=None if ring is None else [round(float(v), 3) for v in ring])
-    return prof, mask, info
-
-
-def render_real_smooth(spot, diam, rng):
-    """render_real for a template blown up many times: the half-max region is
-    taken again from the smoothed, rescaled profile, so the template's pixel-level
-    border noise does not turn into large wiggles of the label."""
-    prof, mask, info = render_real(spot, diam, rng)
-    sm = ndimage.gaussian_filter(prof, max(1.0, 0.5 * info["scale"]))
-    h = prof.shape[0] // 2
-    lab, _ = ndimage.label(sm >= 0.5 * sm[mask].max() if mask.any() else sm >= 0.5)
-    if lab[h, h]:
-        mask = ndimage.binary_fill_holes(lab == lab[h, h])
-    return prof, mask, info
-
-
-def zoom_flatten(raw, size_nm=ZOOM_NM):
-    """Flatten a zoom-style frame exactly as a real zoom (plane, then per-line
-    offsets fitted outside the detected spot, three rounds)."""
-    dx = size_nm / raw.shape[1]
-    img = cm.Image("synthetic", "synthetic", 0.0, dx, size_nm / raw.shape[0], raw)
-    flat, dets, _ = cm.flatten_and_detect(img, cm.default_fwhm_nm(img))
-    return flat, dets
-
-
-def _line_offsets(size, rng, s_max):
-    s = rng.uniform(0, s_max)
-    offs = rng.normal(0, s, size)
-    for _ in range(rng.poisson(1)):  # a few lines with large jumps
-        j = rng.integers(size)
-        offs[j:j + rng.integers(1, 6)] += rng.normal(0, 4 * max(s, 0.3))
-    return offs
-
-
-def make_zoom(i, spots, bgs, nbrs, args, rng, diam_rng, depth_rng):
-    """One zoom-style image (a stack of args.sweep frames when --sweep is set):
-    real backgrounds of neighbouring biases at their own pixel scale (the zoom
-    frames have the same pixel-noise texture as the full frames), a big spot
-    (--zoom-diam) and maybe 1-2 small ones, scan-line offsets and a tilted plane,
-    each frame flattened like a real zoom. Labels are the clean spots' half-max
-    regions (and halos). Returns what make_sweep returns."""
-    size = args.size
-    K = args.sweep if args.sweep else 1
-    c = K // 2
-    j0 = int(rng.integers(len(bgs)))
-    ids = nbrs[j0] if nbrs is not None else [j0]
-    shape = bgs[j0]["image"].shape
-    r0 = rng.integers(max(1, shape[0] - size + 1))
-    c0 = rng.integers(max(1, shape[1] - size + 1))
-    fx, fy = rng.random() < 0.5, rng.random() < 0.5
-    hp = (rng.uniform(2, 10), rng.uniform(0.5, 1.0)) if rng.random() < args.zoom_highpass else None
-    lattice = None
-    if rng.random() < args.zoom_lattice:  # three plane waves at 120 degrees, scaled to a given std
-        period, ang = rng.uniform(6.5, 10), rng.uniform(0, np.pi)
-        ly, lx = np.mgrid[:size, :size].astype(float)
-        ph = rng.uniform(0, 2 * np.pi, 3)
-        lat = sum(np.cos(2 * np.pi / period * (lx * np.cos(ang + k * 2 * np.pi / 3) + ly * np.sin(ang + k * 2 * np.pi / 3))
-                         + ph[k]) for k in range(3))
-        lattice = (lat / np.sqrt(1.5), float(np.exp(rng.uniform(np.log(0.05), np.log(1.0)))), period)
-    bg_frames = []
-    for j in ids:
-        img = bgs[j]["image"]
-        if img.shape[0] < size or img.shape[1] < size:
-            img = np.pad(img, ((0, max(0, size - img.shape[0])), (0, max(0, size - img.shape[1]))), mode="reflect")
-        img = img[r0:r0 + size, c0:c0 + size].copy()
-        if fx:
-            img = img[:, ::-1]
-        if fy:
-            img = img[::-1]
-        if hp is not None:  # take out part of the slow texture
-            img = img - hp[1] * ndimage.gaussian_filter(img, hp[0])
-        if lattice is not None:
-            img = img + lattice[1] * float(np.exp(rng.normal(0, 0.2))) * lattice[0]
-        if args.white_noise > 0 and rng.random() < 0.3:
-            img = img + rng.normal(0, rng.uniform(0, args.white_noise), img.shape)
-        bg_frames.append(img)
-    labels = np.zeros((size, size), np.uint8)
-    halos = np.zeros((size, size), np.uint8)
-    units = []  # (unit-depth profile on the frame, depth)
-    meta = dict(index=i, zoom=True, background=bgs[ids[c]]["id"], sweep=[bgs[j]["id"] for j in ids],
-                **({} if hp is None else dict(highpass=[round(float(v), 2) for v in hp])),
-                **({} if lattice is None else dict(lattice=[round(lattice[2], 2), round(lattice[1], 3)])), spots=[])
-    zlo, zhi = _frac_range(args.zoom_diam)
-    big_depth = (depth_rng[0], max(depth_rng[0] * 1.01, args.zoom_depth_scale * depth_rng[1]))
-    small = [s for s in spots if s["diam"] <= 0.25 * size]  # wider templates come from zoom scans (already flattened)
-
-    def add(prof, mask, info, depth, pol, r, cc, cut, k):
-        halo = halo_mask(prof, mask, args.halo_level) if args.halo_level > 0 else None
-        labels[mask & (labels == 0)] = k
-        if halo is not None:
-            halos[halo & (halos == 0)] = k
-        units.append((pol * prof, depth))
-        meta["spots"].append(dict(label=k, row=int(r), col=int(cc), cut_by_edge=bool(cut),
-                                  eq_diam_px=round(float(info.pop("diam")), 2), depth=round(depth, 3),
-                                  polarity=pol, **info,
-                                  **({} if halo is None else
-                                     dict(halo_px_in_frame=int(halo.sum())))))
-
-    # The big spot.
-    diam = float(np.exp(rng.uniform(np.log(zlo * size), np.log(zhi * size))))
-    depth = float(np.exp(rng.uniform(*np.log(big_depth))))
-    pol = {"dark": -1, "bright": 1}.get(args.polarity, int(rng.choice([-1, 1])))
-    got = None
-    if small and rng.random() < args.zoom_real_fraction:
-        prof, mask, info = render_real_smooth(small[rng.integers(len(small))], diam, rng)
-        canvas, lab1 = np.zeros((size, size)), np.zeros((size, size), np.uint8)
-        hit = place(canvas, lab1, prof, mask, 1.0, 1, rng, True)
-        if hit is not None and (lab1 > 0).sum() <= 0.9 * size * size:
-            info.update(diam=diam)
-            got = (canvas, lab1 > 0, info, hit)
-    if got is None:
-        area = np.pi * (diam / 2) ** 2
-        for _ in range(30):
-            ctr = rng.uniform(-0.25 * diam, size + 0.25 * diam, 2)
-            prof, mask, info = render_parametric_at((size, size), ctr, diam, rng, _frac_range(args.zoom_tail),
-                                                    args.ring_fraction)
-            # at least 30 % of the half-max region inside the frame, and at least 10 % of the frame
-            # outside it (else the flattening takes the spot away)
-            if mask.sum() >= 0.3 * area and mask.sum() <= 0.9 * size * size:
-                info.update(diam=diam)
-                inside = 0 <= ctr[0] < size and 0 <= ctr[1] < size
-                got = (prof, mask, info, (int(round(ctr[0])), int(round(ctr[1])), bool(mask.sum() < 0.97 * area
-                                                                                     or not inside)))
-                break
-    if got is not None:
-        prof, mask, info, (r, cc, cut) = got
-        info["in_frame"] = round(float(mask.sum() / (np.pi * (diam / 2) ** 2)), 3)
-        add(prof, mask, info, depth, pol, r, cc, cut, 1)
-    # Maybe 1-2 small spots where there is room.
-    if rng.random() < args.zoom_extra:
-        for _ in range(int(rng.integers(1, 3))):
-            d2 = float(np.exp(rng.uniform(*np.log(diam_rng))))
-            if small and rng.random() < args.real_fraction:
-                prof, mask, info = render_real(small[rng.integers(len(small))], d2, rng)
-            else:
-                prof, mask, info = render_parametric(d2, rng, args.ring_fraction)
-            if not mask.any():
-                continue
-            canvas, lab1 = np.zeros((size, size)), labels.copy()
-            k = len(meta["spots"]) + 1
-            hit = place(canvas, lab1, prof, mask, 1.0, k, rng, rng.random() < args.edge_fraction)
-            if hit is None:
-                continue
-            m = lab1 == k
-            dd = float(np.exp(rng.uniform(*np.log(depth_rng))))
-            info.update(diam=d2)
-            add(canvas, m, info, dd, {"dark": -1, "bright": 1}.get(args.polarity, int(rng.choice([-1, 1]))),
-                *hit, k)
-    # Frames: background + spots + line offsets + tilted plane, then the zoom flattening.
-    yy, xx = np.mgrid[:size, :size].astype(float) / (size - 1) - 0.5
-    big = labels == 1 if got is not None else None
-    outside = None
-    if big is not None:
-        outside = ~ndimage.binary_dilation(labels > 0, iterations=3)
-    scale = 1.0
-    for attempt in range(4):
-        stack = []
-        for f, bg in enumerate(bg_frames):
-            add_f = np.zeros((size, size))
-            for n_u, (unit, d) in enumerate(units):
-                if n_u == 0 and big is not None:
-                    d = d * scale
-                if f != c:
-                    d = 0.0 if rng.random() < args.sweep_vanish else d * float(np.exp(rng.normal(0, args.sweep_jitter)))
-                    unit = np.roll(unit, tuple(rng.integers(-1, 2, 2)), axis=(0, 1))
-                add_f += d * unit
-            ang = rng.uniform(0, 2 * np.pi)
-            tilt = rng.uniform(0, args.zoom_tilt) * (np.cos(ang) * xx + np.sin(ang) * yy)
-            raw = bg + add_f + tilt + (_line_offsets(size, rng, args.line_noise)[:, None] if args.line_noise > 0 else 0)
-            flat, dets = zoom_flatten(raw)
-            if f == c:
-                meta["flatten_detections"] = len(dets)
-            stack.append(flat.astype(np.float32))
-        if big is None or not outside.any():
-            break
-        sgn = meta["spots"][0]["polarity"]
-        contrast = sgn * float(np.median(stack[c][big]) - np.median(stack[c][outside]))
-        meta["spots"][0]["contrast_after_flattening"] = round(contrast, 2)
-        if contrast >= args.zoom_min_contrast or attempt == 3:
-            break
-        scale *= 1.45
-        meta["spots"][0]["depth"] = round(units[0][1] * scale, 3)
-    return stack[c], labels, meta, (np.stack(stack) if args.sweep else None), \
-        (halos if args.halo_level > 0 else None)
-
-
 def plot_preview(images, labels, path, n=12, halos=None):
     import matplotlib
     matplotlib.use("Agg")
@@ -854,13 +583,6 @@ def main(argv=None):
     dmax = max(dmax, dmin * 1.01)
     depth_rng = (args.min_depth, args.max_depth or 1.2 * max(depths))
     print(f"  diameters {dmin:.1f}-{dmax:.1f} px, depths {depth_rng[0]:.1f}-{depth_rng[1]:.1f} x pixel noise")
-    # Zoom-style images draw from their own generator, so the other images are the
-    # same as in a run without them.
-    zrng = np.random.default_rng(args.seed + 7_000_003) if args.zoom_fraction > 0 else None
-    if zrng is not None:
-        zlo, zhi = _frac_range(args.zoom_diam)
-        print(f"  {args.zoom_fraction:.0%} zoom-style images: big spot {zlo * args.size:.0f}-{zhi * args.size:.0f} px, "
-              f"depths up to {args.zoom_depth_scale * depth_rng[1]:.1f} x pixel noise before flattening")
 
     nbrs = sweep_neighbours(bgs, args.sweep) if args.sweep else None
     out = Path(args.out)
@@ -870,12 +592,7 @@ def main(argv=None):
     for s0 in range(0, args.n, args.shard):
         imgs, labs, diffs, stacks, hals = [], [], [], [], []
         for i in range(s0, min(args.n, s0 + args.shard)):
-            if zrng is not None and zrng.random() < args.zoom_fraction:
-                img, lab, meta, st, hal = make_zoom(i, spots, bgs, nbrs, args, zrng, (dmin, dmax), depth_rng)
-                if args.sweep:
-                    stacks.append(st)
-                diff = None
-            elif args.sweep:
+            if args.sweep:
                 img, lab, meta, st, hal = make_sweep(i, spots, bgs, nbrs, args, rng, (dmin, dmax), depth_rng)
                 stacks.append(st)
                 diff = None

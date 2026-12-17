@@ -34,7 +34,7 @@ python afm.py train --base 16 --sched cosine --lr 2e-3   # the earlier, full-wid
 `python afm.py train` (repo root) installs missing packages, runs `synthetic/sort_spots.py` and
 `synthetic/make_synthetic.py --sweep 3` once into `out/train/synthetic/` (D2 held out for
 validation), then trains into `out/train/unet_k3_fp<weight>_s<seed>/`. Settings, as flags or
-environment variables: `--epochs`/`EPOCHS`, `--seed`/`SEED`, `--fp-weight`/`FP_WEIGHT`, `--device`/`DEVICE`, `--n-train`/`N_TRAIN`, `--n-val`/`N_VAL`, `--n-zoom`/`N_ZOOM` (zoom-style images mixed in; default 0, see "Zoom model"), `--sweep-k`/`SWEEP_K`, `--force-data`/`FORCE_DATA=1`,
+environment variables: `--epochs`/`EPOCHS`, `--seed`/`SEED`, `--fp-weight`/`FP_WEIGHT`, `--device`/`DEVICE`, `--n-train`/`N_TRAIN`, `--n-val`/`N_VAL`, `--sweep-k`/`SWEEP_K`, `--force-data`/`FORCE_DATA=1`,
 `PYTHON`.
 
 Check that it is the sweep model: training prints `unet: 486,553 parameters, 3 input channel(s)`
@@ -142,44 +142,6 @@ somewhat small for real tails (the real-spot templates are cut out too tightly, 
 `synthetic/README.md`). A 25 % halo model was also tried: about the same rejection (D2 frames 132
 hits, 6 off) with smaller halos (median 14 nm over both defects, against 17–18 nm).
 
-## Zoom model (close-up scans)
-
-In a close-up scan (frames under 22.5 nm, such as the 10 nm Datasets 3 and 4) one defect fills
-most of the frame, and the zoom flattening (a plane, then per-line offsets fitted outside a 4 nm
-disk around the detected spot) eats its tails: the flattened spot looks about half as wide as it
-is. The main models never saw that, so they report what is left. `predict.py` (`afm.py run`) and
-the defect map (`afm.py map`) therefore use a second pair for close-up frames,
-`weights/unet_spots_zoom.npz` and `weights/unet_halo_zoom.npz`: the bundled core and halo models
-fine-tuned for 10 epochs (peak learning rate 2e-3, one-cycle, seed 0; about 1.5 min each on 2 CPU
-threads) on 500 zoom-style synthetic images (`make_synthetic.py --zoom-fraction 1`, D2 held out,
-see `synthetic/README.md`), picking the epoch by Dice on 100 zoom-style images from D2.
-`--no-zoom-model` uses the main pair everywhere; `--zoom-weights` / `--zoom-halo-weights` pick
-other files; with your own `--weights` and no `--zoom-weights`, close-up scans use your model.
-`python afm.py train --zoom` (and `--zoom --target halo`) remakes them into
-`out/train/unet_zoom[_halo]_k3_fp0_s0/`.
-
-Size of defect A in Dataset 3 (largest kept region per frame, median over the frames of each bias
-range; the 86 nm scans give 9.5 nm from the net and 8.8–9.0 nm from the half-max at +1…+2 V):
-
-| bias range | main pair (before) | 500 zoom images mixed into normal training | zoom pair |
-|---|---|---|---|
-| +1…+2 V (22 frames) | 5.0 nm | 5.7 nm | 8.0 nm |
-| +0.2…+0.9 V (16 frames) | 5.2 nm, found in 9 | 7.2 nm, 12 | 8.4 nm, 14 |
-| −0.6…+0.1 V (16 frames) | 4.4 nm, found in 12 | 4.3 nm, 13 | 6.4 nm, 14 |
-
-`afm.py map 3 4`: true area of the defect 4.8 → 7.5 nm (core 4.4 → 6.1, union 5.7 → 9.0 nm), seen
-at 45 → 64 bias levels, D3 vs D4 IoU 0.74 → 0.58. The zoom pair also finds the defect in 9 of the
-16 Dataset 4 frames at −1.4…−0.7 V (main pair: 4), where the 86 nm scans show no contrast left,
-so some of those may be false. On the synthetic zoom validation images the zoom pair finds 94 % of
-the big spots (main pair 79 %) with median IoU 0.71 (0.59), and draws them a little too big
-(median area 1.21 x the label; main pair 0.64 x).
-
-Mixing the zoom images into normal training (`--n-zoom 500`) was tried first: it helps the zooms
-less (table) and makes the 86 nm spots too big (synthetic validation area 1.52 x the label against
-1.23 x, IoU 0.63 against 0.77; Dataset 1/2 cores 9.9–10.0 nm against 8.3–8.5 nm), because the net
-cannot tell a zoom from a full frame. So it is off by default and the zoom pair runs only on
-close-up frames; the 86 nm results do not change.
-
 ## Files
 
 | File | Contents |
@@ -192,7 +154,6 @@ close-up frames; the 86 nm results do not change.
 | `data.py`, `model.py`, `archs.py` | shard loading, U-Net, save / load |
 | `weights/unet_spots_sweep.pt` | trained 3-frame model (half width, 20 epochs one-cycle, no penalty, seed 0); `.npz` = numpy export |
 | `weights/unet_halo_sweep.npz` | halo model (`--target halo`, 10 % level, same data and settings, epoch 11 of 20); numpy format, also loads with `--torch` |
-| `weights/unet_spots_zoom.npz`, `weights/unet_halo_zoom.npz` | zoom pair for close-up scans (the two above fine-tuned on zoom-style images, see "Zoom model"); numpy format |
 
 ## False-spot penalty
 

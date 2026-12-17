@@ -101,13 +101,9 @@ def check_one_window(frames: list[FrameInfo]):
 TRAIN_DIAM_PX = (9.0, 115.0)
 
 
-def unet_maps(sources, frames: list[FrameInfo], weights=None, halo_weights=None, halo=True, log=print,
-              zoom_weights=None, zoom_halo_weights=None, zoom_model=True):
+def unet_maps(sources, frames: list[FrameInfo], weights=None, halo_weights=None, halo=True, log=print):
     """Run the bundled neighbouring-bias U-Net (numpy backend) on every frame, and the
-    halo model too unless halo=False (as `python afm.py run --per-frame`). Close-up scans
-    (frames under 22.5 nm) get the zoom pair instead (as predict.py: bundled, or
-    zoom_weights / zoom_halo_weights; none with zoom_model=False, or with own weights
-    and no zoom_weights).
+    halo model too unless halo=False (as `python afm.py run --per-frame`).
 
     Returns (maps, halos): maps[name] = (prob, flat, raw, dx) with prob the spot
     probability, flat the line-flattened current (nA) the model saw, raw the
@@ -128,20 +124,9 @@ def unet_maps(sources, frames: list[FrameInfo], weights=None, halo_weights=None,
                 raise SystemExit(f"{hpath} does not take the same input as {wpath}")
             log(f"Halo model: {hpath} (spots need {C.HALO_SUPPORT:g} of their area inside a halo)")
     maps, halos = {}, {}
-    zoom_pair = None
     for src in sources:
         images = cm.load_images([str(dataset_dir(src))], average=False)
         neigh = P.sweep_neighbours(images, net.config["in_ch"]) if meta.get("sweep") else {}
-        net_s, halo_s = net, halo_net
-        if images and P.is_zoom_image(images[0]) and zoom_model:
-            if weights is not None and zoom_weights is None:
-                log("Close-up scans use the --weights model too (give --zoom-weights for a zoom model)")
-            else:
-                if zoom_pair is None:
-                    zoom_pair = P.load_zoom_models(zoom_weights, zoom_halo_weights, "cpu", "numpy", b,
-                                                   net.config["in_ch"], halo_net is not None, log)
-                net_s = zoom_pair[0] or net
-                halo_s = zoom_pair[1] or halo_net
         flats = {}
 
         def flat_of(im):
@@ -151,11 +136,11 @@ def unet_maps(sources, frames: list[FrameInfo], weights=None, halo_weights=None,
 
         for im in images:
             stack = [flat_of(n) for n in neigh[id(im)]] if neigh else None
-            prob = P.run_model(net_s, flat_of(im), b, "cpu", True, None, stack)
+            prob = P.run_model(net, flat_of(im), b, "cpu", True, None, stack)
             name = im.frames[0]
             maps[name] = (prob.astype(np.float32), flat_of(im).astype(np.float32), im.raw.astype(np.float32), im.dx)
-            if halo_s is not None:
-                ph = P.run_model(halo_s, flat_of(im), b, "cpu", True, None, stack)
+            if halo_net is not None:
+                ph = P.run_model(halo_net, flat_of(im), b, "cpu", True, None, stack)
                 halos[name] = P.hysteresis(ph, C.HALO_THRESHOLD, min(C.THRESHOLD_LOW, C.HALO_THRESHOLD),
                                            C.MIN_AREA_PX) > 0
         log(f"  {dataset_dir(src).name}: {len(images)} frames")
