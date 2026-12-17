@@ -90,7 +90,13 @@ D3 vs D4 IoU 0.74 over the part both imaged (Dataset 4 images 64–86 % of it), 
 a true area of 4.8 nm. That is smaller than on the 86 nm scans because the line
 flattening of a 10 nm frame, which the defect fills, removes its wide tails before
 the net sees it. A small second cluster ("B") at the right edge appears only at
-−2.0…−1.8 V.
+−2.0…−1.8 V. (These numbers are from the main U-Net pair, `--no-zoom-model`.)
+
+Since 2026-12-17 close-up frames get the zoom U-Net pair (`unet/README.md`, "Zoom
+model"), trained on synthetic zooms that go through the same flattening. With it the
+defect's true area is 7.5 nm (core 6.1, union 9.0 nm), seen at 64 bias levels, D3 vs
+D4 IoU 0.58; it is now letter B, and A is a small cluster at the right edge
+(true 2.7 nm, seen at 11 bias levels).
 
 ## Output: `out/defect_map/<Dataset_1+Dataset_2>/`
 
