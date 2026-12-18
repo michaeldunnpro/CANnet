@@ -10,7 +10,9 @@ make_synthetic.py --sweep 3. Settings live in config.py; flags override them.
 At start it prints "N input channel(s)": 3 means the sweep model. The best
 epoch (config.SELECT_BY, among epochs with at most config.MAX_FALSE_REGIONS
 false regions per validation image) is saved to <out>/weights.pt, the latest
-to <out>/last.pt; <out>/log.csv and <out>/curves.png track training.
+to <out>/last.pt; <out>/log.csv and <out>/curves.png track training, and
+<out>/false_marks.csv flags every false region on the validation set at every
+epoch (image, position, size, probability, distance to the nearest true spot).
 """
 from __future__ import annotations
 
@@ -265,6 +267,14 @@ def main(argv=None):
               + (f"halo Dice {ev['halo_dice']:.3f}  " if "halo_dice" in ev else "")
               + f"{row['minutes']:.1f} min\n"
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
+        # flag every false mark on the synthetic validation set (all epochs, for later study)
+        marks = ev["by_depth"].pop("false_marks")
+        with open(out / "false_marks.csv", "w" if epoch == 1 else "a", newline="") as fh:
+            keys = ["epoch", "image", "row", "col", "area_px", "max_prob", "mean_prob", "dist_to_spot_px"]
+            wr = csv.DictWriter(fh, keys)
+            if epoch == 1:
+                wr.writeheader()
+            wr.writerows(dict(epoch=epoch, **m) for m in marks)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
                     loss=args.loss, fp_weight=args.fp_weight, sched=args.sched, lr=args.lr, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,
                     sweep=args.sweep, target=args.target)

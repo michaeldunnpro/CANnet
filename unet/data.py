@@ -196,11 +196,15 @@ class SpotDataset(torch.utils.data.Dataset if torch is not None else object):
 def object_recall(prob, inst, depths, thr=0.5, cover=0.3,
                   bins=(0, 1.5, 2, 3, 4, 6, 10, 1e9)):
     """Per-spot detection: a spot counts as found if at least `cover` of its pixels
-    exceed thr. Returns found/total per depth bin and false-positive regions."""
+    exceed thr. Returns found/total per depth bin and false-positive regions, and
+    false_marks: one record per false region (image index, centroid row/col and
+    area in binned px, peak and mean probability, distance to the nearest true
+    spot's centre in binned px, nan if the image has none)."""
     found = np.zeros(len(bins) - 1)
     total = np.zeros(len(bins) - 1)
     fp = 0
-    for p, lab, dep in zip(prob, inst, depths):
+    marks = []
+    for i_img, (p, lab, dep) in enumerate(zip(prob, inst, depths)):
         pred = p > thr
         for k, depth in dep.items():
             m = lab == k
@@ -211,6 +215,17 @@ def object_recall(prob, inst, depths, thr=0.5, cover=0.3,
             found[j] += pred[m].mean() >= cover
         comp, n = ndimage.label(pred)
         if n:
-            hit = ndimage.maximum(lab > 0, comp, index=np.arange(1, n + 1))
-            fp += int((np.asarray(hit) == 0).sum())
-    return dict(bins=list(bins), found=found, total=total, false_regions=fp)
+            hit = np.atleast_1d(ndimage.maximum(lab > 0, comp, index=np.arange(1, n + 1)))
+            fp += int((hit == 0).sum())
+            bad = np.nonzero(hit == 0)[0] + 1
+            if len(bad):
+                ks = [k for k in dep if (lab == k).sum() >= 2]
+                spots = np.array(ndimage.center_of_mass(lab > 0, lab, ks)) if ks else np.zeros((0, 2))
+                for k in bad:
+                    m = comp == k
+                    r, c = ndimage.center_of_mass(m)
+                    dist = float(np.hypot(*(spots - (r, c)).T).min()) if len(spots) else float("nan")
+                    marks.append(dict(image=i_img, row=round(r, 1), col=round(c, 1), area_px=int(m.sum()),
+                                      max_prob=round(float(p[m].max()), 3), mean_prob=round(float(p[m].mean()), 3),
+                                      dist_to_spot_px=round(dist, 1)))
+    return dict(bins=list(bins), found=found, total=total, false_regions=fp, false_marks=marks)
