@@ -43,11 +43,20 @@ sys.path[:0] = [str(REPO / "unet"), str(REPO / "synthetic")]
 import config as C  # noqa: E402
 from data import load_shards  # noqa: E402
 from halo_eval import (at_false_rate, defect_counts, frame_cache, load, predict,  # noqa: E402
-                       real_cache)
+                       real_cache, Channel)
 from predict import halo_filter, hysteresis  # noqa: E402
 from data import prepare_stack  # noqa: E402
 
 CROP = 32
+
+
+def load_net(path, channel=0):
+    """A U-Net as a 1-channel net: for a joint core + halo model (train.py --target both)
+    channel 0 is its core output and channel 1 its halo output."""
+    net, meta = load(path)
+    if net.config.get("out_ch", 1) == 2:
+        return Channel(net, channel), meta
+    return net, meta
 FEATURES = ["max_prob", "mean_prob", "log_area", "centre_contrast", "frame_agreement", "compactness"]
 
 
@@ -99,7 +108,7 @@ def candidates(X, P, seed_thr, low_thr, min_area, inst=None):
 
 
 def cmd_build(a):
-    core, _ = load(a.core)
+    core, _ = load_net(a.core, 0)
     X, _, inst, dep = load_shards(a.shards, C.BIN, a.limit, sweep=True, target="core")
     t = time.time()
     P = predict(core, X)
@@ -283,7 +292,7 @@ def keep_regions(lab, keep_ids):
 def cmd_eval(a):
     torch.set_num_threads(a.threads) if a.threads else None
     min_area = max(1, C.MIN_AREA_PX // 4)
-    core, _ = load(a.core)
+    core, _ = load_net(a.core, 0)
     X, _, inst, dep = load_shards(a.val, C.BIN, sweep=True, target="core")
     P = predict(core, X)
     rows = []
@@ -296,7 +305,7 @@ def cmd_eval(a):
         add("core", hi, [hysteresis(p, hi, max(0.02, hi - 0.2), min_area) for p in P])
     halo_masks = None
     if a.halo:
-        halo, _ = load(a.halo)
+        halo, _ = load_net(a.halo, 1)
         PH = predict(halo, X)
         halo_masks = [hysteresis(q, C.HALO_THRESHOLD, C.THRESHOLD_LOW, min_area) > 0 for q in PH]
         for hi in [0.97, 0.93, 0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2]:
@@ -313,6 +322,9 @@ def cmd_eval(a):
                 labs = [keep_regions(lab, cand["region"][cand["image"] == i][s[cand["image"] == i] >= cut])
                         for i, lab in enumerate(base)]
                 add(f"core+{name} (seed {st})", cut, labs)
+                if halo_masks is not None:  # both filters: a spot needs halo support and the classifier's yes
+                    add(f"core+halo+{name} (seed {st})", cut,
+                        [halo_filter(lab, hm, C.HALO_SUPPORT)[0] for lab, hm in zip(labs, halo_masks)])
     # summary at equal false-alarm rates
     summ = []
     for m in dict.fromkeys(r["method"] for r in rows):
@@ -345,13 +357,18 @@ def cmd_eval(a):
                     cand = candidates(Xr, Pr, st, low(st), min_area)
                     s = score(clf, cand["crops"] if kind == "cnn" else cand["feats"])
                     for cut in a.real_cuts:
-                        labs = []
+                        labs, labs_h = [], []
                         for i, fl in enumerate(flats):
                             lab = keep_regions(hysteresis(Pr[i], st, low(st), min_area),
                                                cand["region"][cand["image"] == i][s[cand["image"] == i] >= cut])
                             labs.append(up(lab, fl.shape))
+                            if a.halo:
+                                labs_h.append(up(variants["core+halo"](i, lab), fl.shape))
                         real_rows.append(dict(data=tag, method=f"core+{name} (seed {st})", setting=cut,
                                               **real_counts(labs, defects)))
+                        if a.halo:
+                            real_rows.append(dict(data=tag, method=f"core+halo+{name} (seed {st})", setting=cut,
+                                                  **real_counts(labs_h, defects)))
         for r in real_rows:
             print("  ".join(f"{k}={v}" for k, v in r.items()))
     if a.out:

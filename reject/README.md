@@ -25,3 +25,17 @@ trained on candidates at seed 0.3 and 0.2, last epoch, scored on the D2/D4-style
 
 Most false marks are background features far from any spot with high U-Net probability
 (median 0.75-0.86), which is why a threshold cannot remove them and a second look can.
+
+## Joint vs separate U-Nets, with and without the classifier (2026-12-18, 3 seeds)
+
+`eval` takes a joint core + halo U-Net too (`--core joint.pt --halo joint.pt`: channel 0 proposes,
+channel 1 filters); with `--halo` it also scores halo filter + classifier together. The joint
+net got its own classifier, trained the same way on its own candidates.
+
+| | faint recall at 0.1 / 0.05 false per image | false/img at default | D2 frames hits / off |
+|---|---|---|---|
+| joint U-Net | 0.77 (1 of 3 seeds) / never | 0.41 | 133 / 23 |
+| joint U-Net + classifier | 0.74 / 0.70 | 0.21 | 128 / 11 |
+| separate pair | 0.77 / never | 0.24 | 130 / 9 |
+| separate pair + classifier | 0.76 / 0.73 | 0.13 | 129 / 4 |
+| core U-Net alone + classifier | 0.77 / 0.74 | 0.17 | 129 / 8 |
