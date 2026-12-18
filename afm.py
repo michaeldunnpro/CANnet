@@ -13,6 +13,7 @@
   python afm.py train                    # synthetic data (once) + U-Net training on training/
   python afm.py train --seed 1 --epochs 40 --device mps --batch 32
   python afm.py train --target halo      # the halo model (regions out to 10 % of each spot's peak)
+  python afm.py train --target both      # one joint net with core and halo outputs (experimental)
   python afm.py clean "Dataset 1"        # delete out/Dataset_1
   python afm.py clean                    # delete every dataset's results (keeps out/train)
   python afm.py clean --all              # also delete out/train (synthetic data, trained models)
@@ -38,7 +39,8 @@ Settings (environment variables still work; the flags are easier on Windows):
   train   EPOCHS / --epochs (20), SEED / --seed (0),
           DEVICE / --device (auto|mps|cuda|cpu), SWEEP_K / --sweep-k (3),
           N_TRAIN / --n-train (2000), N_VAL / --n-val (200), FORCE_DATA=1 / --force-data to
-          rebuild the synthetic data, TARGET / --target (core = spots, halo = halo model);
+          rebuild the synthetic data, TARGET / --target (core = spots, halo = halo model,
+          both = one joint net with core and halo outputs; run it with --weights);
           other flags go to unet/train.py
 """
 import importlib.util
@@ -189,8 +191,8 @@ def cmd_train(args):
     n_train = setting("--n-train", "N_TRAIN", "2000")
     n_val = setting("--n-val", "N_VAL", "200")
     target = setting("--target", "TARGET", "core")
-    if target not in ("core", "halo"):
-        sys.exit(f"--target must be core or halo, not {target}")
+    if target not in ("core", "halo", "both"):
+        sys.exit(f"--target must be core, halo or both, not {target}")
     force = os.environ.get("FORCE_DATA", "0") == "1"
     if "--force-data" in args:
         args.remove("--force-data")
@@ -200,7 +202,8 @@ def cmd_train(args):
     suffix = "" if sweep_k == "3" else f"_k{sweep_k}"
     train_dir = syn / f"train_sweep{suffix}"
     val_dir = syn / f"val_sweep{suffix}"
-    run_dir = Path("out/train") / f"unet{'_halo' if target == 'halo' else ''}_k{sweep_k}_fp{fp_weight}_s{seed}"
+    tag = {"core": "", "halo": "_halo", "both": "_joint"}[target]
+    run_dir = Path("out/train") / f"unet{tag}_k{sweep_k}_fp{fp_weight}_s{seed}"
 
     print("== 1/4 Python packages", flush=True)
     check_packages(torch=True)
@@ -223,7 +226,7 @@ def cmd_train(args):
     else:
         print("exists, skipping (FORCE_DATA=1 or --force-data to rebuild)")
     print(f"== 3/4 synthetic {sweep_k}-frame stacks", flush=True)
-    if not force and target == "halo" and not has_halos(ROOT / train_dir / "shard_000.npz"):
+    if not force and target in ("halo", "both") and not has_halos(ROOT / train_dir / "shard_000.npz"):
         print("the synthetic data has no halo labels (made before 2026-12-17): rebuilding it")
         force_data = True
     else:

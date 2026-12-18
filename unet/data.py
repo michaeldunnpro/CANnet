@@ -89,9 +89,11 @@ def load_shards(dirs, b=2, limit=None, two_channel=False, sweep=False, target="c
     difference), Y (N,1,h,w) float32 binary, inst (N,h,w) int instance labels at
     the binned resolution, depths: list of {label: depth} per image.
     target: "core" learns the half-max regions (the shards' labels), "halo" the
-    wider halo regions (the shards' halos, make_synthetic.py --halo-level)."""
-    if target not in ("core", "halo"):
-        raise ValueError(f"target must be core or halo, not {target!r}")
+    wider halo regions (the shards' halos, make_synthetic.py --halo-level), "both"
+    the two at once (Y (N,2,h,w): channel 0 core, channel 1 halo; inst and depths
+    are those of the cores)."""
+    if target not in ("core", "halo", "both"):
+        raise ValueError(f"target must be core, halo or both, not {target!r}")
     xs, ys, insts, depths, ws = [], [], [], [], []
     for d in dirs:
         d = Path(d)
@@ -107,21 +109,22 @@ def load_shards(dirs, b=2, limit=None, two_channel=False, sweep=False, target="c
                                  "sort_spots.py and make_synthetic.py")
             if sweep and "stacks" not in z.files:
                 raise ValueError(f"{f} has no bias-sweep stacks; make it with make_synthetic.py --sweep 3")
-            if target == "halo" and "halos" not in z.files:
+            if target in ("halo", "both") and "halos" not in z.files:
                 raise ValueError(f"{f} has no halo labels; remake it with the current make_synthetic.py "
                                  "(python afm.py train --force-data)")
             stacks = z["stacks"] if sweep else None
             diffs = z["diffs"] if two_channel else [None] * len(z["images"])
             ignores = z["ignore"] if "ignore" in z.files else [None] * len(z["images"])
             labels = z["halos"] if target == "halo" else z["labels"]
-            for n_img, (img, lab, dif, ign) in enumerate(zip(z["images"], labels, diffs, ignores)):
+            halos = z["halos"] if target == "both" else [None] * len(z["images"])
+            for n_img, (img, lab, dif, ign, hal) in enumerate(zip(z["images"], labels, diffs, ignores, halos)):
                 ws.append(np.ones(1, np.float32) if ign is None else
                           (bin_image(ign.astype(float), b) < 0.5).astype(np.float32))
                 if sweep:
                     xs.append(prepare_stack(stacks[n_img], b))
                 else:
                     xs.append(prepare_pair(img, dif, b) if two_channel else prepare(img, b)[None])
-                ys.append(bin_labels(lab, b))
+                ys.append(bin_labels(lab, b) if hal is None else np.stack([bin_labels(lab, b), bin_labels(hal, b)]))
                 insts.append(lab[b // 2::b, b // 2::b][:xs[-1].shape[-2], :xs[-1].shape[-1]].astype(np.int16))
                 spots = meta[k]["spots"] if k < len(meta) else []
                 depths.append({s["label"]: s["depth"] for s in spots})
@@ -137,7 +140,9 @@ LAST_WEIGHTS = None  # pixel weights of the last load_shards call (None: all one
 def _stack(xs, ys, insts, depths, ws):
     """Also sets LAST_WEIGHTS (N,1,h,w) when any shard had an ignore mask."""
     global LAST_WEIGHTS
-    Y = np.stack(ys)[:, None]
+    Y = np.stack(ys)
+    if Y.ndim == 3:
+        Y = Y[:, None]
     LAST_WEIGHTS = None
     if any(w.ndim == 2 for w in ws):
         LAST_WEIGHTS = np.stack([np.broadcast_to(w, Y.shape[-2:]) if w.ndim == 1 else w for w in ws])[:, None]

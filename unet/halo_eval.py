@@ -62,6 +62,17 @@ def load(path):
     return net.eval(), meta
 
 
+class Channel(torch.nn.Module):
+    """One output channel of a joint core + halo model (train.py --target both), as a 1-channel net."""
+
+    def __init__(self, net, c):
+        super().__init__()
+        self.net, self.c, self.config = net, c, dict(net.config, out_ch=1)
+
+    def forward(self, x):
+        return self.net(x)[:, self.c:self.c + 1]
+
+
 @torch.no_grad()
 def predict(net, X, batch=16):
     Xp, (h, w) = pad_to_multiple(X, 2 ** net.config["depth"])
@@ -246,7 +257,10 @@ def score_real(core, halo, stacks, flats, defects, support, tag):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--core", default=str(C.BUNDLED_WEIGHTS), help="core (spot) model, .pt or .npz")
-    p.add_argument("--halo", nargs="+", required=True, help="one or more halo models, .pt or .npz")
+    p.add_argument("--halo", nargs="*", default=[], help="one or more halo models, .pt or .npz")
+    p.add_argument("--joint", nargs="*", default=[],
+                   help="joint core + halo models (train.py --target both), each scored alone and with its "
+                        "own halo output, like --core alone and --core with each --halo")
     p.add_argument("--val", nargs="+", default=[str(REPO / "out" / "train" / "synthetic" / "val_sweep")],
                    help="synthetic validation folders with halo labels (one per halo model, or one for all)")
     p.add_argument("--support", type=float, nargs="+", default=[C.HALO_SUPPORT])
@@ -259,8 +273,19 @@ def main(argv=None):
     if a.threads:
         torch.set_num_threads(a.threads)
     min_area = max(1, C.MIN_AREA_PX // 4)
+    if not a.halo and not a.joint:
+        p.error("give --halo and/or --joint")
     core, cmeta = load(a.core)
     vals = a.val if len(a.val) == len(a.halo) else a.val[:1] * len(a.halo)
+    # (core name, core net, halo name, halo path or net, validation folder); halo None = core alone
+    pairs = []
+    if a.halo:
+        pairs += [(a.core, core, "none", None, vals[0])] + [(a.core, core, h, h, v) for h, v in zip(a.halo, vals)]
+    for j in a.joint:
+        jn, _ = load(j)
+        if jn.config.get("out_ch", 1) != 2:
+            p.error(f"{j} has {jn.config.get('out_ch', 1)} output channel(s), not 2 (core + halo)")
+        pairs += [(j, Channel(jn, 0), "none", None, a.val[0]), (j, Channel(jn, 0), j + " (halo output)", Channel(jn, 1), a.val[0])]
     real = None
     if not a.no_real:
         cache = real_cache(a.cache)
@@ -279,25 +304,25 @@ def main(argv=None):
 
     rows = []
     cache_val = {}
-    for hpath, vdir in zip([None] + a.halo, vals[:1] + vals):
-        if vdir not in cache_val:
+    for cname, core, hname, hpath, vdir in pairs:
+        if (cname, vdir) not in cache_val:
             X, _, inst_c, dep = load_shards([vdir], C.BIN, sweep=True, target="core")
             _, Yh, inst_h, _ = load_shards([vdir], C.BIN, sweep=True, target="halo")
-            cache_val[vdir] = (X, inst_c, inst_h, Yh, dep, predict(core, X))
-        X, inst_c, inst_h, Yh, dep, pc = cache_val[vdir]
+            cache_val[cname, vdir] = (X, inst_c, inst_h, Yh, dep, predict(core, X))
+        X, inst_c, inst_h, Yh, dep, pc = cache_val[cname, vdir]
         halo = ph = hm = None
         if hpath is not None:
-            halo, hmeta = load(hpath)
+            halo = load(hpath)[0] if isinstance(hpath, str) else hpath
             ph = predict(halo, X)
             hm = [hysteresis(q, C.HALO_THRESHOLD, C.THRESHOLD_LOW, min_area) > 0 for q in ph]
-        for sup in (a.support if hpath else [0.0]):
-            row = dict(core=a.core, halo=hpath or "none", val=vdir, support=sup if hpath else "")
+        for sup in (a.support if hpath is not None else [0.0]):
+            row = dict(core=cname, halo=hname, val=vdir, support=sup if hpath is not None else "")
             row.update(score_synthetic(pc, hm, inst_c, dep, C.THRESHOLD, C.THRESHOLD_LOW, min_area, sup))
             pts = curve(pc, hm, inst_c, dep, min_area, sup)
             row["faint@0.25fp"] = at_false_rate(pts, 0.25)
             row["faint@0.1fp"] = at_false_rate(pts, 0.1)
             t_core, t_halo = tail_in_background(pc, hm, inst_c, inst_h, C.THRESHOLD, C.THRESHOLD_LOW, min_area, sup)
-            row["tail_in_bg"] = t_halo if hpath else t_core
+            row["tail_in_bg"] = t_halo if hpath is not None else t_core
             row["tail_in_bg_core_only"] = t_core
             if ph is not None:
                 pa, ya = ph > 0.5, Yh[:, 0] > 0.5

@@ -54,11 +54,12 @@ def parse_args(argv=None):
     p.add_argument("--fp-weight", type=float, default=C.FP_WEIGHT,
                    help="weight of the false-spot penalty (peak probability per tile away from true spots); 0 = off")
     p.add_argument("--fp-window", type=int, default=C.FP_WINDOW, help="tile size of the false-spot penalty, in input px")
-    p.add_argument("--target", default=C.TARGET, choices=["core", "halo"],
+    p.add_argument("--target", default=C.TARGET, choices=["core", "halo", "both"],
                    help="what to segment: core = half-max regions (the spot model), halo = the wider "
                         "regions out to make_synthetic.py --halo-level (the halo model used by "
                         "predict.py --halo-weights to reject false spots and to keep spot tails out "
-                        "of the background current)")
+                        "of the background current), both = one joint net with two output "
+                        "channels (0 core, 1 halo) sharing one encoder and decoder")
     p.add_argument("--arch", default="unet", choices=list(ARCHS), help="architecture (only the plain U-Net, model.py)")
     p.add_argument("--base", type=int, default=C.BASE_CHANNELS, help="channels of the first level")
     p.add_argument("--seed", type=int, default=C.SEED)
@@ -112,16 +113,21 @@ def evaluate(net, X, Y, inst, depths, device, loss_fn, batch=32):
         y = torch.from_numpy(Y[i:i + batch]).to(device)
         z = net(x)
         losses.append(float(loss_fn(z, y)) * len(x))
-        probs.append(torch.sigmoid(z).float().cpu().numpy()[:, 0])
-    p = np.concatenate(probs)
+        probs.append(torch.sigmoid(z).float().cpu().numpy())
+    P = np.concatenate(probs)
+    p = P[:, 0]
     a, b = p > 0.5, Y[:, 0] > 0.5
     dice = float(2 * (a & b).sum() / max(1, a.sum() + b.sum()))
+    extra = {}
+    if P.shape[1] > 1:  # joint model: channel 1 is the halo
+        ah, bh = P[:, 1] > 0.5, Y[:, 1] > 0.5
+        extra["halo_dice"] = float(2 * (ah & bh).sum() / max(1, ah.sum() + bh.sum()))
     rec = object_recall(p, inst, depths)
     faint = rec["bins"].index(C.FAINT_DEPTH) if C.FAINT_DEPTH in rec["bins"] else 5
     fr = rec["found"][:faint].sum() / max(1, rec["total"][:faint].sum())
     return dict(loss=sum(losses) / len(X), dice=dice, faint_recall=float(fr),
                 recall=float(rec["found"].sum() / max(1, rec["total"].sum())),
-                false_regions_per_image=rec["false_regions"] / len(X), by_depth=rec)
+                false_regions_per_image=rec["false_regions"] / len(X), by_depth=rec, **extra)
 
 
 def fmt_depth(rec):
@@ -164,7 +170,7 @@ def main(argv=None):
     device = C.get_device(args.device)
     torch.manual_seed(args.seed)
     print(f"device: {device}")
-    print(f"target: {args.target} ({'half-max cores' if args.target == 'core' else 'halos'})")
+    print(f"target: {args.target} ({dict(core='half-max cores', halo='halos', both='cores (channel 0) and halos (channel 1), one net')[args.target]})")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -192,12 +198,13 @@ def main(argv=None):
     print(f"{n_faint} of {len(w)} training images contain a faint spot "
           f"(depth < {C.FAINT_DEPTH:g}); drawn {args.faint_oversample:g}x as often")
 
+    out_ch = Y.shape[1]  # 2 for --target both
     if args.init and args.init.endswith(".npz"):
         net, _ = load_numpy_weights(args.init)
     elif args.init:
         net, _ = load_model(args.init)
     else:
-        net = build(args.arch, in_ch=X.shape[1], out_ch=1, base=args.base, depth=C.DEPTH, groups=C.GROUPS,
+        net = build(args.arch, in_ch=X.shape[1], out_ch=out_ch, base=args.base, depth=C.DEPTH, groups=C.GROUPS,
                     seed=args.seed)
     if args.init_encoder:
         src = torch.load(args.init_encoder, map_location="cpu", weights_only=False)["state_dict"]
@@ -210,6 +217,12 @@ def main(argv=None):
     print(f"{net.config.get('arch', 'unet')}: {sum(p.numel() for p in net.parameters()):,} parameters, "
           f"{X.shape[1]} input channel(s)")
     loss_fn = make_loss(args.loss, C.TVERSKY_ALPHA, C.TVERSKY_BETA, C.POS_WEIGHT, args.fp_weight, args.fp_window)
+    if out_ch > 1:  # joint model: the same loss on every output channel, summed (Dice per channel)
+        one = loss_fn
+
+        def loss_fn(z, y, w=None):
+            return sum(one(z[:, c:c + 1], y[:, c:c + 1], w) if w is not None else one(z[:, c:c + 1], y[:, c:c + 1])
+                       for c in range(z.shape[1]))
     print(f"loss {args.loss} + {args.fp_weight:g} x false-spot penalty, faint oversampling {args.faint_oversample:g}x, noise augmentation p={args.noise_prob:g}, "
           f"checkpoint by {args.select_by}; {args.sched} schedule, peak lr {args.lr:g}")
     decay = [p for n, p in net.named_parameters() if p.ndim == 4]
@@ -243,11 +256,14 @@ def main(argv=None):
         row = dict(epoch=epoch, train_loss=tl / max(1, n), val_loss=ev["loss"], val_dice=ev["dice"],
                    val_recall=ev["recall"], val_faint_recall=ev["faint_recall"],
                    false_regions_per_image=ev["false_regions_per_image"],
+                   **({"val_halo_dice": ev["halo_dice"]} if "halo_dice" in ev else {}),
                    minutes=(time.time() - start) / 60)
         rows.append(row)
         print(f"epoch {epoch}: train {row['train_loss']:.4f}  val {ev['loss']:.4f}  Dice {ev['dice']:.3f}  "
               f"recall {ev['recall']:.3f} (faint {ev['faint_recall']:.3f})  "
-              f"false regions/img {ev['false_regions_per_image']:.2f}  {row['minutes']:.1f} min\n"
+              f"false regions/img {ev['false_regions_per_image']:.2f}  "
+              + (f"halo Dice {ev['halo_dice']:.3f}  " if "halo_dice" in ev else "")
+              + f"{row['minutes']:.1f} min\n"
               f"    recall by depth: {fmt_depth(ev['by_depth'])}", flush=True)
         meta = dict(bin=C.BIN, epoch=epoch, val={k: v for k, v in ev.items() if k != "by_depth"},
                     loss=args.loss, fp_weight=args.fp_weight, sched=args.sched, lr=args.lr, train_dirs=args.train, val_dirs=args.val, two_channel=args.two_channel,

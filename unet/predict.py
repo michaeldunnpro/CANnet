@@ -184,9 +184,11 @@ def _forward(net, x, device):
         return net(torch.from_numpy(np.ascontiguousarray(x)).to(device)).float().cpu().numpy()
 
 
-def run_model(net, flat, b, device, tta=True, diff=None, stack=None):
+def run_model(net, flat, b, device, tta=True, diff=None, stack=None, all_channels=False):
     """diff: half the Trace - Retrace difference, for two-channel models.
-    stack: flattened frames at neighbouring biases (centre in the middle), for sweep models."""
+    stack: flattened frames at neighbouring biases (centre in the middle), for sweep models.
+    Returns the probability map of output channel 0, or (all_channels) a list with one map
+    per output channel (joint core + halo model: [core, halo])."""
     if stack is not None:
         x = prepare_stack(stack, b)
     else:
@@ -197,7 +199,13 @@ def run_model(net, flat, b, device, tta=True, diff=None, stack=None):
     z = _forward(net, np.concatenate([np.ascontiguousarray(flip(xp, f)) for f in flips]).astype(np.float32), device)
     prob = np.mean([numpy_unet.sigmoid(np.flip(z[i:i + 1], f) if f else z[i:i + 1])
                     for i, f in enumerate(flips)], axis=0)
-    prob = prob[0, 0, :h, :w].astype(np.float32)
+    if all_channels:
+        return [_to_full(prob[0, c, :h, :w].astype(np.float32), flat, b) for c in range(prob.shape[1])]
+    return _to_full(prob[0, 0, :h, :w].astype(np.float32), flat, b)
+
+
+def _to_full(prob, flat, b):
+    """Binned probability map -> the full resolution of flat (edge rows/columns repeated)."""
     if b > 1:
         prob = ndimage.zoom(prob, b, order=1)
     full = np.zeros(flat.shape, np.float32)
@@ -430,7 +438,16 @@ def main(argv=None):
     print(f"Loaded {wpath} on {device} (epoch {meta.get('epoch')}), input bin {b}, "
           f"thresholds {args.threshold}/{args.threshold_low}, flip TTA {'off' if args.no_tta else 'on'}")
     halo_net = None
-    if not args.no_halo:
+    joint = net.config.get("out_ch", 1) == 2  # one net with core (channel 0) and halo (channel 1) outputs
+    if joint and args.no_halo:
+        print(f"{wpath} is a joint core + halo model; --no-halo: its halo output is ignored")
+    elif joint:
+        halo_net = net
+        if args.halo_weights:
+            print(f"Note: {wpath} is a joint core + halo model, so --halo-weights is ignored")
+        print(f"Joint core + halo model: spots need {args.halo_support:g} of their area inside a halo; "
+              f"halos are left out of the background")
+    if not args.no_halo and not joint:
         hpath = args.halo_weights or (C.BUNDLED_HALO_NPZ if C.BUNDLED_HALO_NPZ.exists() else None)
         if hpath is None:
             print("No halo model (unet/weights/unet_halo_sweep.npz or --halo-weights): spots only")
@@ -471,11 +488,15 @@ def main(argv=None):
         flat, dets, _ = flat_of(img)
         diff = ss.trace_retrace_diff(img) if net.config["in_ch"] == 2 and not sweep else None
         stack = [flat_of(im)[0] for im in neighbours[id(img)]] if sweep else None
-        prob = run_model(net, flat, b, device, not args.no_tta, diff, stack)
+        if joint:
+            prob, prob_h = run_model(net, flat, b, device, not args.no_tta, diff, stack, all_channels=True)
+        else:
+            prob = run_model(net, flat, b, device, not args.no_tta, diff, stack)
         lab = hysteresis(prob, args.threshold, args.threshold_low, args.min_area_px)
         halo, rejected, n_rej = None, None, 0
         if halo_net is not None:
-            prob_h = run_model(halo_net, flat, b, device, not args.no_tta, diff, stack)
+            if not joint:
+                prob_h = run_model(halo_net, flat, b, device, not args.no_tta, diff, stack)
             halo = hysteresis(prob_h, args.halo_threshold, min(args.threshold_low, args.halo_threshold),
                               args.min_area_px) > 0
             lab, rejected, n_rej = halo_filter(lab, halo, args.halo_support)

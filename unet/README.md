@@ -122,6 +122,17 @@ Outputs (`spots.csv`, `background.csv`, `tracks.csv`, figures) are described in
 The core alone cannot reach that false-alarm rate at any threshold. Halos are somewhat small for
 real tails: 25–26 nm for defect A, where the real 10 % contour is 29–32 nm.
 
+### Joint core + halo net (experimental)
+
+`python afm.py train --target both` trains one U-Net with two output channels (0 core, 1 halo; the
+BCE + Dice loss per channel, summed). `afm.py run --weights <joint>.npz` uses both channels, and
+`halo_eval.py --joint <joint>.pt` scores it. Same data, 3 seeds, 20 epochs, last epoch
+(2026-12-18): its core output matches the separate core model (faint recall at 0.25 false/img 0.79
+vs 0.80) and its halo output keeps tails out of the background as well (8 % vs 8 %), but its halo
+never rejects a false spot (0 of ~560 core regions lack halo support, vs ~7 % for a separate halo
+net): false regions per image 0.41 (joint) vs 0.24 (separate pair). The shared features make the
+halo agree with the core, so the separate halo net stays the default.
+
 ## Tracking (`tracking.py`)
 
 `predict.py` gives every spot a `track_id`, so that one defect can be followed through the sweep.
