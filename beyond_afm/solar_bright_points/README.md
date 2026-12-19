@@ -103,3 +103,114 @@ removal step took exactly those (the Ca-confirmed ones) out of the backgrounds, 
 saw one. The AFM pipeline pastes real spot templates for this reason. Next step: cut templates
 from the Ca-confirmed bright points on the training days and paste those instead of Gaussians.
 The Ca II H check itself is only a proxy (the LoG's strongest 25 per frame reach just 43 %).
+
+## Round 3: the magnetogram as truth and as teacher
+
+A magnetic bright point is a compact G-band brightening on strong magnetic flux. Hinode's
+narrow-band imager took circular-polarisation (Stokes V) maps in the same hours as the G-band
+frames, so the flux can be read off directly instead of guessed from Ca II H.
+
+**Truth** (`magnetograms.py`): the V map nearest each G-band frame (8-10 s apart) is put on the
+co-aligned G-band grid from the FITS pointing, plus a BFI-NFI offset of ~2 arcsec fitted per hour
+by cross-correlating |V| with small-scale G-band brightness (peak 8-11 sigma). Shifting the map by
+a few more px lowers the hit rate of bright features (0.48 at zero shift, 0.14-0.3 at 4-16 px), so
+the alignment is right. Units: signal to noise of V after its large-scale level is removed.
+
+| hour | V map | use |
+|---|---|---|
+| 2007-09-10 12 UT, quiet Sun at disc centre | Na I D1 5896 | training |
+| 2007-09-10 13 UT, same field | Na I D1 5896 | left half: validation; right half: held-out test |
+| 2007-02-27 13 UT, NOAA 10944 | Fe I 6302 | extra training hour (the test's sunspot region, two days earlier) |
+| 2007-03-01 10 UT, NOAA 10944 moat | Fe I 6302 | test |
+
+![V on G band](figs/magnetogram_on_gband_test.png)
+
+**Benchmark** (`real_benchmark.py`): every detector ranks its detections and gives its k best per
+frame. Precision = share within 2 px of |V| >= T. Recall = share of reference bright points found
+within 3 px; reference = compact G-band brightenings (top-hat > 60, <= 80 px) on |V| >= T.
+T = 10 below (5 and 20 in the CSVs). Only the quiet Sun covered by the V map is scored (23 % of a
+test frame: the test V map is a 32 arcsec strip). "Best LoG" is the best of six LoG variants at
+each k, picked on the scored data itself.
+
+**What was tried** (code in this folder, nets and data in `out/beyond_afm/solar_real/`):
+
+1. The round 1-2 nets (synthetic granulation; real backgrounds + Gaussian paste).
+2. U-Net trained on real frames labelled by the magnetogram (`magnetic_sets.py`, kind `real`):
+   compact brightenings on |V| >= 6 (Na D; 10 for Fe 6302) are bright points, those on |V| < 3
+   (5) are not and stay in the image as hard negatives (granule fragments, bright rims), the rest
+   is left out of the loss.
+3. Real cut-out paste (kind `paste`): those magnetic bright points cut out of the frames and
+   pasted into frames whose own magnetic points were removed.
+4. LoG proposes, a CNN decides (`magnetic_rescore.py`): the brightest 1,500 LoG maxima
+   (sigma 1.5 px) per frame, 32 x 32 px crops of the three frames, and `reject/cascade.py`'s
+   SpotClassifier (width 16, 72k parameters) trained on magnetic vs not from the V map.
+   Image-quality randomisation (contrast, blur, noise) changed nothing.
+5. Items 2 and 4 again with the 27 February hour added to the training data.
+
+**Test hour, 1 March** (T = 10):
+
+| | precision at 30 / 75 / 150 per frame | recall at 150 |
+|---|---|---|
+| random points | 0.10 / 0.11 / 0.09 | 0.02 |
+| best LoG | 0.58 / 0.58 / 0.54 | 0.31 |
+| U-Net, Gaussian paste (round 2) | 0.31 / 0.31 / 0.33 | 0.19 |
+| U-Net, real cut-out paste | 0.26 / 0.28 / 0.32 | 0.21 |
+| U-Net, magnetogram labels | 0.48 / 0.51 / 0.48 | 0.28 |
+| LoG + magnetogram CNN (2 seeds) | 0.59 / 0.55 / 0.52 | 0.26 |
+| U-Net, magnetogram labels + 27 Feb | 0.66 / 0.64 / 0.53 | 0.32 |
+| **LoG + magnetogram CNN + 27 Feb** (2 seeds) | **0.81 / 0.74 / 0.65** | **0.33** |
+
+**Held-out half of 10 September 13 UT** (T = 10; no frame or place used in training or validation):
+
+| | precision at 30 / 75 / 150 per frame | recall at 150 |
+|---|---|---|
+| random points | 0.04 / 0.03 / 0.03 | 0.01 |
+| best LoG | 0.92 / 0.85 / 0.73 | 0.45 |
+| U-Net, Gaussian paste (round 2) | 0.74 / 0.63 / 0.52 | 0.37 |
+| U-Net, real cut-out paste | 0.49 / 0.43 / 0.39 | 0.31 |
+| U-Net, magnetogram labels | 0.95 / 0.87 / 0.71 | 0.51 |
+| **LoG + magnetogram CNN** (2 seeds) | **1.00 / 0.96 / 0.85** | **0.52** |
+| LoG + magnetogram CNN + 27 Feb (2 seeds) | 1.00 / 0.96 / 0.81 | 0.50 |
+
+On strong flux (T = 20) the gaps grow: at 30 per frame the CNN reaches 0.41 vs 0.12 for the best
+LoG on the test hour (with 27 Feb), and 0.89 vs 0.69 on the held-out half.
+
+![benchmark](figs/magnetic_benchmark_T10.png)
+
+**Reading:**
+
+- The magnetogram teaches what Gaussians could not: which compact brightenings are magnetic. On
+  unseen frames of the training day both magnetogram-taught detectors beat every LoG, the CNN by
+  most.
+- Across days it depends on the kind of region. Trained only on the quiet disc-centre day, the
+  nets at best tie the LoG on the 1 March sunspot moat (dense plage, a different V line). One
+  extra hour of the same region two days earlier (every granule and bright point new) lifts the
+  CNN to 0.81 vs 0.58. That is training data matched to the region type, not an independent
+  region: what it shows is that one labelled hour of a similar region is enough.
+- Proposing is easy, deciding is hard: a LoG plus a small CNN on its candidates beats the
+  magnetogram-labelled U-Net. Same lesson as the AFM core + classifier work.
+- Pasting real cut-outs made things worse than real labels on unedited frames. A guess: the net
+  learns the traces of cutting and pasting rather than the points.
+- At small counts the LoG keeps up on recall: the reference list (compact points <= 80 px) is
+  what LoG ranks first, while the CNN puts larger magnetic features first.
+- Caveats: one test hour. The V maps are blurrier than G band (~0.3 arcsec), so "on flux" is
+  judged within 2 px. The CNNs are the mean of 2 seeds (with 27 Feb, test, 30 per frame: 0.83 and 0.79), the
+  U-Nets 1 seed. U-Nets are scored at their last epoch: `unet/train.py`'s checkpoint rule (at
+  most 0.5 false regions per image) picked a blank first epoch, because real frames hold
+  unlabelled bright features.
+
+Reproduce (each training ~15-20 min on 4 CPUs):
+
+    python beyond_afm/solar_bright_points/real_backgrounds.py fetch --only plage   # + train clf test from round 2
+    python beyond_afm/solar_bright_points/magnetograms.py fetch
+    python beyond_afm/solar_bright_points/magnetograms.py register
+    python beyond_afm/solar_bright_points/real_benchmark.py                        # classical rows
+    python beyond_afm/solar_bright_points/magnetic_rescore.py build
+    python beyond_afm/solar_bright_points/magnetic_rescore.py train --plage [--seed 1]
+    python beyond_afm/solar_bright_points/magnetic_rescore.py bench --plage [--seed 1]
+    python beyond_afm/solar_bright_points/magnetic_sets.py build --kind real
+    python beyond_afm/solar_bright_points/magnetic_sets.py train --variant real_plage
+    python beyond_afm/solar_bright_points/real_benchmark.py --no-classical \
+        --net "magnetic labels + plage day=out/beyond_afm/solar_real/mag_real_plage/unet/last.pt"
+    python beyond_afm/solar_bright_points/real_benchmark.py --role clf --x-range 0.5 1 ...  # held-out half
+    python beyond_afm/solar_bright_points/magnetic_figure.py

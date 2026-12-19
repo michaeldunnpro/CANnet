@@ -34,4 +34,13 @@ See [prototype/README.md](prototype/README.md). One generator per field, the sam
 scoring code. On unseen synthetic tiles at 0.5 false detections per tile the U-Net finds
 0.92 / 0.80 / 0.87 of the spots vs 0.68 / 0.43 / 0.39 for the best hand-tuned LoG detector
 (for sparks, even with the LoG given the true resting fluorescence). The classifier adds little
-on these generators. No real data yet for these three.
+on these generators. No real data yet for dusty plasma and sparks.
+
+## Solar bright points on real Hinode data ([solar_bright_points/](solar_bright_points/README.md))
+
+Scored against the Stokes V magnetogram taken seconds from each G-band frame (detectors see only
+G band). Synthetic-trained nets lose to a plain LoG on real frames. A LoG that proposes plus a
+small CNN taught by the magnetograms that decides beats every LoG: on unseen frames of its
+training day 0.85 vs 0.73 of its 150 best detections per frame on flux, and on a different day
+and sunspot region 0.81 vs 0.58 of its 30 best (after adding one training hour of that kind of
+region).

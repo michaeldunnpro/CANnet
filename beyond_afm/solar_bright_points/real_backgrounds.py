@@ -47,6 +47,9 @@ SETS = {
     "clf": ("2007/09/10", 13, 24),  # an hour after "train": new granules (they live ~10 min)
     "val": ("2007/12/05", 17, 16),
     "test": ("2007/03/01", 10, 30),
+    # NOAA 10944 two days before the test hour (same observing program: G band + Fe I 6302 V);
+    # used only by magnetic_sets.py / magnetic_rescore.py as an extra training hour
+    "plage": ("2007/02/27", 13, 30),
 }
 TILE, UP = 64, 2
 G_TOPHAT = 60.0     # quiet-Sun mean = 1000
@@ -105,7 +108,7 @@ def cmd_fetch(a):
               f"{len(set(cas))} Ca II H available", flush=True)
 
 
-def load_set(role):
+def load_set(role, with_shifts=False):
     from astropy.io import fits
     from skimage.registration import phase_cross_correlation
     d = DATA / role
@@ -117,6 +120,9 @@ def load_set(role):
     G = [ndimage.shift(g, s, order=1, mode="nearest") for g, s in zip(G, sh)]
     CA = []
     for f, s in zip(gs, sh):
+        if not cas:
+            CA.append(None)
+            continue
         c = min(cas, key=lambda c: abs(tsec(c.name) - tsec(f.name)))
         c_img = fits.getdata(c).astype(np.float32)
         CA.append(ndimage.shift(c_img, s, order=1, mode="nearest") if c_img.shape == G[0].shape else None)
@@ -124,6 +130,8 @@ def load_set(role):
     G = [1000 * g / np.median(g[qm]) for g in G]
     CA = [None if c is None else 1000 * c / np.median(c[qm]) for c in CA]
     times = np.array([tsec(f.name) for f in gs])
+    if with_shifts:
+        return G, CA, qm, times, np.array(sh)
     return G, CA, qm, times
 
 
