@@ -27,3 +27,11 @@ See [colloids/README.md](colloids/README.md). In short: trained only on syntheti
 to look like the video, the U-Net finds about 2x more particles than tuned trackpy on synthetic
 tiles at the same false-detection rate, and on the real video it gives 22 % more long tracks
 with the same diffusion constant (0.43 um^2/s, Stokes-Einstein 0.43-0.49).
+
+## Prototypes, synthetic only: dusty plasma, Ca2+ sparks, solar bright points ([prototype/](prototype/))
+
+See [prototype/README.md](prototype/README.md). One generator per field, the same training and
+scoring code. On unseen synthetic tiles at 0.5 false detections per tile the U-Net finds
+0.92 / 0.80 / 0.87 of the spots vs 0.68 / 0.43 / 0.39 for the best hand-tuned LoG detector
+(for sparks, even with the LoG given the true resting fluorescence). The classifier adds little
+on these generators. No real data yet for these three.
