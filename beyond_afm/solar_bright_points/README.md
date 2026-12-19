@@ -193,11 +193,51 @@ LoG on the test hour (with 27 Feb), and 0.89 vs 0.69 on the held-out half.
   learns the traces of cutting and pasting rather than the points.
 - At small counts the LoG keeps up on recall: the reference list (compact points <= 80 px) is
   what LoG ranks first, while the CNN puts larger magnetic features first.
-- Caveats: one test hour. The V maps are blurrier than G band (~0.3 arcsec), so "on flux" is
+- Caveats: the test hours below add two more, but only two sunspot regions in all. The V maps are blurrier than G band (~0.3 arcsec), so "on flux" is
   judged within 2 px. The CNNs are the mean of 2 seeds (with 27 Feb, test, 30 per frame: 0.83 and 0.79), the
   U-Nets 1 seed. U-Nets are scored at their last epoch: `unet/train.py`'s checkpoint rule (at
   most 0.5 false regions per image) picked a blank first epoch, because real frames hold
   unlabelled bright features.
+
+### Two more test hours
+
+Michael asked for a third sunspot day. Few Hinode hours have full-resolution G band about every
+minute together with a Fe I 6302 V map; of 30-odd days scanned (Nov 2006 - Dec 2007), the
+others with sunspots had half-resolution G band, G band every 5 min, or sat near the limb.
+
+| hour | region | G band | scored area |
+|---|---|---|---|
+| 2007-03-02 08 UT | NOAA 10944 again, one day after the test hour | every 61 s, 1024 x 2048 px | 27 % of the frame (V strip) |
+| 2006-11-16 20 UT | NOAA 10923, a different sunspot, 540 arcsec west | every 80 s | 11 % (the spot and penumbra fill the rest) |
+
+On 16 November the sunspot fills most of the frame, so `quiet_mask` now takes the granulation
+level from the 90th percentile of the smoothed frame when the median is below 85 % of it (no
+other hour is affected). Both V maps line up at the same BFI-NFI offset as the other Fe I 6302
+hours, within 3 px. Nothing was retrained or tuned on these hours.
+
+Precision at 30 / 75 / 150 detections per frame (T = 10; T = 20 in brackets at 30 per frame) and recall at 150:
+
+| | 2 March | 16 November |
+|---|---|---|
+| random points | 0.06 / 0.06 / 0.05 (0.01), 0.01 | 0.27 / 0.26 / 0.26 (0.11), 0.04 |
+| best LoG (picked on the data) | 0.55 / 0.56 / 0.52 (0.15), 0.28 | 0.86 / 0.84 / 0.78 (0.50), 0.34 |
+| U-Net, Gaussian paste (round 2) | 0.25 / 0.23 / 0.28 (0.04), 0.14 | 0.65 / 0.65 / 0.66 (0.28), 0.16 |
+| U-Net, magnetogram labels | 0.50 / 0.49 / 0.44 (0.13), 0.25 | 0.84 / 0.81 / 0.76 (0.51), 0.34 |
+| U-Net, magnetogram labels + 27 Feb | 0.64 / 0.59 / 0.52 (0.18), 0.30 | 0.86 / 0.81 / 0.79 (0.48), 0.34 |
+| LoG + magnetogram CNN (2 seeds) | 0.57 / 0.54 / 0.50 (0.13), 0.24 | 0.81 / 0.75 / 0.69 (0.40), 0.27 |
+| **LoG + magnetogram CNN + 27 Feb** (2 seeds) | **0.84 / 0.75 / 0.65 (0.29), 0.32** | **0.91 / 0.89 / 0.84 (0.60), 0.34** |
+
+- 2 March repeats 1 March almost exactly: with the 27 February hour the CNN puts 84 % of its 30
+  best per frame on flux vs 55 % for the best LoG; trained on the quiet day only it ties the LoG.
+- 16 November is a sunspot the nets never saw, observed with a different V setup (shuttered,
+  full field) and 540 arcsec off centre. The moat there is so magnetic that random points land
+  on flux 27 % of the time and the LoG already reaches 0.86, so there is less room. The CNN with
+  27 February still wins at every count (0.91 / 0.89 / 0.84; 0.60 vs 0.50 on strong flux) and
+  ties on recall. Without 27 February it loses (0.81 vs 0.86): sunspot-region training data is
+  what carries over, not the one region.
+- Seeds agree within 0.01 on both hours (2 March 0.840 / 0.838, 16 November 0.911 / 0.917 at 30 per frame).
+
+![all hours](figs/magnetic_benchmark_T10.png)
 
 Reproduce (each training ~15-20 min on 4 CPUs):
 
@@ -213,4 +253,6 @@ Reproduce (each training ~15-20 min on 4 CPUs):
     python beyond_afm/solar_bright_points/real_benchmark.py --no-classical \
         --net "magnetic labels + plage day=out/beyond_afm/solar_real/mag_real_plage/unet/last.pt"
     python beyond_afm/solar_bright_points/real_benchmark.py --role clf --x-range 0.5 1 ...  # held-out half
+    # extra test hours: fetch, register, `magnetic_rescore.py build --only test2 nov16`,
+    # `bench ... --roles test2 nov16`, `real_benchmark.py --role test2|nov16 --net ...`
     python beyond_afm/solar_bright_points/magnetic_figure.py

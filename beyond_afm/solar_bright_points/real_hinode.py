@@ -77,7 +77,10 @@ def load(sub):
 def quiet_mask(img, margin=25):
     """Quiet Sun: away from the sunspot (smoothed intensity below 85 % of the median), with a margin."""
     sm = ndimage.gaussian_filter(img, 8)
-    spot = sm < 0.85 * np.median(sm)
+    ref = np.median(sm)
+    if ref < 0.85 * np.percentile(sm, 90):  # sunspot + penumbra fill most of the frame: use the granulation level
+        ref = np.percentile(sm, 90)
+    spot = sm < 0.85 * ref
     spot = ndimage.binary_dilation(spot, iterations=margin)
     m = ~spot
     m[:16], m[-16:], m[:, :16], m[:, -16:] = False, False, False, False

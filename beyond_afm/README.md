@@ -41,6 +41,6 @@ on these generators. No real data yet for dusty plasma and sparks.
 Scored against the Stokes V magnetogram taken seconds from each G-band frame (detectors see only
 G band). Synthetic-trained nets lose to a plain LoG on real frames. A LoG that proposes plus a
 small CNN taught by the magnetograms that decides beats every LoG: on unseen frames of its
-training day 0.85 vs 0.73 of its 150 best detections per frame on flux, and on a different day
-and sunspot region 0.81 vs 0.58 of its 30 best (after adding one training hour of that kind of
-region).
+training day 0.85 vs 0.73 of its 150 best detections per frame on flux; with one training hour
+of a sunspot region added, 0.81 and 0.84 vs 0.58 and 0.55 of its 30 best on two later days of that
+region, and 0.91 vs 0.86 (0.60 vs 0.50 on strong flux) on a different sunspot.

@@ -50,6 +50,10 @@ SETS = {
     # NOAA 10944 two days before the test hour (same observing program: G band + Fe I 6302 V);
     # used only by magnetic_sets.py / magnetic_rescore.py as an extra training hour
     "plage": ("2007/02/27", 13, 30),
+    # second test hour: NOAA 10944 again, one day after "test" (scored only, real_benchmark.py --role test2)
+    "test2": ("2007/03/02", 8, 30),
+    # third test hour: a DIFFERENT sunspot region (NOAA 10923, ~34 deg west), scored only
+    "nov16": ("2006/11/16", 20, 30),
 }
 TILE, UP = 64, 2
 G_TOPHAT = 60.0     # quiet-Sun mean = 1000

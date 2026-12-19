@@ -38,7 +38,10 @@ H = 16
 SIGMA = 1.5
 SETS = {"train": ("train", (0.0, 1.0), 1500), "val": ("clf", (0.0, 0.5), 1500),
         "clf_right": ("clf", (0.5, 1.0), 1000), "test": ("test", (0.0, 1.0), 1000),
-        "plage": ("plage", (0.0, 1.0), 1000)}
+        "plage": ("plage", (0.0, 1.0), 1000), "test2": ("test2", (0.0, 1.0), 1000),
+        "nov16": ("nov16", (0.0, 1.0), 1000)}
+BENCH_DIR = {"test": RB.OUT, "clf_right": Path(str(RB.OUT) + "_clf"), "test2": Path(str(RB.OUT) + "_test2"),
+             "nov16": Path(str(RB.OUT) + "_nov16")}
 
 
 def candidates(g, mask, top):
@@ -146,7 +149,9 @@ def cmd_train(a):
 def cmd_bench(a):
     from cascade import load_clf, score
     net = load_clf(OUT / f"clf_{tag(a)}.pt")[0]
-    for name, out in (("test", RB.OUT), ("clf_right", Path(str(RB.OUT) + "_clf"))):
+    for name in a.roles:
+        out = BENCH_DIR[name]
+        out.mkdir(parents=True, exist_ok=True)
         role, xr, _ = SETS[name]
         G, k, frames, masks, vmax = RB.load(role, xr)
         refs = {T: RB.reference(G, frames, masks, vmax, T) for T in RB.TS}
@@ -180,6 +185,7 @@ def main(argv=None):
         t.add_argument("--width", type=int, default=16)
         t.add_argument("--epochs", type=int, default=15)
         t.add_argument("--threads", type=int, default=4)
+        t.add_argument("--roles", nargs="*", default=["test", "clf_right"], help="bench: sets to score")
     a = p.parse_args(argv)
     return {"build": cmd_build, "train": cmd_train, "bench": cmd_bench}[a.cmd](a)
 

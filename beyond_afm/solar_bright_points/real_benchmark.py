@@ -180,7 +180,7 @@ def score(dets, frames, masks, vmax, refs):
     return pd.DataFrame(rows)
 
 
-def figure(df, T, path):
+def figure(df, T, path, title="Hinode 2007-03-01 10 UT"):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -198,7 +198,7 @@ def figure(df, T, path):
     ax[1].legend(fontsize=7, loc="lower right")
     for a in ax:
         a.grid(alpha=0.3)
-    fig.suptitle("Hinode 2007-03-01 10 UT: G-band detections vs the Fe I 6302 Stokes V map")
+    fig.suptitle(f"{title}: G-band detections vs the Stokes V map")
     fig.tight_layout()
     fig.savefig(path, dpi=120)
     plt.close(fig)
@@ -209,7 +209,7 @@ def main(argv=None):
     p.add_argument("--net", action="append", default=[], help="name=weights.pt[:clf.pt]")
     p.add_argument("--seed-thr", type=float, default=0.2)
     p.add_argument("--out", default=None, help="default out/beyond_afm/solar_real/benchmark[_<role>]")
-    p.add_argument("--role", default="test", help="test (1 March, Fe I 6302) or clf (2007-09-10 13 UT, Na I D1)")
+    p.add_argument("--role", default="test", help="test (1 March, Fe I 6302), test2 (2 March, Fe I 6302) or clf (2007-09-10 13 UT, Na I D1)")
     p.add_argument("--x-range", type=float, nargs=2, default=(0.0, 1.0),
                    help="share of the frame width scored (clf: 0.5 1, the half no U-Net saw)")
     p.add_argument("--no-classical", action="store_true", help="only the nets (classical rows are cached)")
@@ -246,7 +246,7 @@ def main(argv=None):
     df = pd.concat(res, ignore_index=True)
     df.to_csv(out / "benchmark.csv", index=False)
     for T in TS:
-        figure(df, T, out / f"benchmark_T{T:g}.png")
+        figure(df, T, out / f"benchmark_T{T:g}.png", f"Hinode, role {a.role}")
     pd.set_option("display.width", 220)
     for T in TS:
         d = df[(df["T"] == T) & df.k.isin([30, 75, 150])]

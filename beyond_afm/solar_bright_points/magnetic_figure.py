@@ -2,8 +2,9 @@
 
     python beyond_afm/solar_bright_points/magnetic_figure.py [--T 10]
 
-Left: the 1 March 2007 test hour (sunspot moat, Fe I 6302 V). Right: the held-out right half of
-2007-09-10 13 UT (quiet Sun, Na I D1 V), frames and places no net was trained or validated on.
+Columns: the 1 March 2007 test hour and 2 March 2007 08 UT (NOAA 10944 moat, Fe I 6302 V);
+16 November 2006 20 UT (a different sunspot, NOAA 10923, Fe I 6302 V); the held-out right half
+of 2007-09-10 13 UT (quiet Sun, Na I D1 V). No net was trained or validated on any of them.
 "Best LoG" is, at every count, the best of six LoG variants (sigma 1, 1.5, 2; raw or per-tile
 score), chosen on the scored data itself: a generous baseline. Nets with several seeds are averaged.
 """
@@ -50,9 +51,12 @@ def main(argv=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    days = {"1 March 2007 test hour\n(sunspot moat, Fe I 6302 V)": gather(RB.OUT),
-            "10 Sep 2007 13 UT, held-out half\n(quiet Sun, Na I D1 V)": gather(str(RB.OUT) + "_clf")}
-    fig, ax = plt.subplots(2, 2, figsize=(11, 8), sharex="col")
+    days = {"1 Mar 2007 10 UT\nNOAA 10944 moat, Fe I 6302": "",
+            "2 Mar 2007 08 UT\nNOAA 10944 moat, Fe I 6302": "_test2",
+            "16 Nov 2006 20 UT\nNOAA 10923 moat, Fe I 6302": "_nov16",
+            "10 Sep 2007 13 UT, held-out half\nquiet Sun, Na I D1": "_clf"}
+    days = {t: gather(str(RB.OUT) + suf) for t, suf in days.items() if Path(str(RB.OUT) + suf, "classical.csv").exists()}
+    fig, ax = plt.subplots(2, len(days), figsize=(4.6 * len(days), 8), sharex="col")
     rows = []
     for j, (title, df) in enumerate(days.items()):
         d = df[df["T"] == a.T]
@@ -66,12 +70,13 @@ def main(argv=None):
             for _, r in g[g.k.isin([30, 75, 150])].iterrows():
                 rows.append(dict(day=title.split("\n")[0], method=lab, k=int(r.k), precision=r.precision, recall=r.recall))
         ax[0, j].set_title(title, fontsize=10)
-        ax[0, j].set_ylabel(f"precision: share on |V| >= {a.T:g} noise")
-        ax[1, j].set_ylabel("recall: share of magnetic bright points found")
+        if j == 0:
+            ax[0, j].set_ylabel(f"precision: share on |V| >= {a.T:g} noise")
+            ax[1, j].set_ylabel("recall: share of magnetic bright points found")
         ax[1, j].set_xlabel("detections per frame (scored area)")
         for q in ax[:, j]:
             q.grid(alpha=0.3)
-    ax[1, 0].legend(fontsize=7.5, loc="upper left")
+    ax[1, 0].legend(fontsize=7, loc="upper left")
     fig.suptitle("Hinode G-band bright points scored against the magnetogram (detectors see only G band)", fontsize=11)
     fig.tight_layout()
     out = Path(a.out)
