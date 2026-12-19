@@ -19,7 +19,7 @@ def cut(df, m):
     return float(g.cut.iloc[-1]) if len(g) else np.inf
 
 
-def figure(name, n_show=4):
+def figure(name, n_show=4, eval_set="clf_val"):
     from evaluate import load_clf, load_net, load_val, predict, unet_points
     import torch
     dom = domain(name)
@@ -32,7 +32,7 @@ def figure(name, n_show=4):
         for c in ("variant@0.25", "variant@0.5", "variant@1.0"):
             if isinstance(r[c], str) and r[c] and r[c] not in logs:
                 logs.append(r[c])
-    X, base, meta = load_val(O / "synthetic" / "clf_val")
+    X, base, meta = load_val(O / "synthetic" / eval_set)
     rng = np.random.default_rng(5)
     idx = [i for i in rng.permutation(len(X)) if len(meta[i]["spots"]) >= 2][:n_show]
     net, _ = load_net(O / "unet" / "weights.pt", 0)

@@ -125,6 +125,8 @@ def contrast_at(img, pts, r_in=1.5, r_bg=(4, 8)):
 
 
 def cmd_run(a):
+    global OUT
+    OUT = Path(a.out)
     import torch
     sys.path[:0] = [str(REPO / "unet"), str(REPO / "reject")]
     from cascade import load_net, low  # noqa: E402
@@ -149,15 +151,24 @@ def cmd_run(a):
     qm = quiet_mask(G[0]) & quiet_mask(G[-1])
     norm = [1000 * f / np.median(f[qm]) for f in G]  # mean quiet-Sun intensity = 1000, as in synth.py
     net, _ = load_net(a.core, 0)
+    if a.clf:
+        from cascade import load_clf
+        clf, _ = load_clf(a.clf)
     rows, logrows = [], []
     T = len(norm)
     for t in range(1, T - 1):
         X = np.stack([prepare(to_grid(norm[k], UP), 1) for k in (t - 1, t, t + 1)])[None].astype(np.float32)
         with torch.no_grad():
             P = predict(net, X, batch=1)[0]
+        if a.clf:  # cascade: regions at seed 0.3, classifier score as the ranking
+            from evaluate import unet_points
+            d = unet_points(X, P[None], UP, 0.3, clf)
+            for y, x, pc, pu in zip(d.y, d.x, d.p_clf, d.p_unet):
+                if pc >= a.clf_cut and qm[int(round(y)), int(round(x))]:
+                    rows.append(dict(frame=t, y=y, x=x, p=pc, p_unet=pu, diam_km=np.nan))
         lab = hysteresis(P, a.thr, low(a.thr), max(1, C.MIN_AREA_PX // 4))
         ids = np.arange(1, lab.max() + 1)
-        if len(ids):
+        if len(ids) and not a.clf:
             com = ndimage.center_of_mass(P * (lab > 0), lab, ids)
             area = ndimage.sum(np.ones_like(P), lab, ids)
             pk = ndimage.maximum(P, lab, ids)
@@ -233,6 +244,9 @@ def main(argv=None):
     f.add_argument("--n", type=int, default=30)
     r = sp.add_parser("run")
     r.add_argument("--core", default=str(REPO / "out" / "beyond_afm" / "solar_bright_points" / "unet" / "weights.pt"))
+    r.add_argument("--out", default=str(OUT), help="output folder (one per model)")
+    r.add_argument("--clf", default=None, help="accept/reject classifier: rank and cut by its score")
+    r.add_argument("--clf-cut", type=float, default=0.5)
     r.add_argument("--thr", type=float, default=0.5, help="U-Net seed threshold (the repo default)")
     r.add_argument("--log-sigma", type=float, default=1.0)
     r.add_argument("--log-cut", type=float, default=1.44, help="LoG/top cut at 0.25 false per synthetic tile")

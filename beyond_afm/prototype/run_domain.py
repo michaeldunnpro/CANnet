@@ -26,6 +26,7 @@ def main(argv=None):
     p.add_argument("domain")
     p.add_argument("--epochs", type=int, default=20)
     p.add_argument("--steps", default="data,train,clf,eval")
+    p.add_argument("--eval-set", default="clf_val", help="shard folder to score on (solar_real: test)")
     a = p.parse_args(argv)
     dom = domain(a.domain)
     O = out_dir(a.domain)
@@ -51,14 +52,14 @@ def main(argv=None):
            "--out", Cd / "clf_cnn8.pt")
     if "eval" in steps:
         from evaluate import best_rows, evaluate
-        df = evaluate(dom, W, Cd / "clf_cnn8.pt", S / "clf_val", O / "synth_eval.csv")
+        df = evaluate(dom, W, Cd / "clf_cnn8.pt", S / a.eval_set, O / "synth_eval.csv")
         b = best_rows(df)
         b.to_csv(O / "synth_eval_best.csv", index=False)
         import pandas as pd
         pd.set_option("display.width", 200)
         print(b.round(3).to_string(index=False))
         from figure import figure
-        figure(a.domain)
+        figure(a.domain, eval_set=a.eval_set)
     return 0
 
 

@@ -16,6 +16,10 @@ CA_BRIGHT = 50.0
 
 
 def main():
+    global OUT
+    from pathlib import Path
+    if len(sys.argv) > 1:
+        OUT = Path(sys.argv[1])
     z = np.load(OUT / "frames.npz")
     g, ca, qm = z["g"], z["ca"], z["quiet"]
     can = np.stack([1000 * c / np.median(c[qm]) for c in ca])
