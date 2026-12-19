@@ -67,6 +67,13 @@ LoG, Ca2+ sparks 0.50 vs 0.60, solar 0.27 vs 0.49.
   rates. It helped on C-AFM because the false marks there were bright background features that
   look spot-like to the U-Net.
 
+## Real data: solar bright points on Hinode G band
+
+See [../solar_bright_points/README.md](../solar_bright_points/README.md): on 30 real Hinode
+frames the synthetic-trained U-Net does no better than the LoG (35 % vs 36-38 % of detections
+bright in the simultaneous Ca II H image, 15 % for random points). The synthetic lead did not
+transfer.
+
 ## Caveats
 
 - Synthetic only, one seed each, and the test tiles come from the same generator the U-Net learned
