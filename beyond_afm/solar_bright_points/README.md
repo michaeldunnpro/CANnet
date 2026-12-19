@@ -37,8 +37,7 @@ frame, 41-36 % (U-Net) vs 44-36 % (LoG) are bright in Ca II H.
 **Verdict:** on real G-band images the synthetic-trained U-Net is no better than a LoG blob
 detector. Its 2x lead on synthetic tiles came from the generator: real granulation has bright
 granule edges, fragmenting granules and textured lanes that the Voronoi model lacks, and the U-Net
-marks some of those (810 per frame is far denser than the published quiet-Sun bright-point
-densities). The C-AFM pipeline avoided this by pasting real spots onto real backgrounds.
+marks some of those. The C-AFM pipeline avoided this by pasting real spots onto real backgrounds.
 
 **Next steps if we continue:** build training images from real G-band frames (bright points
 masked using Ca II H plus G-band contrast, then synthetic ones pasted back, as `synthetic/` does
