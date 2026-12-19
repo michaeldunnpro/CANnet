@@ -8,3 +8,5 @@ runs/
 blob_fit_output/
 synthetic_output/
 unet_output/
+# public datasets fetched by beyond_afm/*/fetch_data.py
+beyond_afm/data/

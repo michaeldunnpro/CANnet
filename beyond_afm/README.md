@@ -1,0 +1,29 @@
+# Beyond C-AFM: the spot pipeline on other kinds of data (experimental)
+
+Our pipeline is generic: a small U-Net trained only on synthetic images segments bright spots
+from three neighbouring frames, and a tiny CNN accepts or rejects each region. Here we ask which
+other fields have the same problem without a good ML tool, and we try the pipeline on one of them.
+
+## Candidate datasets (2026-12-19)
+
+| Field | Data | What the spots are | ML tools today | Fit for us |
+|---|---|---|---|---|
+| Soft matter / colloids | [trackpy examples](https://github.com/soft-matter/trackpy-examples) (bulk_water, 300 frames) | 1 um beads in brightfield | Almost all classical (trackpy, Crocker-Grier). | **Tried below.** Public, no labels, physics gives a check (Stokes-Einstein). |
+| Dusty / complex plasma | [Microparticle cloud imaging and tracking](https://arxiv.org/abs/1911.01000) | laser-lit microparticles | A few papers ([compact U-Net, 2024](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10890024/)), no common tool. | Strong: dense, faint, out-of-focus particles, like the colloids. |
+| Cardiac Ca2+ sparks | line-scan / 2D confocal ([DL classification, 2021](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8607692/)) | short, faint local flashes | Mostly SparkMaster-style thresholds; one or two DL papers, small private data. | Good: faint transient spots, 3-frame input helps. Public data scarce. |
+| Quantum-gas microscopes | site-resolved atom fluorescence ([unsupervised DL, 2023](https://doi.org/10.1038/s42005-023-01287-w), [classification, 2019](https://arxiv.org/abs/1904.08074)) | single atoms on a lattice | Deconvolution; DL only in a few labs. | Good physics fit, but lattice prior matters more than detection. Data mostly private. |
+| Solar photosphere | magnetic / coronal bright points ([tracking, 2009](https://ar5iv.arxiv.org/html/0905.3138), [DL flux elements, 2020](https://arxiv.org/pdf/2008.12080)) | small bright points among granules | Mostly classical segmentation; few DL. | Good: faint spots on structured background (= our halo/false-mark problem). SDO/HMI data public. |
+| Asteroids in TESS images | TESS full-frame images (public on AWS, `s3://stpubdata/tess`) ([DL detection, 2026](https://arxiv.org/abs/2605.12391)) | faint moving points among static stars | Brand-new DL work; classical shift-and-stack. | Reachable from here (AWS), but needs ephemerides for ground truth; static stars would be "false spots". |
+| Single-particle tracking (fluorescence) | [ISBI 2012 particle tracking challenge](https://www.doi.org/10.1038/NMETH.2808), [Spot-On data](https://zenodo.org/records/834787) | vesicles, receptors, viruses | Served: deepBlink, Spotiflow, DeepTrack, TrackMate. | Benchmark with ground truth; we would not be first. |
+| smFISH spots | [Spotiflow data](https://zenodo.org/records/10629709), [deepBlink](https://pmc.ncbi.nlm.nih.gov/articles/PMC8287908) | RNA molecules | Well served (Spotiflow, deepBlink, RS-FISH). | Skip, except as a benchmark. |
+| Cell tracking | Cell Tracking Challenge | whole cells | Very well served (StarDist, Cellpose, TrackMate). | Not spot-like; skip. |
+
+The least-served, best-fitting ones are colloids, dusty plasma, Ca2+ sparks and solar bright
+points. ISBI and Spotiflow data are the place to benchmark against existing ML tools.
+
+## Tried: colloids in water ([colloids/](colloids/))
+
+See [colloids/README.md](colloids/README.md). In short: trained only on synthetic frames made
+to look like the video, the U-Net finds about 2x more particles than tuned trackpy on synthetic
+tiles at the same false-detection rate, and on the real video it gives 22 % more long tracks
+with the same diffusion constant (0.43 um^2/s, Stokes-Einstein 0.43-0.49).
