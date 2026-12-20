@@ -72,9 +72,74 @@ def build_cands(domain, split, half, top):
           f"{np.mean(lab == -1):.3f} duplicates", flush=True)
 
 
+def build_heat_cands(domain, split, half, top, heat):
+    """Candidates marked by the heatmap U-Net instead of LoG: its top `top` local maxima per tile (by
+    logit), labelled as build_cands does. Crops get the two tile-context channels (computed from the
+    marks' heat probabilities) and the heat logit map itself (/5, clipped to +-2) as a 6th channel."""
+    from model import load_model
+    X, meta = cached_set(domain, split)
+    net, _ = load_model(out_dir(domain) / f"heat_{heat}.pt")
+    C, L, O, F, P = [], [], [], [], []
+    for i0 in range(0, len(X), 200):
+        H = heat_maps(net, X[i0:i0 + 200])
+        for j, h in enumerate(H):
+            i = i0 + j
+            x, m = np.asarray(X[i]), meta[i]
+            pk = h == ndimage.maximum_filter(h, 3)
+            y, xx = np.nonzero(pk)
+            o = np.argsort(-h[y, xx])[:top]
+            y, xx = y[o], xx[o]
+            yy, xs = subpixel(h, y, xx)
+            q = np.c_[yy, xs, 1 / (1 + np.exp(-h[y, xx]))]
+            pn = native_pts(domain, q)
+            lab, off = label_points(domain, pn, m["spots"])
+            ty, tx = net_from_native(domain, pn[:, 0] + off[:, 0], pn[:, 1] + off[:, 1])
+            od = np.c_[ty - np.round(q[:, 0]), tx - np.round(q[:, 1])].astype(np.float32)
+            od[lab != 1] = 0
+            c = crops_at(x, q, half, odd=True)
+            hc = crops_at(np.clip(h / 5, -2, 2)[None], q, half, odd=True)
+            C.append(np.clip(np.concatenate([c, context_channels(q, c.shape[-1]), hc], 1), -6e4, 6e4).astype(np.float16))
+            L.append(lab)
+            O.append(od)
+            F.append(np.full(len(q), i, np.int32))
+            P.append(np.c_[q, pn])
+    out = dict(crops=np.concatenate(C), label=np.concatenate(L), off=np.concatenate(O), frame=np.concatenate(F),
+               pts=np.concatenate(P).astype(np.float32))
+    np.savez(out_dir(domain) / f"cands_heat{heat}_{split}_h{half}.npz", **out)
+    lab = out["label"]
+    n_spots = sum(len(m["spots"]) for m in meta)
+    print(f"{domain} {split} (heat {heat} marks): {len(lab)} proposals ({len(lab) / len(X):.0f}/tile), "
+          f"{np.mean(lab == 1):.3f} true, {np.mean(lab == -1):.3f} duplicates; marks reach "
+          f"{(lab == 1).sum() / max(1, n_spots):.3f} of {n_spots} spots", flush=True)
+
+
+def heat_cands(domain, net, X, top, half=16):
+    """Unlabelled heat-marked candidates on tiles X (for real images): build_heat_cands' marks and its
+    6 crop channels (3 frames, tile context, heat logit), as a dict for clf_points."""
+    C, F, P = [], [], []
+    for i0 in range(0, len(X), 200):
+        H = heat_maps(net, X[i0:i0 + 200])
+        for j, h in enumerate(H):
+            x = np.asarray(X[i0 + j])
+            y, xx = np.nonzero(h == ndimage.maximum_filter(h, 3))
+            o = np.argsort(-h[y, xx])[:top]
+            y, xx = y[o], xx[o]
+            yy, xs = subpixel(h, y, xx)
+            q = np.c_[yy, xs, 1 / (1 + np.exp(-h[y, xx]))]
+            c = crops_at(x, q, half, odd=True)
+            hc = crops_at(np.clip(h / 5, -2, 2)[None], q, half, odd=True)
+            C.append(np.clip(np.concatenate([c, context_channels(q, c.shape[-1]), hc], 1), -6e4, 6e4).astype(np.float16))
+            F.append(np.full(len(q), i0 + j))
+            P.append(np.c_[q, native_pts(domain, q)])
+    return dict(crops=np.concatenate(C), frame=np.concatenate(F), pts=np.concatenate(P).astype(np.float32))
+
+
 def cmd_cands(a):
     for split in a.splits:
-        build_cands(a.domain, split, a.half, a.top or TOP[a.domain])
+        if a.heat:
+            build_heat_cands(a.domain, split, a.half, a.top or 80, a.heat)
+        else:
+            build_cands(a.domain, split, a.half, a.top or TOP[a.domain])
 
 
 # ---------------------------------------------------------------- classifier (+ offset head)
@@ -158,14 +223,15 @@ def cmd_clf(a):
     torch.set_num_threads(a.threads)
     g = torch.Generator().manual_seed(a.seed)
     O = out_dir(a.domain)
-    tr = [np.load(O / f"cands_{s}_h{a.half}.npz") for s in a.train]
-    keep = [t["label"] >= 0 for t in tr]
+    tr = [np.load(O / f"cands_{a.cands}{s}_h{a.half}.npz") for s in a.train]
+    lo = -1 if a.dup_neg else 0  # --dup-neg: further marks on a spot (label -1) train as negatives
+    keep = [t["label"] >= lo for t in tr]
     nch = None if a.ctx else 3
     x = torch.from_numpy(np.concatenate([t["crops"][k][:, :nch] for t, k in zip(tr, keep)]))  # float16: memory
-    y = torch.from_numpy(np.concatenate([t["label"][k] for t, k in zip(tr, keep)]).astype(np.float32))
+    y = torch.from_numpy((np.concatenate([t["label"][k] for t, k in zip(tr, keep)]) == 1).astype(np.float32))
     off = torch.from_numpy(np.concatenate([t["off"][k] for t, k in zip(tr, keep)]))
-    va = np.load(O / f"cands_val_h{a.half}.npz")
-    kv = va["label"] >= 0
+    va = np.load(O / f"cands_{a.cands}val_h{a.half}.npz")
+    kv = va["label"] >= lo
     net = make_classifier(x.shape[1], a.width, a.reg)
     pos = float(y.mean())
     bce = nn.BCEWithLogitsLoss(pos_weight=torch.tensor((1 - pos) / pos))
@@ -201,7 +267,8 @@ def cmd_clf(a):
             msg += f", offset error {np.mean(np.hypot(*(o[pos_v] - va['off'][kv][:20000][pos_v]).T)):.3f} net px " \
                    f"(no head: {np.mean(np.hypot(*va['off'][kv][:20000][pos_v].T)):.3f})"
         print(msg + f"  [{(time.time() - t0) / 60:.1f} min]", flush=True)
-    save_clf(net, "cnn", O / f"clf_{a.name}.pt", half=a.half, reg=a.reg, width=a.width, ctx=a.ctx)
+    save_clf(net, "cnn", O / f"clf_{a.name}.pt", half=a.half, reg=a.reg, width=a.width, ctx=a.ctx, dup_neg=a.dup_neg,
+             cands=a.cands)
 
 
 def load_spotnet(path):
@@ -399,7 +466,9 @@ def cmd_eval(a):
     for f in sorted(O.glob("clf_*.pt")):
         name = f.stem[4:]
         half = load_spotnet(f)[2]
-        cands = np.load(O / f"cands_clf_val_h{half}.npz")
+        import torch
+        pre = torch.load(f, map_location="cpu", weights_only=False).get("meta", {}).get("cands", "")
+        cands = np.load(O / f"cands_{pre}clf_val_h{half}.npz")
         d, d2 = clf_points(a.domain, f, cands)
         add(f"LoG + CNN {name}", d, "score")
         if d2 is not None:
@@ -411,6 +480,10 @@ def cmd_eval(a):
         if a.only_clf:
             continue
     if a.only_clf:
+        df = pd.DataFrame(res)
+        df.to_csv(O / "eval_clf.csv", index=False)
+        rows = [dict(method=m, **best_at(g.to_dict("records"))) for m, g in df.groupby("method", sort=False)]
+        pd.DataFrame(rows).to_csv(O / "eval_clf_best.csv", index=False)
         return
     for f in sorted(O.glob("heat_*.pt")):
         from model import load_model
@@ -448,13 +521,16 @@ def main(argv=None):
     p.add_argument("--reg", action="store_true")
     p.add_argument("--ctx", action="store_true", help="also feed the two tile-context channels")
     p.add_argument("--reg-w", type=float, default=1.0)
+    p.add_argument("--heat", default="", help="cands: mark with heat_<HEAT>.pt instead of LoG (top --top, default 80)")
+    p.add_argument("--cands", default="", help="clf: candidate set prefix, e.g. heatheat8_")
+    p.add_argument("--dup-neg", action="store_true", help="clf: train with duplicate marks (label -1) as negatives")
     p.add_argument("--base", type=int, default=8)
     p.add_argument("--heat-sigma", type=float, default=1.0, help="target sigma in native px (sparks: x SIGMA/3.4)")
     p.add_argument("--epochs", type=int, default=15)
     p.add_argument("--lr", type=float, default=3e-3)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--threads", type=int, default=2)
-    p.add_argument("--only-clf", action="store_true", help="eval: only the LoG + CNN rows, printed, nothing written")
+    p.add_argument("--only-clf", action="store_true", help="eval: only the LoG + CNN rows (eval_clf.csv, eval_clf_best.csv)")
     a = p.parse_args(argv)
     {"cands": cmd_cands, "clf": cmd_clf, "heat": cmd_heat, "eval": cmd_eval}[a.cmd](a)
 

@@ -36,6 +36,7 @@ for sid in a.ids:
         m[e] = vals
     per_movie[sid] = m
     np.savez_compressed(os.path.join(a.pred_dir, f"{sid}_inst_{a.mode}.npz"), sparks=pi["sparks"].astype(np.int32),
+                        puffs=pi["puffs"].astype(np.int32), waves=pi["waves"].astype(np.int32),
                         peaks=np.array(coords.get("sparks", []), dtype=np.int32).reshape(-1, 3))
     s = m["sparks"]
     print(f"{sid}: sparks {s['tp_ys']}/{s['tot_ys']} found, {s['tp_preds']}/{s['tot_preds'] - s['ignored_preds']} correct  ({time.time() - t:.0f} s)", flush=True)

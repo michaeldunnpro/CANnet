@@ -118,6 +118,114 @@ def cmd_cands(a):
               f"({n_hit / max(1, n_spots):.3f}), {np.mean(lab == 1):.3f} true", flush=True)
 
 
+def cmd_probcrops(a):
+    """The bundled core U-Net's probability map, cropped at every |LoG| mark (same order as
+    cands_<split>.npz) -> probcrops_<split>.npy: an extra channel for the LoG decider (the U-Net's
+    own classifier sees this map; the LoG + CNN decider so far did not)."""
+    from cascade import load_net
+    from halo_eval import predict
+    core, _ = load_net(CORE, 0)
+    for split in a.splits:
+        t0 = time.time()
+        X, _, _ = load(split)
+        c = np.load(OUT / f"cands_{split}.npz")
+        out = np.zeros((len(c["frame"]), 1, 2 * HALF + 1, 2 * HALF + 1), np.float16)
+        for i0 in range(0, len(X), 100):
+            P = predict(core, X[i0:i0 + 100])
+            for j, p in enumerate(P):
+                k = np.nonzero(c["frame"] == i0 + j)[0]
+                if len(k):
+                    out[k] = crops_at(p[None], c["pts"][k], HALF, odd=True)
+        np.save(OUT / f"probcrops_{split}.npy", out)
+        print(f"{split}: {len(X)} images, {len(out)} marks ({time.time() - t0:.0f} s)", flush=True)
+
+
+def with_prob(crops, split_or_prob, nch):
+    """crops[:, :nch] + the U-Net probability crop as the last channel."""
+    pc = np.load(OUT / f"probcrops_{split_or_prob}.npy", mmap_mode="r") if isinstance(split_or_prob, str) else split_or_prob
+    return np.concatenate([crops[:, :nch], pc], 1)
+
+
+def real_labels(marks, defects, radius):
+    """Marks on real frames (binned px) with two known defects (full-res px): the strongest mark within
+    radius of each defect -> 1, other marks within it -> -1 (left out), the rest -> 0."""
+    labs = []
+    for q in marks:
+        p = (q[:, :2] + 0.5) * 2 - 0.5
+        lab = np.zeros(len(q), np.int8)
+        for df in defects:
+            near = np.nonzero(np.hypot(*(p - np.array(df)).T) < radius)[0]
+            if len(near):
+                lab[near] = np.where(lab[near] == 1, 1, -1)
+                lab[near[0]] = 1  # marks are sorted strongest first
+        labs.append(lab)
+    return labs
+
+
+def cmd_finetune(a):
+    """A few real labelled frames: fine-tune a trained LoG decider on Dataset 1's 41 bias images (two
+    known defects; the training folders' own data) and test on Dataset 2's 82 frames as before. Each
+    batch mixes the real marks (positives weighted to balance) with synthetic marks, so the decider
+    keeps what it learned from the synthetic set."""
+    import torch
+    from torch import nn
+    from cascade import SpotClassifier, load_clf, real_sets, save_clf
+    from halo_eval import DEFECT_RADIUS_PX
+    from archstudy import dihedral
+    torch.manual_seed(a.seed)
+    torch.set_num_threads(a.threads)
+    g = torch.Generator().manual_seed(a.seed)
+    base, _ = load_clf(OUT / f"clf_{a.base}.pt")
+    nin = base.config["in_ch"]
+    prob = is_prob(OUT / f"clf_{a.base}.pt")
+    sets = {t: (Xr, d) for t, Xr, _, d in real_sets(REPO / "out" / "train" / "real_cache.pkl", 3)}
+    Xr, defects = sets["D1"]
+    marks = [log_marks(x[1]) for x in Xr]
+    labs = real_labels(marks, defects, DEFECT_RADIUS_PX)
+    crops = np.concatenate([mark_crops(x, q) for x, q in zip(Xr, marks)])
+    if prob:  # the base decider also sees the U-Net probability map: crop it on the real frames too
+        from cascade import load_net
+        from halo_eval import predict
+        Pr = predict(load_net(CORE, 0)[0], Xr)
+        pc = np.concatenate([crops_at(p[None], q, HALF, odd=True) for p, q in zip(Pr, marks)]).astype(np.float16)
+        crops = with_prob(crops, pc, nin - 1)
+    crops = crops[:, :nin]
+    lab = np.concatenate(labs)
+    k = lab >= 0
+    xr, yr = torch.from_numpy(crops[k]), torch.from_numpy(lab[k].astype(np.float32))
+    print(f"D1 real: {len(Xr)} images, {int(yr.sum())} positive marks of {len(yr)}", flush=True)
+    tr = np.load(OUT / "cands_clf_sweep.npz")
+    ks = np.nonzero(tr["label"] >= 0)[0]
+    rng = np.random.default_rng(a.seed)
+    ks = np.sort(rng.choice(ks, min(len(ks), 40 * len(yr)), replace=False))
+    xs = torch.from_numpy(with_prob(tr["crops"][ks], np.load(OUT / "probcrops_clf_sweep.npy", mmap_mode="r")[ks], nin - 1)
+                          if prob else tr["crops"][ks][:, :nin])
+    ys = torch.from_numpy(tr["label"][ks].astype(np.float32))
+    net = SpotClassifier(nin, base.config["width"])
+    net.load_state_dict(base.state_dict())
+    pos_r = float(yr.mean())
+    lossf = nn.BCEWithLogitsLoss(reduction="none")
+    opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
+    t0 = time.time()
+    for ep in range(a.epochs):
+        net.train()
+        perm = torch.randperm(len(xs), generator=g)
+        for i in range(0, len(xs) - 192 + 1, 192):
+            ir = torch.randint(0, len(xr), (64,), generator=g)
+            xb = torch.cat([xs[perm[i:i + 192]].float(), xr[ir].float()])
+            yb = torch.cat([ys[perm[i:i + 192]], yr[ir]])
+            # real positives weighted to balance the real negatives; synthetic as in cmd_clf
+            w = torch.cat([torch.where(ys[perm[i:i + 192]] > 0, 10.0, 1.0),
+                           a.real_w * torch.where(yr[ir] > 0, (1 - pos_r) / pos_r, 1.0)])
+            kk = int(torch.randint(0, 8, (1,), generator=g))
+            loss = (lossf(net(dihedral(xb, kk)), yb) * w).sum() / w.sum()
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        print(f"  epoch {ep + 1}  [{(time.time() - t0) / 60:.1f} min]", flush=True)
+    save_clf(net, "cnn", OUT / f"clf_{a.name}.pt", half=HALF, finetuned_from=a.base, real="D1", prob=prob)
+
+
 def cmd_clf(a):
     import torch
     from torch import nn
@@ -129,7 +237,12 @@ def cmd_clf(a):
     tr, va = np.load(OUT / "cands_clf_sweep.npz"), np.load(OUT / "cands_val_sweep.npz")
     k, kv = tr["label"] >= 0, va["label"] >= 0
     nch = None if a.ctx else 4
-    x = torch.from_numpy(tr["crops"][k][:, :nch])  # float16 in memory, float32 per batch
+    if a.prob:
+        x = torch.from_numpy(with_prob(tr["crops"][k], np.load(OUT / "probcrops_clf_sweep.npy")[k], nch or 6))
+        xv_all = with_prob(va["crops"][kv], np.load(OUT / "probcrops_val_sweep.npy")[kv], nch or 6)
+    else:
+        x = torch.from_numpy(tr["crops"][k][:, :nch])  # float16 in memory, float32 per batch
+        xv_all = va["crops"][kv][:, :nch]
     y = torch.from_numpy(tr["label"][k].astype(np.float32))
     net = SpotClassifier(x.shape[1], a.width)
     pos = float(y.mean())
@@ -151,10 +264,10 @@ def cmd_clf(a):
             loss.backward()
             opt.step()
             sched.step()
-        p, _ = predict_crops(net, va["crops"][kv][:, :nch], False)
+        p, _ = predict_crops(net, xv_all, False)
         print(f"  epoch {ep + 1}: val AUC {roc_auc(p, va['label'][kv] == 1):.4f}  [{(time.time() - t0) / 60:.1f} min]",
               flush=True)
-    save_clf(net, "cnn", OUT / f"clf_{a.name}.pt", half=HALF)
+    save_clf(net, "cnn", OUT / f"clf_{a.name}.pt", half=HALF, prob=bool(a.prob))
 
 
 def cmd_unetclf(a):
@@ -231,6 +344,11 @@ def unet_dets(P, seed=0.2, clf=None, X=None):
     return out
 
 
+def is_prob(f):
+    import torch
+    return bool(torch.load(f, map_location="cpu", weights_only=False).get("meta", {}).get("prob"))
+
+
 def cmd_eval(a):
     import torch
     from cascade import load_clf, load_net
@@ -249,7 +367,9 @@ def cmd_eval(a):
     methods["multi-scale |LoG| alone"] = [m[:, :3] for m in marks]
     for f in sorted(OUT.glob("clf_*.pt")):
         net, _ = load_clf(f)
-        p, _ = predict_crops(net, va["crops"][:, :net.config["in_ch"]], False)
+        n = net.config["in_ch"]
+        xin = with_prob(va["crops"], "val_sweep", n - 1) if is_prob(f) else va["crops"][:, :n]
+        p, _ = predict_crops(net, xin, False)
         methods[f"|LoG| + CNN {f.stem[4:]}"] = [np.c_[va["pts"][va["frame"] == i][:, :2], p[va["frame"] == i]]
                                                  for i in range(len(X))]
     res, curves = [], []
@@ -287,10 +407,12 @@ def real(a, core, synth_methods):
             dets["U-Net core + its CNN"] = (unet_dets(Pr, clf=load_clf(OUT / "unet_clf_cnn8.pt")[0], X=Xr), [0.5, 0.9])
         marks = [log_marks(x[1]) for x in Xr]
         crops = np.concatenate([mark_crops(x, q) for x, q in zip(Xr, marks)])
+        pcrops = np.concatenate([crops_at(p[None], q, HALF, odd=True) for p, q in zip(Pr, marks)]).astype(np.float16)
         fr = np.concatenate([np.full(len(q), i) for i, q in enumerate(marks)])
         for f in sorted(OUT.glob("clf_*.pt")):
             net, _ = load_clf(f)
-            p, _ = predict_crops(net, crops[:, :net.config["in_ch"]], False)
+            n = net.config["in_ch"]
+            p, _ = predict_crops(net, with_prob(crops, pcrops, n - 1) if is_prob(f) else crops[:, :n], False)
             dets[f"|LoG| + CNN {f.stem[4:]}"] = ([np.c_[q[:, :2], p[fr == i]] for i, q in enumerate(marks)], [0.5, 0.9, 0.97])
         for name, (dd, cuts) in dets.items():
             for cut in cuts:
@@ -308,7 +430,10 @@ def real(a, core, synth_methods):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["cands", "clf", "unetclf", "eval"])
+    p.add_argument("cmd", choices=["cands", "probcrops", "clf", "finetune", "unetclf", "eval"])
+    p.add_argument("--prob", action="store_true", help="clf: add the U-Net probability crop (run probcrops first)")
+    p.add_argument("--base", default="cnn8ctx", help="finetune: the decider to start from")
+    p.add_argument("--real-w", type=float, default=1.0, help="finetune: weight of the real marks")
     p.add_argument("--splits", nargs="+", default=["clf_sweep", "val_sweep"])
     p.add_argument("--name", default="cnn8")
     p.add_argument("--width", type=int, default=8)
@@ -319,7 +444,8 @@ def main(argv=None):
     p.add_argument("--no-real", action="store_true")
     p.add_argument("--ctx", action="store_true", help="also feed the two tile-context channels")
     a = p.parse_args(argv)
-    {"cands": cmd_cands, "clf": cmd_clf, "unetclf": cmd_unetclf, "eval": cmd_eval}[a.cmd](a)
+    {"cands": cmd_cands, "probcrops": cmd_probcrops, "clf": cmd_clf, "finetune": cmd_finetune, "unetclf": cmd_unetclf,
+     "eval": cmd_eval}[a.cmd](a)
 
 
 if __name__ == "__main__":

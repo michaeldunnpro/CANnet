@@ -1,13 +1,18 @@
-"""Score spark instance masks with Dotti et al.'s own instance metric (IoMin >= 0.5; their
+"""Score instance masks with Dotti et al.'s own instance metric (IoMin >= 0.5; their
 evaluation/metrics_tools.py, imported from a clone of github.com/dottipr/sparks_project).
 
-    python beyond_afm/sparks_real/dotti_metric.py <dir of {movie}.npz with a 'sparks' instance volume>
+    python beyond_afm/sparks_real/dotti_metric.py <dir of {movie}.npz> [movie ids] [--out results.json]
 
-Only the spark class is predicted, so puffs and waves count as "not detected" for their classes; the
-spark precision and recall are directly comparable with their Table 2/3 (recall = labelled sparks
-matched by a predicted spark, precision = predicted sparks matching a labelled spark, predictions on
-undefined regions not counted).
+Each npz holds a 'sparks' instance volume and, for a three-class method, 'puffs' and 'waves' volumes
+too (missing classes count as "nothing predicted"). Their scorer sums the class volumes, so
+overlapping classes are resolved (sparks, then waves, then puffs keep a voxel) and ids made unique
+across classes first (exclusive_ids). Precision, recall and F1 per class, and their
+average over the three classes, come from their get_metrics_from_summary, so they are directly
+comparable with their Table 2/3 (recall = labelled events matched by a prediction of the same class,
+precision = predictions matching a labelled event of their class, predictions on undefined regions
+not counted).
 """
+import json
 import os
 import sys
 
@@ -15,32 +20,60 @@ import numpy as np
 
 DRIVERS = os.environ.get("DOTTI_DRIVERS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dotti"))
 sys.path.insert(0, DRIVERS)
-from dotti_common import (TEST_IDS, config, get_matches_summary, get_score_matrix, load_movie,  # noqa: E402
-                          masks_to_instances_dict)
+from dotti_common import (TEST_IDS, config, get_matches_summary, get_metrics_from_summary,  # noqa: E402
+                          get_score_matrix, load_movie, masks_to_instances_dict)
 
-d = sys.argv[1]
-ids = sys.argv[2:] or TEST_IDS
-tot = dict(tp_ys=0, tot_ys=0, tp_preds=0, tot_preds=0, ignored=0)
+
+
+def exclusive_ids(pi, order=("sparks", "waves", "puffs")):
+    """Their get_score_matrix sums the class volumes into one instance volume, so (as in their own
+    post-processing) classes must not overlap and ids must be unique across classes: a voxel claimed
+    by an earlier class in `order` is left out of later ones, and each class's ids are renumbered
+    after the previous class's."""
+    taken = np.zeros(next(iter(pi.values())).shape, bool)
+    out, off = {}, 0
+    for e in order:
+        m = np.where(taken, 0, pi[e])
+        ids = np.unique(m[m > 0])
+        lut = np.zeros(int(pi[e].max()) + 1, np.int32)
+        lut[ids] = np.arange(1, len(ids) + 1) + off
+        out[e] = lut[m]
+        off += len(ids)
+        taken |= m > 0
+    return out
+
+
+args = sys.argv[1:]
+out = None
+if "--out" in args:
+    i = args.index("--out")
+    out = args[i + 1]
+    args = args[:i] + args[i + 2:]
+d = args[0]
+ids = args[1:] or TEST_IDS
+keys = ["tot_preds", "tp_preds", "ignored_preds", "unlabeled_preds", "tot_ys", "tp_ys", "undetected_ys"]
+acc = {k: {e: 0 for e in config.event_types} for k in keys}
 for sid in ids:
     x, y, inst = load_movie(sid)
     yi = masks_to_instances_dict(instances_mask=inst, labels_mask=y, shift_ids=True)
     yi.pop("ignore", None)
-    M = np.load(os.path.join(d, f"{sid}.npz"))["sparks"]
-    pi = {"sparks": M, "puffs": np.zeros_like(M), "waves": np.zeros_like(M)}
-    if M.max() == 0:
-        tot["tot_ys"] += len(np.unique(yi["sparks"])) - 1
-        continue
+    z = np.load(os.path.join(d, f"{sid}.npz"))
+    M = z["sparks"]
+    pi = exclusive_ids({e: (z[e] if e in z.files else np.zeros_like(M)) for e in ("sparks", "puffs", "waves")})
     sc = get_score_matrix(ys_instances=yi, preds_instances=pi)
     my, mp = get_matches_summary(ys_instances=yi, preds_instances=pi, scores=sc, ignore_mask=y == config.ignore_index)
-    e = "sparks"
-    tot["tp_ys"] += len(my[e][e])
-    tot["tot_ys"] += len(my[e]["tot"])
-    tot["tp_preds"] += len(mp[e][e])
-    tot["tot_preds"] += len(mp[e]["tot"])
-    tot["ignored"] += len(mp[e]["ignored"])
-    print(sid, f"sparks {len(my[e][e])}/{len(my[e]['tot'])} found, {len(mp[e][e])}/{len(mp[e]['tot']) - len(mp[e]['ignored'])} correct",
-          flush=True)
-r = tot["tp_ys"] / max(1, tot["tot_ys"])
-p = tot["tp_preds"] / max(1, tot["tot_preds"] - tot["ignored"])
-print(f"sparks recall {tot['tp_ys']}/{tot['tot_ys']} = {r:.3f}, precision {tot['tp_preds']}/{tot['tot_preds'] - tot['ignored']} = "
-      f"{p:.3f}, F1 {2 * p * r / max(p + r, 1e-9):.3f}")
+    line = [sid]
+    for e in config.event_types:
+        vals = dict(tot_preds=len(mp[e]["tot"]), tp_preds=len(mp[e][e]), ignored_preds=len(mp[e]["ignored"]),
+                    unlabeled_preds=len(mp[e]["unlabeled"]), tot_ys=len(my[e]["tot"]), tp_ys=len(my[e][e]),
+                    undetected_ys=len(my[e]["undetected"]))
+        for k, v in vals.items():
+            acc[k][e] += v
+        line.append(f"{e} {vals['tp_ys']}/{vals['tot_ys']} found, {vals['tp_preds']}/{vals['tot_preds'] - vals['ignored_preds']} correct")
+    print("  ".join(line), flush=True)
+met = get_metrics_from_summary(**acc)
+for e in ("sparks", "waves", "puffs", "average"):
+    print(f"{e:8s} precision {met[e + '/precision']:.3f}  recall {met[e + '/recall']:.3f}  F1 {met[e + '/f1-score']:.3f}")
+print("counts", json.dumps(acc))
+if out:
+    json.dump(dict(metrics=met, counts=acc), open(out, "w"), indent=1)

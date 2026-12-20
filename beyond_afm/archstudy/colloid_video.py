@@ -78,7 +78,8 @@ def main(argv=None):
     frames = colc.load_frames()[:a.frames]
     net_frames = np.stack([colc.to_net(255 - f) for f in frames])
     clf, reg, half = load_spotnet(a.clf)
-    ev = pd.read_csv(HERE.parents[1] / "out" / "beyond_afm" / "archstudy" / "colloids" / "eval.csv")
+    O = HERE.parents[1] / "out" / "beyond_afm" / "archstudy" / "colloids"
+    ev = pd.concat([pd.read_csv(f) for f in (O / "eval_clf.csv", O / "eval.csv") if f.exists()])  # eval --only-clf first
     name = Path(a.clf).stem[4:]
     rows = {}
     for variant, tag in ((f"LoG + CNN {name}", "centre"), (f"LoG + CNN {name} (offset head)", "offset")):
