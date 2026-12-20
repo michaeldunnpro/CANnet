@@ -46,9 +46,15 @@ cut chosen on the 4 validation movies.
 | --- | --- | --- | --- | --- |
 | Classical: DoG maxima (best F1 on test) | 0 | 0.19 | 0.45 | 0.27 |
 | Dotti 3D U-Net, their instances | 22.6M | 0.406 | 0.581 | 0.478 |
-| DoG + CNN (cut 0.983 from validation) | 73.6k | **0.462** | **0.600** | **0.522** |
+| DoG + CNN (cut 0.983 from validation) | 73.6k | **0.460** | **0.600** | **0.520** |
+| DoG + CNN, wide view added (cut from validation) | 75.2k | 0.528 | 0.423 | 0.470 |
+| 2D U-Net, spark masks (cut from validation) | 487k | 0.328 | 0.340 | 0.334 |
+| 2D U-Net, peak heatmap (cut from validation) | 487k | 0.301 | 0.313 | 0.307 |
 
-RESULTS_TABLE_EXTRA
+The wide view (a second crop of 66 frames x 66 px, averaged to 11 x 33 x 33) looked better on the
+validation movies (precision 0.83 vs 0.64 at recall 0.5) but not on test (best F1 0.51 vs 0.535), so
+the plain 11-frame crop stays the recommended decider. Their net's spark-probability maxima are poor
+marks (they reach only 0.62 of the sparks), so "their marks + our CNN" tops out at F1 0.40-0.42.
 
 Under their own IoMin metric (our points grown into half-maximum masks, `pipeline.py masks` then
 `dotti_metric.py`): DoG + CNN recall 163/265 = 0.615, precision 161/354 = 0.455, F1 0.523, vs their

@@ -164,7 +164,8 @@ def cmd_unetclf(a):
     OUT.mkdir(parents=True, exist_ok=True)
     jobs = [("clf_sweep", 0.3, "u03"), ("clf_sweep", 0.2, "u02"), ("val_sweep", 0.3, "uval")]
     procs = [subprocess.Popen([sys.executable, str(cas), "build", "--core", str(CORE), "--shards", str(SYN / s),
-                               "--seed-thr", str(t), "--out", str(OUT / f"cand_{n}.npz")], cwd=REPO) for s, t, n in jobs]
+                               "--seed-thr", str(t), "--out", str(OUT / f"cand_{n}.npz")], cwd=REPO)
+             for s, t, n in jobs if not (OUT / f"cand_{n}.npz").exists()]
     if any(p.wait() for p in procs):
         raise SystemExit("build failed")
     subprocess.run([sys.executable, str(cas), "train", "--train", str(OUT / "cand_u03.npz"), str(OUT / "cand_u02.npz"),
@@ -194,7 +195,7 @@ def match(dets, inst, dep, faint=4.0):
 
 
 def curve(rows, gts, n_img, faint=4.0):
-    cuts = np.unique(np.quantile(rows[:, 0], np.linspace(0, 0.9995, 400))) if len(rows) else [0]
+    cuts = np.unique(rows[:, 0]) if len(rows) else [0]  # every distinct score: exact curve
     out = []
     for t in cuts:
         keep = rows[:, 0] >= t

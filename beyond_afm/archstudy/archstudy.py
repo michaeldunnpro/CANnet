@@ -299,12 +299,13 @@ def heat_maps(net, X, batch=32):
         for i in range(0, len(X), batch):
             xb = torch.from_numpy(np.asarray(X[i:i + batch], np.float32))
             z = (net(xb) + net(xb.flip(-1)).flip(-1) + net(xb.flip(-2)).flip(-2) + net(xb.flip(-1, -2)).flip(-1, -2)) / 4
-            out.append(torch.sigmoid(z[:, 0]).numpy())
-    return np.concatenate(out)
+            out.append(z[:, 0].numpy())
+    return np.concatenate(out)  # logits: a sigmoid saturates at 1.0 and turns peaks into tied plateaus
 
 
 def heat_points(domain, net, X, floor=0.02):
     H = heat_maps(net, X)
+    floor = float(np.log(floor / (1 - floor)))
     rows = []
     for i, h in enumerate(H):
         pk = (h == ndimage.maximum_filter(h, 3)) & (h > floor)
@@ -359,6 +360,22 @@ def unet_points_for(domain, weights, X, clf=None):
     return unet_points(np.asarray(X), P, up, 0.3, c), P
 
 
+def merge_points(d, r):
+    """Per tile, drop a detection within r native px of a higher-scoring one. The CNN never learned to
+    reject a second mark on the same spot (those marks are left out of its training)."""
+    from scipy.spatial import cKDTree
+    keep = np.zeros(len(d), bool)
+    for _, g in d.groupby("frame"):
+        g = g.sort_values("score", ascending=False)
+        yx = g[["y", "x"]].values
+        tree, taken = cKDTree(yx), np.zeros(len(g), bool)
+        for i in range(len(g)):
+            if not taken[i]:
+                keep[d.index.get_loc(g.index[i])] = True
+                taken[tree.query_ball_point(yx[i], r)] = True
+    return d[keep]
+
+
 def cmd_eval(a):
     import torch
     torch.set_num_threads(a.threads)
@@ -387,6 +404,14 @@ def cmd_eval(a):
         add(f"LoG + CNN {name}", d, "score")
         if d2 is not None:
             add(f"LoG + CNN {name} (offset head)", d2, "score")
+        r = 2 * DOMAINS[a.domain]["r_match"]
+        add(f"LoG + CNN {name} (merged {r:g} px)", merge_points(d.reset_index(drop=True), r), "score")
+        if d2 is not None:
+            add(f"LoG + CNN {name} (offset head, merged {r:g} px)", merge_points(d2.reset_index(drop=True), r), "score")
+        if a.only_clf:
+            continue
+    if a.only_clf:
+        return
     for f in sorted(O.glob("heat_*.pt")):
         from model import load_model
         net, _ = load_model(f)
@@ -429,6 +454,7 @@ def main(argv=None):
     p.add_argument("--lr", type=float, default=3e-3)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--only-clf", action="store_true", help="eval: only the LoG + CNN rows, printed, nothing written")
     a = p.parse_args(argv)
     {"cands": cmd_cands, "clf": cmd_clf, "heat": cmd_heat, "eval": cmd_eval}[a.cmd](a)
 

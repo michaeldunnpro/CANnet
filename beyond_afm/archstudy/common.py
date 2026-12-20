@@ -175,7 +175,10 @@ def score_points(domain, det, meta, col, cuts=None):
     D = DOMAINS[domain]
     rows, gts = match(det, meta, col, D["tile"], D["edge"], D["r_match"])
     if cuts is None:
-        cuts = np.unique(np.quantile(det[col], np.linspace(0, 0.999, 200))) if len(det) else [0]
+        # 200 even quantiles, plus a log-spaced grid over the top 5%: a detector that reports ~1000
+        # peaks per tile has all its real spots in the top 1%, where even steps of 0.5% are too coarse
+        q = np.r_[np.linspace(0, 0.999, 200), 1 - np.geomspace(0.05, 0.5 / max(len(det), 1), 150)]
+        cuts = np.unique(np.quantile(det[col], np.clip(q, 0, 1))) if len(det) else [0]
     return curve(rows, gts, len(meta), cuts)
 
 

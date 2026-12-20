@@ -44,3 +44,22 @@ small CNN taught by the magnetograms that decides beats every LoG: on unseen fra
 training day 0.85 vs 0.73 of its 150 best detections per frame on flux; with one training hour
 of a sunspot region added, 0.81 and 0.84 vs 0.58 and 0.55 of its 30 best on two later days of that
 region, and 0.91 vs 0.86 (0.60 vs 0.50 on strong flux) on a different sunspot.
+
+## Architecture study: "marking is easy, deciding is hard" ([archstudy/](archstudy/README.md))
+
+LoG marks + a small CNN that decides (`reject/cascade.py`'s `SpotClassifier`, 18-75k parameters),
+a heatmap (CenterNet-style) U-Net and the U-Net + classifier, compared on the same synthetic tiles.
+The CNN needs to see what the label depends on: on dusty plasma two "tile context" channels take it
+from 0.69 to 0.92 recall at 0.5 false per tile (U-Net + classifier 0.92; at 0.1 false 0.77 vs 0.61).
+Colloids: heatmap U-Net best (0.86); LoG + CNN with duplicates merged ties the U-Net (0.84), and on the
+real video with track hysteresis it gives 2,243 tracks of 25+ frames vs 1,581 (D 0.432 um^2/s).
+Backported to CAFM: better than the bundled U-Net + classifier on synthetic images (0.87 vs 0.80 at
+0.05 false per image) but more cautious on real Dataset 2 frames (113 vs 129 of 164 defect
+sightings, 1 vs 8 false regions).
+
+## Real Ca2+ sparks vs a published U-Net ([sparks_real/](sparks_real/README.md))
+
+Dotti et al. 2024's labelled confocal movies and 22.6M-parameter 3D U-Net (reproduced exactly with
+their code). DoG marks + a 74k-parameter CNN beat it on their 9 test movies: spark F1 0.523 vs 0.466
+under their own metric, 0.52 vs 0.48 under a point metric, with our cut fixed on held-out training
+movies.

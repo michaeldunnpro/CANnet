@@ -21,19 +21,69 @@ heatmap U-Net on `train` (2000 tiles, as the U-Net did).
 
 ## Results (recall at 1 / 0.5 / 0.25 / 0.1 false detections per tile)
 
-| Domain | Best classical LoG | LoG + CNN + context + offset head | U-Net + classifier |
-| --- | --- | --- | --- |
-| Dusty plasma | 0.89 / 0.81 / 0.64 / 0.23 | **0.95 / 0.92 / 0.87 / 0.77** | 0.94 / 0.92 / 0.81 / 0.61 |
-| Colloids | 0.60 / 0.53 / 0.49 / 0.40 | 0.87 / 0.83 / 0.78 / 0.66 | 0.84 / **0.84 / 0.83 / 0.70** |
-| Ca2+ sparks (synthetic) | 0.51 / 0.31 / 0.17 / 0.05 | **0.93 / 0.88 / 0.85 / 0.79** | 0.78 / 0.78 / 0.78 / 0.78 |
+| Domain | Best classical LoG | LoG + CNN + context + offset head | Heatmap U-Net | U-Net + classifier |
+| --- | --- | --- | --- | --- |
+| Dusty plasma | 0.89 / 0.81 / 0.64 / 0.23 | **0.95** / 0.92 / 0.87 / **0.77** | 0.93 / **0.93 / 0.89** / 0.74 | 0.94 / 0.92 / 0.81 / 0.61 |
+| Colloids | 0.60 / 0.55 / 0.51 / 0.42 | 0.87 / 0.84 / 0.79 / 0.72 (duplicates merged) | **0.89 / 0.86** / 0.81 / **0.74** | 0.84 / 0.84 / **0.83** / 0.70 |
+| Ca2+ sparks (synthetic) | 0.51 / 0.31 / 0.25 / 0.15 | **0.93 / 0.88 / 0.85 / 0.80** | SPARKS_HEAT | 0.78 / 0.78 / 0.78 / 0.78 |
 
-Without the tile-context channels LoG + CNN loses on dusty plasma (0.83 / 0.69 / 0.53 / 0.39): a
-particle counts only if it lies in the laser sheet, i.e. is at least 0.61 of the tile's in-plane
-brightness, which a 16 px crop cannot know. The offset head improves localisation (dusty 0.14 ->
-0.115 px; colloids 0.47 -> 0.33 px, which also raises recall there because the matching radius is
-tight). The heatmap U-Net was worse than the segmentation U-Net on dusty plasma (0.84 / 0.84 / 0.84 / 0.60).
+Faint recall at 0.5 false per tile (dusty / colloids / sparks): LoG + CNN 0.68 / 0.79 / 0.96, heatmap
+U-Net 0.74 / 0.83 / -, U-Net + classifier 0.72 / 0.79 / 0.91. Localisation error is lowest with the
+offset head on dusty plasma (0.115 vs 0.13 px) and equal elsewhere (colloids 0.32-0.35 px).
+
+Notes:
+- Without the tile-context channels LoG + CNN loses on dusty plasma (0.83 / 0.69 / 0.53 / 0.39): a
+  particle counts only if it lies in the laser sheet, i.e. is at least 0.61 of the tile's in-plane
+  brightness, which a 16 px crop cannot know.
+- The offset head improves localisation (dusty 0.14 -> 0.115 px; colloids 0.47 -> 0.33 px, which also
+  raises recall there because the matching radius is tight).
+- Merging accepted detections closer than 2 x the matching radius matters only for colloids (+0.02 to
+  +0.06): defocused particles give several LoG maxima and the CNN never learned to reject a second
+  mark on one particle (such marks are left out of training).
+- The heatmap U-Net's peaks are scored by their logit. An earlier version of the scorer cut the score
+  range at 200 even quantiles; with ~1000 peaks per tile that left almost no cuts among the real
+  spots and made the heatmap nets look far worse (dusty 0.84 / 0.84 / 0.84 / 0.60). The scorer now
+  adds a log-spaced grid over the top 5 % of scores.
+- For synthetic sparks the prototype's classical baseline given the true resting fluorescence F0
+  reached 0.62 / 0.43 / 0.15 at 1 / 0.5 / 0.25 (prototype README); the LoG rows here use no F0.
 
 Full curves: `out/beyond_afm/archstudy/<domain>/eval.csv`, best rows `eval_best.csv`.
+
+## Real colloid video (`colloid_video.py`)
+
+trackpy's bulk_water video, 300 frames, each detector at its 0.25-false-per-synthetic-tile cut,
+tracked and scored as `../colloids/run_video.py` does (Stokes-Einstein: D = 0.43-0.49 um^2/s).
+Track hysteresis = link all detections above a loose cut, keep tracks that reach the strict cut.
+
+| Detector | Detections per frame | Tracks of 25+ frames | Mean track length | Share in 25+ tracks | D (um^2/s) |
+| --- | --- | --- | --- | --- | --- |
+| trackpy walkthrough (d 11, minmass 20) | 484 | 1208 | 29.6 | 0.86 | 0.425 |
+| U-Net + classifier | 645 | 1471 | 31.6 | 0.85 | 0.434 |
+| U-Net + classifier, track hysteresis | 671 | 1581 | 35.4 | 0.85 | 0.435 |
+| LoG + CNN + context | 628 | 1846 | 19.1 | 0.76 | 0.420 |
+| LoG + CNN + context, duplicates merged (4 px) | 580 | 1255 | 27.5 | 0.85 | 0.437 |
+| LoG + CNN + context, merged + track hysteresis (p >= 0.95 to start, 0.5 to continue) | 831 | **2243** | **58.4** | 0.90 | 0.432 |
+
+Without merging, 11 % of LoG + CNN detections have a second one within 3 px (U-Net: none), which
+breaks tracks. No ground truth exists for this video.
+
+## CAFM backport (`cafm_backport.py`)
+
+Multi-scale |LoG| marks (sigma 2.5-10 binned px, 40 per image) + `SpotClassifier` w8 on 6 channels
+(3 frames, mark scale, 2 tile-context channels), trained on the 3000 synthetic `clf_sweep` images;
+compared with the bundled core U-Net and its own classifier rebuilt on the same images.
+
+| Detector | Synthetic recall at 1 / 0.25 / 0.1 / 0.05 false per image (faint at 0.05) | Real D2 frames: found of 164 / off-defect |
+| --- | --- | --- |
+| U-Net core | 0.90 / 0.88 / 0.84 / 0.78 (0.55) | 134 / 18 (cut 0.5), 133 / 10 (0.9) |
+| U-Net core + its CNN | 0.92 / 0.91 / 0.86 / 0.80 (0.64) | 129 / 8 (0.5), 121 / 6 (0.9) |
+| LoG + CNN + context | 0.93 / 0.91 / 0.89 / 0.87 (0.71) | 113 / 5 (0.9), 113 / 1 (0.97) |
+| LoG + CNN, no context | 0.93 / 0.91 / 0.88 / 0.87 (0.71) | 115 / 8 (0.9), 114 / 2 (0.97) |
+
+The tile context makes no difference here, on synthetic or real frames.
+
+On real frames the misses are in deciding: with 200 marks per image every defect is marked, but the
+hits stay at 113. Every defect LoG + CNN finds, U-Net + CNN finds too.
 
 ## Commands
 
