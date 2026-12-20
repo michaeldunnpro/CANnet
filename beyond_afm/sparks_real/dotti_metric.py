@@ -53,6 +53,8 @@ d = args[0]
 ids = args[1:] or TEST_IDS
 keys = ["tot_preds", "tp_preds", "ignored_preds", "unlabeled_preds", "tot_ys", "tp_ys", "undetected_ys"]
 acc = {k: {e: 0 for e in config.event_types} for k in keys}
+conf = {e: {f: 0 for f in list(config.event_types) + ["undetected"]} for e in config.event_types}  # labelled x matched by
+pconf = {e: {f: 0 for f in list(config.event_types) + ["unlabeled", "ignored"]} for e in config.event_types}  # predicted x matched
 for sid in ids:
     x, y, inst = load_movie(sid)
     yi = masks_to_instances_dict(instances_mask=inst, labels_mask=y, shift_ids=True)
@@ -69,11 +71,23 @@ for sid in ids:
                     undetected_ys=len(my[e]["undetected"]))
         for k, v in vals.items():
             acc[k][e] += v
+        for f in conf[e]:
+            conf[e][f] += len(my[e].get(f, ()))
+        for f in pconf[e]:
+            pconf[e][f] += len(mp[e].get(f, ()))
         line.append(f"{e} {vals['tp_ys']}/{vals['tot_ys']} found, {vals['tp_preds']}/{vals['tot_preds'] - vals['ignored_preds']} correct")
     print("  ".join(line), flush=True)
 met = get_metrics_from_summary(**acc)
 for e in ("sparks", "waves", "puffs", "average"):
     print(f"{e:8s} precision {met[e + '/precision']:.3f}  recall {met[e + '/recall']:.3f}  F1 {met[e + '/f1-score']:.3f}")
+print("labelled events (rows) matched by predictions of class (columns):")
+print("  " + " ".join(f"{f:>10s}" for f in conf["sparks"]))
+for e, r in conf.items():
+    print(f"  {e:8s}" + " ".join(f"{v:10d}" for v in r.values()))
+print("predicted events (rows) matching labelled events of class (columns):")
+print("  " + " ".join(f"{f:>10s}" for f in pconf["sparks"]))
+for e, r in pconf.items():
+    print(f"  {e:8s}" + " ".join(f"{v:10d}" for v in r.values()))
 print("counts", json.dumps(acc))
 if out:
-    json.dump(dict(metrics=met, counts=acc), open(out, "w"), indent=1)
+    json.dump(dict(metrics=met, counts=acc, confusion=conf, pred_confusion=pconf), open(out, "w"), indent=1)

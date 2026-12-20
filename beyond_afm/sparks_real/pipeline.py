@@ -253,7 +253,7 @@ def multi_scores(net, crops, batch=1024):
 
 
 def is_multi(net):
-    return getattr(net, "config", {}).get("arch") == "multi"
+    return getattr(net, "config", {}).get("arch") in ("multi", "vit", "hvit", "tvit")
 
 
 def spark_scores(net, crops):
@@ -265,6 +265,11 @@ def load_any_clf(path):
     import torch
     from cascade import load_clf
     ck = torch.load(path, map_location="cpu", weights_only=False)
+    from deciders import is_vit, make_vit
+    if is_vit(ck.get("config", {})):
+        net = make_vit(**ck["config"])
+        net.load_state_dict(ck["state_dict"])
+        return net.eval()
     if ck.get("config", {}).get("arch") == "multi":
         net = make_multi(**{k: v for k, v in ck["config"].items() if k != "arch"})
         net.load_state_dict(ck["state_dict"])
@@ -381,20 +386,36 @@ def cmd_cls(a):
 
 
 
+def fold_train(fold, nfold):
+    """Training movies without fold `fold` of `nfold` (movie i of TRAIN is in fold i % nfold); all of
+    TRAIN when fold < 0. Fold models give out-of-fold scores on every training movie."""
+    return list(TRAIN) if fold < 0 else [s for i, s in enumerate(TRAIN) if i % nfold != fold]
+
+
 def train_multi(a, g):
     """The three-class decider: cross-entropy with class weights N / (4 n_c) (each class weighs the
     same in total, as the binary decider's pos_weight does for sparks)."""
     import torch
     from torch import nn
     from cascade import roc_auc
-    xc, y = load_cands_multi(TRAIN, a.wide)
+    train_ids = fold_train(a.fold, a.nfold)
+    xc, y = load_cands_multi(train_ids, a.wide)
     xv, yv = load_cands_multi(VAL, a.wide)
+    if a.val_neg:  # keep every val event mark but only a random VAL_NEG of the 'nothing' marks (memory)
+        keep = np.flatnonzero(yv > 0)
+        neg = np.random.default_rng(0).permutation(np.flatnonzero(yv == 0))[:a.val_neg]
+        sel = np.sort(np.concatenate([keep, neg]))
+        xv, yv = xv[sel], yv[sel]
     x, y = torch.from_numpy(xc), torch.from_numpy(y)
     cnt = torch.bincount(y, minlength=4).float()
     w = len(y) / (4 * cnt.clamp(min=1))
-    net = make_multi(x.shape[1], a.width)
-    lossf = nn.CrossEntropyLoss(weight=w)
-    opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=1e-4)
+    if a.arch in ("vit", "hvit", "tvit"):
+        from deciders import make_vit
+        net = make_vit(x.shape[1], 4, d=a.d, depth=a.depth, arch=a.arch, drop_path=a.drop_path)
+    else:
+        net = make_multi(x.shape[1], a.width)
+    lossf = nn.CrossEntropyLoss(weight=w, label_smoothing=a.smooth)
+    opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=a.wd)
     batch = 128
     steps = a.epochs * (len(x) // batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps)
@@ -417,7 +438,9 @@ def train_multi(a, g):
         print(f"  epoch {ep + 1}: val AUC (one vs rest) {aucs}  [{(time.time() - t0) / 60:.1f} min]", flush=True)
     (OUT / "models").mkdir(parents=True, exist_ok=True)
     torch.save(dict(kind="multi", config=net.config, state_dict=net.state_dict(),
-                    meta=dict(ht=HT, hs=HS, wide=bool(a.wide), seed=a.seed, class_weights=w.tolist())),
+                    meta=dict(ht=HT, hs=HS, wide=bool(a.wide), seed=a.seed, class_weights=w.tolist(),
+                              fold=a.fold, nfold=a.nfold, train_ids=train_ids, arch=a.arch, lr=a.lr, wd=a.wd,
+                              smooth=a.smooth, epochs=a.epochs)),
                OUT / "models" / f"clf_{a.name}.pt")
 
 
@@ -536,12 +559,17 @@ def cmd_eval3(a):
         n_sp += len(gt[0])
         vi = event_volumes(cls, ev)
         c = np.load(OUT / "cands" / f"{sid}.npz")
+        if a.allmarks:  # every DoG mark (setformer.py marks): training movies' cands are a sample of 3000
+            assert not nets, "--allmarks only with --scores (no crops are kept for all marks)"
+            c = dict(pts=np.load(OUT / "allmarks" / f"{sid}.npz")["pts"])
         P = {}
         for n, net in nets.items():
             x = clf_input(n, Z, c["pts"], c["crops"])
             P[n] = multi_scores(net, x) if is_multi(net) else np.c_[np.zeros(len(x)), cnn_scores(net, x), np.zeros((len(x), 2))]
         if a.ens:
             P["ensemble " + "+".join(a.ens)] = np.mean([P[n] for n in a.ens], 0)
+        for n in a.scores or []:  # class probabilities saved by another stage (setformer.py), aligned with cands
+            P[n] = np.load(OUT / "set_scores" / n / f"{sid}.npy")
         for n, pp in P.items():
             r, _, _ = match_points(np.c_[c["pts"][:, :3], pp[:, 1]], gt)
             spark_rows.setdefault(n, []).append(r)
@@ -592,19 +620,21 @@ def cmd_masks3(a):
     torch.set_num_threads(a.threads)
     out = OUT / "masks" / a.name
     out.mkdir(parents=True, exist_ok=True)
-    nets = [load_any_clf(OUT / "models" / f"clf_{n}.pt") for n in a.nets]
+    nets = [load_any_clf(OUT / "models" / f"clf_{n}.pt") for n in a.nets or []]
     meth = a.method
-    cuts = {c: cut_from("val", meth, CLASSES[c]) for c in (1, 2, 3)}
+    cuts = {c: cut_from(a.cut_tag, meth, CLASSES[c]) for c in (1, 2, 3)}
     if a.spark_net:  # sparks from a binary decider at its own validation cut, puffs and waves from the ensemble
         snet = load_any_clf(OUT / "models" / f"clf_{a.spark_net}.pt")
-        cuts[1] = cut_from("val", a.spark_net, "sparks")
+        cuts[1] = cut_from(a.cut_tag, a.spark_net, "sparks")
     print("cuts from the validation movies:", {CLASSES[c]: v for c, v in cuts.items()}, flush=True)
     for sid in a.ids or TEST:
         Z = np.asarray(Zof(sid), np.float32)
         S = smooth(Z)
         c = np.load(OUT / "cands" / f"{sid}.npz")
         cache = OUT / "scores_cache" / f"{'+'.join(a.nets)}_{sid}.npy"  # class probabilities of the marks
-        if cache.exists():
+        if a.scores:
+            P = np.load(OUT / "set_scores" / a.scores[0] / f"{sid}.npy")
+        elif cache.exists():
             P = np.load(cache)
         else:
             P = np.mean([multi_scores(net, clf_input(n, Z, c["pts"], c["crops"])) for n, net in zip(a.nets, nets)], 0)
@@ -930,8 +960,20 @@ def main(argv=None):
     p.add_argument("--name", default="cnn16")
     p.add_argument("--kind", default="seg")
     p.add_argument("--width", type=int, default=16)
-    p.add_argument("--arch", default="2d", choices=["2d", "3d"])
+    p.add_argument("--arch", default="2d", choices=["2d", "3d", "vit", "hvit", "tvit"],
+                   help="clf --multi: vit/hvit/tvit = transformer deciders (deciders.py)")
+    p.add_argument("--d", type=int, default=64, help="transformer width")
+    p.add_argument("--depth", type=int, default=4, help="transformer blocks")
+    p.add_argument("--drop-path", type=float, default=0.1)
+    p.add_argument("--wd", type=float, default=1e-4, help="AdamW weight decay (clf --multi)")
+    p.add_argument("--smooth", type=float, default=0.0, help="label smoothing (clf --multi)")
+    p.add_argument("--val-neg", type=int, default=0, help="clf --multi: keep only this many 'nothing' val marks")
     p.add_argument("--multi", action="store_true", help="clf: three-class decider (spark, wave, puff vs nothing)")
+    p.add_argument("--scores", nargs="+", default=None, help="eval3/masks3: class probabilities from out/.../set_scores/NAME/")
+    p.add_argument("--cut-tag", default="val", help="masks3: take cuts from eval3_<TAG>.csv")
+    p.add_argument("--allmarks", action="store_true", help="eval3: score all marks (out/.../allmarks), e.g. on training movies")
+    p.add_argument("--fold", type=int, default=-1, help="clf --multi: leave out fold FOLD of the training movies")
+    p.add_argument("--nfold", type=int, default=3)
     p.add_argument("--wide", action="store_true", help="append the 66-frame x 66 px wide view (name the net *wide*)")
     p.add_argument("--base", type=int, default=8)
     p.add_argument("--epochs", type=int, default=15)
