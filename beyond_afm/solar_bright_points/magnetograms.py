@@ -37,7 +37,7 @@ from real_backgrounds import DATA, SETS, load_set  # noqa: E402
 from real_hinode import BASE  # noqa: E402
 
 KIND = {"test": "FGSIV", "train": "FGIV", "clf": "FGIV", "plage": "FGSIV", "test2": "FGSIV", "nov16": "FGIV",
-        "train11": "FGIV", "quiet2": "FGIV"}
+        "train11": "FGIV", "quiet2": "FGIV", "quiet3": "FGIV"}
 SEARCH = 60  # G px: largest BFI-NFI offset searched
 
 

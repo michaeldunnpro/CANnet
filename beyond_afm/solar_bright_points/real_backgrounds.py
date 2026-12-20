@@ -58,6 +58,8 @@ SETS = {
     # (2007-01-04, 390 arcsec from disc centre, Fe I 6302 V); G band only (--no-ca)
     "train11": ("2007/09/10", 11, 24),
     "quiet2": ("2007/01/04", 5, 30),
+    # round 7: a third quiet region, never used in training (2007-01-01, 480 arcsec west, Fe I 6302 V at 0.079)
+    "quiet3": ("2007/01/01", 5, 20),
 }
 TILE, UP = 64, 2
 G_TOPHAT = 60.0     # quiet-Sun mean = 1000

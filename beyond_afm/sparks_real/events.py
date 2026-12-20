@@ -846,11 +846,7 @@ MOV_KEYS = ["b_fdhm", "b_fd20", "b_integral", "b_log_amp", "site_200"]
 MOV_FOOT = ["log_peak", "fdhm", "dur"]
 
 
-def movie_context(e, j=0):
-    """Movie-level context, the sparks version of the per-frame normalisation that helped on the Sun:
-    the summary of the movie's likely events (CNN event probability >= 0.5, at least the top 5), and
-    each candidate's place among them (difference from their median, and quantile). Cells differ: the
-    share of puffs among local events runs from 0 to 65 % across the 43 movies."""
+def _movie_summary(e, j=0):
     site, F, C = e["site"], e["foot"], e["cnn"][j]
     si = {k: i for i, k in enumerate(SITE)}
     fi = {k: i for i, k in enumerate(FOOT)}
@@ -865,6 +861,20 @@ def movie_context(e, j=0):
     p75 = np.percentile(R, 75, 0)
     summ = np.concatenate([[np.log1p(ref.sum()), np.log1p(len(pe)), C[ref, 2].mean(), C[ref, 0].mean(),
                             np.mean(R[:, 0] > 15)], med, p75])
+    return summ, V, R, med
+
+
+def movie_summary(e, j=0):
+    """The movie-level summary of movie_context (21 numbers)."""
+    return _movie_summary(e, j)[0]
+
+
+def movie_context(e, j=0):
+    """Movie-level context, the sparks version of the per-frame normalisation that helped on the Sun:
+    the summary of the movie's likely events (CNN event probability >= 0.5, at least the top 5), and
+    each candidate's place among them (difference from their median, and quantile). Cells differ: the
+    share of puffs among local events runs from 0 to 65 % across the 43 movies."""
+    summ, V, R, med = _movie_summary(e, j)
     rel = V - med
     q = np.stack([np.searchsorted(np.sort(R[:, i]), V[:, i]) / len(R) for i in range(V.shape[1])], 1)
     return np.concatenate([np.broadcast_to(summ, (len(V), len(summ))), rel, q], 1).astype(np.float32)

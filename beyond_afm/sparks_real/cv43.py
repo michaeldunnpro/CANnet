@@ -53,6 +53,15 @@ METHODS = {
     "gb_fccpsr": dict(model="gb", feats="foot+cnn+ctx+prop+site", stack="rk"),
     "gb_fpsr": dict(model="gb", feats="foot+prop+site", stack="rk"),
     "gb_fccpsmr": dict(model="gb", feats="foot+cnn+ctx+prop+site+mov", stack="rk"),
+    # round 7: synthetic waves (synthwaves.py) and one-versus-rest deciders with a feature set per class
+    "gb_fccp_syn": dict(model="gb", feats="foot+cnn+ctx+prop", synth=True),
+    "gb_fccpsm_syn": dict(model="gb", feats="foot+cnn+ctx+prop+site+mov", synth=True),
+    "ovr_a": dict(model="ovr", feats={1: "foot+cnn+ctx+prop+coarse+site", 2: "foot+cnn+ctx+prop",
+                                      3: "foot+cnn+ctx+prop+site+mov"}),
+    "ovr_as": dict(model="ovr", feats={1: "foot+cnn+ctx+prop+coarse+site", 2: "foot+cnn+ctx+prop",
+                                       3: "foot+cnn+ctx+prop+site+mov"}, synth=(2,)),
+    "ovr_bs": dict(model="ovr", feats={1: "foot+cnn+ctx+prop+coarse+site", 2: "foot+prop",
+                                       3: "foot+cnn+ctx+prop+site+mov"}, synth=(2,)),
     "mk_cnn": dict(model="mark", src="cnn"),    # mark-level deciders inside the event frame:
     "mk_gbm1": dict(model="mark", src="gbm1"),  # per class, the most probable mark in the basin
     "mk_sf1": dict(model="mark", src="sf1"),
@@ -85,9 +94,21 @@ def split(k):
     return [s for s in ALL if outer(s) != k], [s for s in ALL if outer(s) == k]
 
 
-def load_all(rk=False):
+def synth_ids():
+    """Movies with synthetic waves (synthwaves.py), named <source>w; they train where their source does."""
+    return sorted(p.stem for p in ev.EV.glob("*w.npz") if (ev.EV / f"{p.stem}_site.npy").exists())
+
+
+def with_synth(train):
+    return list(train) + [w for w in synth_ids() if w[:-1] in train]
+
+
+def load_all(rk=False, synth=False):
     ev.VIEW.update(mask="core", merge="wnear")
     ev.RK_LOAD = rk
+    if synth:
+        E = {s: ev.load_ev(s) for s in ALL + synth_ids()}
+        return E
     return {s: ev.load_ev(s) for s in ALL}
 
 
@@ -131,9 +152,41 @@ def rk_stack(E, train, targets):
     return out
 
 
+def labels_of(E, s, drop=None):
+    """Training labels of movie s: likely label errors (drop) and, in a synthetic movie, every basin away
+    from its synthetic waves (a repeat of the source movie) are left out (-1)."""
+    y = ev.train_labels(E[s], "plain")
+    if drop is not None and s in drop:
+        y = np.where(drop[s], -1, y)
+    if "syn_keep" in E[s]:
+        y = np.where(E[s]["syn_keep"], y, -1)
+    return y
+
+
+def fit_ovr(m, E, train, targets, seed=0):
+    """One versus rest: a boosted binary model per class, each on its own feature set; the synthetic
+    movies join only the classes in m['synth'] (waves). P[:, 0] = 1 - the largest class probability."""
+    P = {s: np.zeros((len(E[s]["label"]), 4), np.float32) for s in targets}
+    for cl, fk in m["feats"].items():
+        tr = with_synth(train) if cl in m.get("synth", ()) else list(train)
+        X = np.concatenate([ev.features(E[s], fk) for s in tr])
+        y = np.concatenate([labels_of(E, s) for s in tr])
+        k = y >= 0
+        mod = ev.make_model("gb", seed).fit(X[k], (y[k] == cl).astype(int))
+        for s in targets:
+            P[s][:, cl] = mod.predict_proba(ev.features(E[s], fk))[:, 1]
+    for s in targets:
+        P[s][:, 0] = 1 - P[s][:, 1:].max(1)
+    return P
+
+
 def fit_predict(m, E, train, targets, seed=0, drop=None):
     if m["model"] == "mark":
         return {s: mark_scores(E[s], m["src"]) for s in targets}
+    if m["model"] == "ovr":
+        return fit_ovr(m, E, train, targets, seed)
+    if m.get("synth"):
+        train = with_synth(train)
     if m.get("stack") == "rk":
         ST = rk_stack(E, train, targets)
         X = np.concatenate([np.hstack([ev.features(E[s], m["feats"]), ST[s]]) for s in train])
@@ -142,8 +195,7 @@ def fit_predict(m, E, train, targets, seed=0, drop=None):
         mod = ev.make_model(m["model"], seed).fit(X, y)
         return {s: mod.predict_proba(np.hstack([ev.features(E[s], m["feats"]), ST[s]])).astype(np.float32) for s in targets}
     X = np.concatenate([ev.features(E[s], m["feats"]) for s in train])
-    y = np.concatenate([np.where(drop[s], -1, ev.train_labels(E[s], "plain")) if drop is not None else
-                        ev.train_labels(E[s], "plain") for s in train])
+    y = np.concatenate([labels_of(E, s, drop) for s in train])
     X, y = X[y >= 0], y[y >= 0]
     mod = ev.make_model(m["model"], seed).fit(X, y)
     return {s: mod.predict_proba(ev.features(E[s], m["feats"])).astype(np.float32) for s in targets}
@@ -156,7 +208,7 @@ def inner_split(T):
 def fit_fold(args):
     name, k, seed = args
     m = METHODS[name.split("@")[0]]
-    E = load_all(rk=m.get("stack") == "rk")
+    E = load_all(rk=m.get("stack") == "rk", synth=bool(m.get("synth")))
     T, H = split(k)
     out = {}
     t0 = time.time()
@@ -223,9 +275,12 @@ def fit_merge(E, train, targets, c):
     """Merge rule for class c (2 waves, 3 puffs): trained on pairs whose cores both sit on labelled events,
     at least one of class c; 1 = the same event. -> merge probability of every pair of the targets."""
     X, y = [], []
-    for s in train:
+    for s in (with_synth(train) if MERGE_SYNTH and c == 2 else train):
         x, yy, gc = pair_data(E[s])
         k = (yy >= 0) & (gc == c)
+        if "syn_keep" in E[s]:  # synthetic movie: only pairs near its synthetic waves
+            kk = E[s]["syn_keep"]
+            k &= kk[E[s]["pairs"][:, 0] - 1] & kk[E[s]["pairs"][:, 1] - 1]
         X.append(x[k])
         y.append(yy[k])
     X, y = np.concatenate(X), np.concatenate(y)
@@ -235,8 +290,11 @@ def fit_merge(E, train, targets, c):
     return {s: mod.predict_proba(pair_x(E[s]))[:, 1].astype(np.float32) for s in targets}
 
 
+MERGE_SYNTH = False
+
+
 def merge_fold(k):
-    E = load_all()
+    E = load_all(synth=MERGE_SYNTH)
     T, H = split(k)
     sp = inner_split(T)
     out = {}
@@ -251,8 +309,8 @@ def merge_fold(k):
 
 
 def cmd_merge(a):
-    global PAIR_COARSE, MERGE_DIR
-    PAIR_COARSE, MERGE_DIR = a.pair_coarse, a.merge_dir
+    global PAIR_COARSE, MERGE_DIR, MERGE_SYNTH
+    PAIR_COARSE, MERGE_DIR, MERGE_SYNTH = a.pair_coarse, a.merge_dir, a.merge_synth
     import multiprocessing as mp
     with mp.get_context("fork").Pool(a.jobs) as pool:
         for k in pool.imap_unordered(merge_fold, FOLDS(a)):
@@ -419,10 +477,16 @@ def choose_and_apply(E, RT, RH, q=None, obj="f1_one", hyst=False):
     ev.OBJ = obj
     T, H = list(RT), list(RH)
     ET, EH = {s: E[s] for s in T}, {s: E[s] for s in H}
+    global LAST_GAMMA
+    LAST_GAMMA = None
     if POOL is not None:  # cuts and merge thresholds pooled over the CV folds (median), not chosen again
-        cuts, thr = POOL
+        cuts, thr, gam = POOL
         if q is not None:
             EH = with_merges(EH, q["H"], thr)
+        if PUFFSHIFT:
+            d = puff_offsets(E, T, H)
+            RH = {s: shift(RH[s], d[s], gam) for s in H}
+            LAST_GAMMA = gam
         return {s: ev.assign(RH[s], cuts) for s in H}, EH, cuts, thr
     thr = (None, None)
     if q is not None:
@@ -444,6 +508,12 @@ def choose_and_apply(E, RT, RH, q=None, obj="f1_one", hyst=False):
         ET = with_merges({s: E[s] for s in T}, q["T"], thr)
         cuts = cut_search(ET, RT, GRID, passes=1, cuts=cuts)
         EH = with_merges(EH, q["H"], thr)
+    if PUFFSHIFT:
+        d = puff_offsets(E, T, H)
+        gam, pc = choose_gamma(ET, RT, d, cuts, obj)
+        cuts = [cuts[0], cuts[1], pc]
+        RH = {s: shift(RH[s], d[s], gam) for s in H}
+        LAST_GAMMA = gam
     pred = {s: ev.assign(RH[s], cuts) for s in H}
     if hyst and q is not None:
         predT = {s: ev.assign(RT[s], cuts) for s in T}
@@ -473,6 +543,57 @@ def choose_and_apply(E, RT, RH, q=None, obj="f1_one", hyst=False):
 
 STAGE2 = ()
 POOL = None
+PUFFSHIFT = False
+GAMMAS = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0)
+LAST_GAMMA = None
+
+
+def puff_offsets(E, T, H):
+    """A learned per-movie puff cut: the log-odds of each movie's puff share among its labelled local
+    events (puffs against sparks), predicted by ridge regression from the movie summary
+    (events.movie_summary); leave-one-movie-out for the training movies, fit on all of them for the
+    held-out ones; minus the training movies' mean. A movie predicted puff-rich gets its puff
+    probabilities scaled up by exp(gamma * offset)."""
+    from sklearn.linear_model import Ridge
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    def share(s):
+        g = E[s]["gcls"][1:][E[s]["gsize"][1:] > 0]
+        return np.log((np.sum(g == 3) + 1) / (np.sum(g == 1) + 1))
+    XT = np.stack([ev.movie_summary(E[s]) for s in T])
+    yT = np.array([share(s) for s in T])
+
+    def mk():
+        return make_pipeline(StandardScaler(), Ridge(alpha=10.0))
+    pred = {}
+    for i, s in enumerate(T):
+        k = np.arange(len(T)) != i
+        pred[s] = float(mk().fit(XT[k], yT[k]).predict(XT[[i]])[0])
+    full = mk().fit(XT, yT)
+    for s in H:
+        pred[s] = float(full.predict(ev.movie_summary(E[s])[None])[0])
+    mu = np.mean([pred[s] for s in T])
+    return {s: pred[s] - mu for s in pred}
+
+
+def shift(P, d, g):
+    Q = P.copy()
+    Q[:, 3] = P[:, 3] * np.exp(g * d)
+    return Q
+
+
+def choose_gamma(ET, RT, d, cuts, obj):
+    """gamma and a refined puff cut, chosen on the training movies' out-of-fold scores."""
+    best = (-1.0, 0.0, cuts[2])
+    for g in GAMMAS:
+        S = {s: shift(RT[s], d[s], g) for s in RT}
+        for pc in GRID:
+            cc = [cuts[0], cuts[1], pc]
+            f = ev.f1_table(ET, {s: ev.assign(S[s], cc) for s in RT}, (3,))["puffs"][obj]
+            if f > best[0] + 1e-9:
+                best = (f, g, float(pc))
+    return best[1], best[2]
 
 
 # ---------------------------------------------------------------- stage 2: decide merged events
@@ -626,8 +747,9 @@ def FOLDS(a):
 
 
 def cmd_score(a):
-    global BY, GRID, HGRID, STAGE2, CUTRULE, MERGE_DIR
+    global BY, GRID, HGRID, STAGE2, CUTRULE, MERGE_DIR, PUFFSHIFT
     MERGE_DIR = a.merge_dir
+    PUFFSHIFT = a.puff_shift
     BY = a.by
     CUTRULE = a.cutrule
     STAGE2 = tuple(a.stage2)
@@ -638,7 +760,7 @@ def cmd_score(a):
     jobs = [(nm, None) for nm in a.methods] + ([("hybrid", a.hybrid)] if a.hybrid else [])
     for nm, parts in jobs:
         for mg in ([True] if a.only_merge else [False, True] if a.merge else [False]):
-            tag = nm + ("+merge" if mg else "") + ("+hyst" if mg and a.hyst else "") + ("" if BY == "rank" else f"[{BY}]") + (f"+s2{''.join(map(str, STAGE2))}" if mg and STAGE2 else "") + ("" if CUTRULE == "plain" else f"<{CUTRULE}>") + ("" if MERGE_DIR == "merge" or not mg else f"<{MERGE_DIR}>")
+            tag = nm + ("+merge" if mg else "") + ("+hyst" if mg and a.hyst else "") + ("" if BY == "rank" else f"[{BY}]") + (f"+s2{''.join(map(str, STAGE2))}" if mg and STAGE2 else "") + ("" if CUTRULE == "plain" else f"<{CUTRULE}>") + ("" if MERGE_DIR == "merge" or not mg else f"<{MERGE_DIR}>") + ("{pshift}" if PUFFSHIFT else "")
             if a.hybrid and nm == "hybrid":
                 tag = "hybrid(" + ",".join(parts) + ")" + ("+merge" if mg else "")
             preds, EH_all, info = {}, {}, []
@@ -649,7 +771,8 @@ def cmd_score(a):
                 fi = json.load(open(CV / f"info_{src}_{a.obj}.json"))
                 pc = [float(np.median([f["cuts"][i] for f in fi])) for i in range(3)]
                 pt = tuple(float(np.median([f["thr"][i] for f in fi])) for i in range(2)) if mg else (None, None)
-                POOL = (pc, pt)
+                pg = float(np.median([f.get("gamma") or 0.0 for f in fi]))
+                POOL = (pc, pt, pg)
             for k in FOLDS(a):
                 if nm == "hybrid":
                     RT, RH, pick, per = hybrid_fold(E, parts, k, a.obj)
@@ -660,7 +783,7 @@ def cmd_score(a):
                 pred, EH, cuts, thr = choose_and_apply(E, RT, RH, q, a.obj, hyst=a.hyst and mg)
                 preds.update(pred)
                 EH_all.update(EH)
-                info.append(dict(fold=k, cuts=cuts, thr=thr, pick=pick))
+                info.append(dict(fold=k, cuts=[float(x) for x in cuts], thr=thr, pick=pick, gamma=LAST_GAMMA))
             if a.final:
                 tag = "final_" + tag
                 out = OUT / "masks" / ("r5_" + "".join(ch if ch.isalnum() or ch in "_-+" else "_" for ch in tag))
@@ -746,6 +869,8 @@ def main():
                    help="pool (with --final): the median of the CV folds' cuts under --pool-from")
     p.add_argument("--pool-from", default="bag", choices=["plain", "smooth", "bag"])
     p.add_argument("--pair-coarse", action="store_true", help="merge: add coarse-component pair features")
+    p.add_argument("--merge-synth", action="store_true", help="merge: wave merges also learn from the synthetic waves")
+    p.add_argument("--puff-shift", action="store_true", help="score: learned per-movie puff cut from the movie summary")
     p.add_argument("--merge-dir", default="merge")
     p.add_argument("--stage2", nargs="*", type=int, default=[], help="with --merge: decide merged events of these classes (2, 3)")
     p.add_argument("--jobs", type=int, default=4)

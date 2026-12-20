@@ -314,3 +314,19 @@ precision at 30: 0.76 / 0.73 / 0.91). On 4 Jan held out (label precision at 30):
     python beyond_afm/solar_bright_points/decide_more.py cnnoof --threads 2
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/decide_more.py run --kinds hand+ctx hand+ctx+mov+cnn \
         --stage2 --cnn --train train plage quiet2 --tag r6b_pq --bench
+
+## Round 7: a quiet day no model saw (`quiet3`, 2007-01-01 05 UT)
+
+Third quiet hour with full-resolution Stokes V (481", -88"; 18 frames, 13% of candidates magnetic),
+found by scanning the 2007-08 archive for G band + unbinned FGIV runs. `decide_more.py cnnoof --score-only`
+scores new hours with the saved out-of-fold nets. Top-30 label precision on `quiet3`: LoG 0.55, CNN
+0.90, booster trained on 10 Sep only 0.79, on 10 Sep + 4 Jan 0.97. Holding each quiet day out in turn
+(`--tag r7_lo_*`, `r7_one_*`): one January day alone transfers to the other as well as two days
+(4 Jan -> 1 Jan 0.97; 1 Jan -> 4 Jan 0.78 vs CNN 0.76); the 10 Sep hour (LoG top 30 99% magnetic)
+teaches little about rejecting non-magnetic granules. Outputs: `out/beyond_afm/solar_real/decide_more/labelprec_r7_*.csv`.
+
+    python beyond_afm/solar_bright_points/real_backgrounds.py fetch --only quiet3 --no-ca
+    python beyond_afm/solar_bright_points/magnetograms.py fetch --only quiet3 && python beyond_afm/solar_bright_points/magnetograms.py register --only quiet3
+    python beyond_afm/solar_bright_points/magnetic_rescore.py build --only quiet3 && python beyond_afm/solar_bright_points/decide_more.py feats --only quiet3
+    python beyond_afm/solar_bright_points/decide_more.py cnnoof --score-only --only quiet3
+    python beyond_afm/solar_bright_points/decide_more.py run --train train quiet2 --kinds hand+ctx hand+ctx+cnn --stage2 --cnn plain_plage --label-sets quiet3 quiet2 --tag r7_q

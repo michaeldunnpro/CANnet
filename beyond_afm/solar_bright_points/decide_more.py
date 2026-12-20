@@ -40,7 +40,7 @@ import real_benchmark as RB  # noqa: E402
 OUT = REPO / "out" / "beyond_afm" / "solar_real" / "decide_more"
 SETS = ["train", "plage", "val", "test", "test2", "nov16", "clf_right"]
 TEST_SETS = ["test", "test2", "nov16", "clf_right"]
-EXTRA = ["train11", "quiet2"]  # round 6: more quiet-Sun hours (2007-09-10 11 UT, 2007-01-04 05 UT)
+EXTRA = ["train11", "quiet2", "quiet3"]  # rounds 6-7: more quiet-Sun hours (2007-09-10 11 UT, 2007-01-04 05 UT, 2007-01-01 05 UT)
 H = 16
 yy, xx = np.mgrid[-H:H, -H:H]
 RR = np.hypot(yy, xx)
@@ -216,6 +216,19 @@ def cmd_cnnoof(a):
     from torch import nn
     from cascade import SpotClassifier, roc_auc, score
     torch.set_num_threads(a.threads)
+    if a.score_only:  # the two saved nets score the hours that have no out-of-fold CNN score yet
+        nets = []
+        for f in (0, 1):
+            sd = torch.load(OUT / f"cnn_oof_net{f}.pt", map_location="cpu")
+            n = SpotClassifier(sd[next(k for k in sd if k.endswith("weight"))].shape[1], 16)
+            n.load_state_dict(sd)
+            nets.append(n.eval())
+        for nm in a.only or EXTRA:
+            if (MR.OUT / f"{nm}.npz").exists() and not (OUT / f"cnn_oof_{nm}.npy").exists():
+                c = np.load(MR.OUT / f"{nm}.npz")["crops"].astype(np.float32)
+                np.save(OUT / f"cnn_oof_{nm}.npy", np.mean([score(n, c) for n in nets], 0))
+                print(f"scored {nm}", flush=True)
+        return
     tr = {nm: np.load(MR.OUT / f"{nm}.npz") for nm in ("train", "plage")}
     half = {nm: z["frame"] > np.median(np.unique(z["frame"])) for nm, z in tr.items()}
     nets = []
@@ -412,7 +425,8 @@ def main(argv=None):
     p.add_argument("--bench-sets", nargs="*", default=TEST_SETS)
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--epochs", type=int, default=15)
-    p.add_argument("--only", nargs="*", help="feats: these sets only")
+    p.add_argument("--only", nargs="*", help="feats, cnnoof --score-only: these sets only")
+    p.add_argument("--score-only", action="store_true", help="cnnoof: score new hours with the saved nets")
     p.add_argument("--train", nargs="*", default=["train", "plage"], help="run: the training hours")
     p.add_argument("--label-sets", nargs="*", default=["test", "test2", "nov16", "clf_right", "quiet2"],
                    help="run: sets scored by label precision at k (any hour with labels)")

@@ -244,6 +244,30 @@ score 0.575-0.598 / 0.524-0.562 on average.
     python beyond_afm/sparks_real/cv43.py score --by prob --cutrule bag --methods avg:gb_fccpsm,gb_fccpsm@1,gb_fccpsm@2 --merge --only-merge
     python beyond_afm/sparks_real/cv43.py score --final --by prob --cutrule pool --methods avg:gb_fccp,gb_fccp@1,gb_fccp@2 --merge --only-merge
 
+## Round 7 (2026-12-20 late night): synthetic waves, one model per class, puffs in context
+
+- `synthwaves.py stats|make --jobs 3`: travelling fronts with the 37 real waves' measured speed
+  (median 1.9 px/frame), extent, rise/decay and faintness (median smoothed z in the mask calibrated to
+  the real distribution) pasted into the 21 wave-free TRAIN/VAL movies (30 waves, sids `<src>w`); the
+  whole event pipeline is rerun on each, and only basins near a synthetic front train (`syn_keep`).
+  A synthetic movie trains only where its source does (`cv43.with_synth`).
+- `sim2real.py`: wave-vs-rest AUC on held-out real movies, real-taught 0.988 vs synthetic-only 0.972.
+  In CV (`gb_fccp_syn`, `cv43.py merge --merge-synth --merge-dir merge_syn`) no wave gain beyond noise.
+- `cv43.py` model `ovr` (`ovr_a`, `ovr_as`, `ovr_bs`): one boosted binary model per class with its own
+  features (sparks + coarse + site, waves footprint + propagation + synthetic, puffs + site + movie).
+  CV level with the movie-context system; test with pooled cuts (3 seeds): Dotti 0.532/0.960/0.446
+  (avg 0.646), one-to-one 0.530/0.700/0.367 (avg 0.532) vs U-Net 0.547 / 0.524; sparks interval > 0
+  on both, waves split 7 events into 14 pieces. `out/beyond_afm/sparks_real/bootstrap_round7.txt`.
+- `cv43.py --puff-shift`: per-movie puff cut from a ridge on `events.movie_summary` (r = 0.59), strength
+  chosen in CV (0 in 9 of 10 folds): no gain. `film_cnn.py`: FiLM over the mark CNN with an 18-number
+  movie summary, 3 folds: worse (waves AUC 0.978 -> 0.919), jittered summary about level.
+
+    python beyond_afm/sparks_real/synthwaves.py make --jobs 3
+    OMP_NUM_THREADS=1 python beyond_afm/sparks_real/sim2real.py
+    OMP_NUM_THREADS=1 python beyond_afm/sparks_real/cv43.py fit --method ovr_bs [--seed 1] [--final]
+    python beyond_afm/sparks_real/cv43.py score --final --by prob --cutrule pool --pool-from bag --methods avg:ovr_bs,ovr_bs@1,ovr_bs@2 --merge --only-merge
+    python beyond_afm/sparks_real/film_cnn.py --fold 0 [--mnoise 0.5 --film-only]
+
 ## Commands
 
     python beyond_afm/sparks_real/fetch_data.py                  # Zenodo, ~2 GB -> beyond_afm/data/sparks_dotti/
