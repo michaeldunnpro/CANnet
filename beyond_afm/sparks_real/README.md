@@ -218,6 +218,32 @@ score 0.575-0.598 / 0.524-0.562 on average.
     python beyond_afm/sparks_real/cv43.py fit --final ... && cv43.py merge --final && cv43.py score --final --by prob --methods ... --merge
     python beyond_afm/sparks_real/cv43.py boot --methods "gb_fcc[prob]|gb_fcc"
 
+## Round 6 (2026-12-20 late): steadier cuts, coarse candidates, puffs in context
+
+- `cv43.py score --cutrule smooth|bag|pool`: the class cuts from a smoothed F1 curve, the median of
+  the best cuts over 40 resamples of the training movies (bag), or for the final model the median of
+  the CV folds' cuts and merge thresholds (pool, with `--pool-from bag`). Equal in CV; on test the
+  round-5 deciders go from 0.525 / 0.491 (Dotti / one-to-one average) to 0.594 / 0.538 (bag) and
+  0.604 / 0.554 (pool) vs the U-Net's 0.547 / 0.524 (intervals include 0; sparks win above 0).
+- `events.py coarse`: a second partition (smoothed 4/2/4, minus each pixel's 30th percentile, regions
+  at 0.15/0.25/0.4); 13 region features per basin (`gb_fccpk`) and same-region merge features
+  (`--pair-coarse --merge-dir merge_k`). Sparks +0.017 (CI > 0), waves -0.12 to -0.23: not kept.
+- `events.py site`: 20 F0-relative measures and site recurrence (`events/<sid>_site.npy`, `gb_fccps`).
+- `events.py movie_context()` (feature token `mov`, `gb_fccpsm`): the movie's likely events summarised
+  and each candidate's place among them. CV puffs +0.08 Dotti (+0.01 to +0.15), +0.06 one-to-one.
+- `events.py rocket`: MiniRocket-style PPV features of the trace (`_prof.npy`, `_rk.npy`), stacked by a
+  nested out-of-fold ridge in `cv43.rk_stack` (`gb_fccpsmr`): no gain.
+- `gb_fccps_cl`: confident-learning cleaning (Northcutt et al. 2021): hurts waves. `em:` / `em200:`
+  method prefix: per-movie EM label-shift correction (Saerens et al. 2002): much worse.
+- Test with pooled cuts: movie-context system 0.545 / 0.524 (CV's pick; its bagged wave cut 0.97 found
+  2 of 7 waves). Results: `out/beyond_afm/sparks_real/bootstrap_round6.txt`, `cv43/cv_scores.csv`.
+
+    python beyond_afm/sparks_real/events.py coarse --jobs 2 && python beyond_afm/sparks_real/events.py site --jobs 2
+    python beyond_afm/sparks_real/events.py rocket
+    OMP_NUM_THREADS=1 python beyond_afm/sparks_real/cv43.py fit --method gb_fccpsm [--seed 1] [--final]
+    python beyond_afm/sparks_real/cv43.py score --by prob --cutrule bag --methods avg:gb_fccpsm,gb_fccpsm@1,gb_fccpsm@2 --merge --only-merge
+    python beyond_afm/sparks_real/cv43.py score --final --by prob --cutrule pool --methods avg:gb_fccp,gb_fccp@1,gb_fccp@2 --merge --only-merge
+
 ## Commands
 
     python beyond_afm/sparks_real/fetch_data.py                  # Zenodo, ~2 GB -> beyond_afm/data/sparks_dotti/

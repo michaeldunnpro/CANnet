@@ -282,3 +282,35 @@ from the central 3 x 3 px to the ring 2-3 px out. A 4-px duplicate removal chang
 
     python beyond_afm/solar_bright_points/decide_more.py feats
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/decide_more.py run --seeds 2 --bench
+
+## Round 6: more quiet-Sun hours, a new region, the CNN as a feature, frame context
+
+New hours (`real_backgrounds.py fetch --only train11 quiet2 --no-ca`, `magnetograms.py fetch/register`,
+`magnetic_rescore.py build`): 10 Sep 2007 11 UT (training day, an hour earlier) and 4 Jan 2007 05 UT
+(quiet, 390" from centre, 3 % of candidates magnetic). `decide_more.py`:
+
+- `cnnoof`: two CNNs, each trained on one half of the frames of 10 Sep 12 UT + 27 Feb, score the other
+  half; other hours get their mean (`cnn_oof_<set>.npy`, nets `cnn_oof_net{0,1}.pt`). Feature token `cnn`.
+- `frame_context` (token `mov`): per frame, the median of key footprint features over the 200
+  strongest candidates, and each candidate's difference from it (the sparks' movie context).
+- `run --train <hours> --tag <name>`: choose the training hours; `label_precision` scores any hour
+  with magnetogram labels (top-k share labelled magnetic), for hours without a benchmark.
+
+Precision at 30 / 75 / 150 per frame, T = 10 (1 Mar | 2 Mar | 16 Nov):
+
+| | 1 Mar | 2 Mar | 16 Nov |
+|---|---|---|---|
+| boosting, round 5 (10 Sep + 27 Feb) | 0.87 / 0.82 / 0.71 | 0.83 / 0.74 / 0.63 | 0.93 / 0.91 / 0.87 |
+| + CNN out of fold + frame context | 0.86 / 0.82 / 0.73 | 0.84 / 0.78 / 0.70 | 0.93 / 0.91 / 0.88 |
+| same, + 4 Jan in training | 0.87 / 0.83 / 0.73 | 0.87 / 0.79 / 0.71 | 0.93 / 0.92 / 0.88 |
+| quiet only, 10 Sep 12 UT | 0.71 / 0.66 / 0.61 | 0.68 / 0.63 / 0.56 | 0.88 / 0.86 / 0.81 |
+| quiet only, 10 Sep 12 UT + 4 Jan | 0.86 / 0.79 / 0.69 | 0.84 / 0.75 / 0.63 | 0.93 / 0.91 / 0.87 |
+
+A second quiet day matches the sunspot training hour; a second hour of the same day does not (label
+precision at 30: 0.76 / 0.73 / 0.91). On 4 Jan held out (label precision at 30): LoG 0.28, boosting
+0.72, CNN 0.76, rank average 0.77, frame context 0.68 (its frame medians are mostly granulation there).
+
+    python beyond_afm/solar_bright_points/decide_more.py feats --only train11 quiet2
+    python beyond_afm/solar_bright_points/decide_more.py cnnoof --threads 2
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/decide_more.py run --kinds hand+ctx hand+ctx+mov+cnn \
+        --stage2 --cnn --train train plage quiet2 --tag r6b_pq --bench

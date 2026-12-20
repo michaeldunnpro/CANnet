@@ -286,9 +286,29 @@ BY = "rank"  # cuts on ranks within each pool, or on probabilities (--by prob)
 PGRID = np.round(np.r_[np.arange(0.05, 0.95, 0.025), 0.95, 0.96, 0.97, 0.98, 0.99, 0.995, 0.998], 4)
 
 
+def em_priors(P, base, iters=30, shrink=0.0):
+    """Per-movie label-shift correction (Saerens, Latinne and Decaestecker 2002): EM re-estimates the
+    movie's class shares from its own candidates' probabilities and re-weights them,
+    p'(c|x) ~ p(c|x) pi_c / base_c. shrink pulls the movie's shares toward base (in candidates)."""
+    pi = base.copy()
+    for _ in range(iters):
+        Q = P * (pi / base)[None]
+        Q /= Q.sum(1, keepdims=True)
+        pi = (Q.sum(0) + shrink * base) / (len(P) + shrink)
+    return Q.astype(np.float32)
+
+
 def load_fold(name, k):
     """Out-of-fold (T) and held-out (H) scores of a method; 'avg:a,b,c' averages the probabilities of
-    several fits (e.g. seeds)."""
+    several fits (e.g. seeds); 'em<n>:...' re-weights each movie's probabilities to its EM-estimated class
+    shares (shrunk toward the training shares by n candidates)."""
+    if name.startswith("em"):
+        head, rest = name.split(":", 1)
+        T, H = load_fold(rest, k)
+        shrink = float(head[2:] or 0)
+        base = np.concatenate(list(T.values())).mean(0)
+        return ({s: em_priors(v, base, shrink=shrink) for s, v in T.items()},
+                {s: em_priors(v, base, shrink=shrink) for s, v in H.items()})
     parts = name[4:].split(",") if name.startswith("avg:") else [name]
     T, H = {}, {}
     for nm in parts:
@@ -399,6 +419,11 @@ def choose_and_apply(E, RT, RH, q=None, obj="f1_one", hyst=False):
     ev.OBJ = obj
     T, H = list(RT), list(RH)
     ET, EH = {s: E[s] for s in T}, {s: E[s] for s in H}
+    if POOL is not None:  # cuts and merge thresholds pooled over the CV folds (median), not chosen again
+        cuts, thr = POOL
+        if q is not None:
+            EH = with_merges(EH, q["H"], thr)
+        return {s: ev.assign(RH[s], cuts) for s in H}, EH, cuts, thr
     thr = (None, None)
     if q is not None:
         thr = (0.5, 0.5)
@@ -447,6 +472,7 @@ def choose_and_apply(E, RT, RH, q=None, obj="f1_one", hyst=False):
 
 
 STAGE2 = ()
+POOL = None
 
 
 # ---------------------------------------------------------------- stage 2: decide merged events
@@ -616,6 +642,14 @@ def cmd_score(a):
             if a.hybrid and nm == "hybrid":
                 tag = "hybrid(" + ",".join(parts) + ")" + ("+merge" if mg else "")
             preds, EH_all, info = {}, {}, []
+            global POOL
+            POOL = None
+            if CUTRULE == "pool":  # the final model takes the median of the CV folds' cuts and thresholds
+                src = tag.replace("<pool>", "" if a.pool_from == "plain" else f"<{a.pool_from}>")
+                fi = json.load(open(CV / f"info_{src}_{a.obj}.json"))
+                pc = [float(np.median([f["cuts"][i] for f in fi])) for i in range(3)]
+                pt = tuple(float(np.median([f["thr"][i] for f in fi])) for i in range(2)) if mg else (None, None)
+                POOL = (pc, pt)
             for k in FOLDS(a):
                 if nm == "hybrid":
                     RT, RH, pick, per = hybrid_fold(E, parts, k, a.obj)
@@ -708,7 +742,9 @@ def main():
     p.add_argument("--obj", default="f1_one", choices=["f1", "f1_one"])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--by", default="rank", choices=["rank", "prob"])
-    p.add_argument("--cutrule", default="plain", choices=["plain", "smooth", "bag"])
+    p.add_argument("--cutrule", default="plain", choices=["plain", "smooth", "bag", "pool"],
+                   help="pool (with --final): the median of the CV folds' cuts under --pool-from")
+    p.add_argument("--pool-from", default="bag", choices=["plain", "smooth", "bag"])
     p.add_argument("--pair-coarse", action="store_true", help="merge: add coarse-component pair features")
     p.add_argument("--merge-dir", default="merge")
     p.add_argument("--stage2", nargs="*", type=int, default=[], help="with --merge: decide merged events of these classes (2, 3)")
