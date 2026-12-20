@@ -299,6 +299,174 @@ def cmd_markmap(a):
             print(sid, msg, flush=True)
 
 
+PROP = ["prop_slope", "prop_speed", "prop_r2", "prop_log_area", "prop_dur", "prop_xext", "prop_spread", "prop_log_vol"]
+
+
+def propagation(S, peaks):
+    """Per candidate, how its footprint moves (AQuA-style propagation, Wang et al. 2019): in a window
+    of +-20 frames, +-8 px, +-60 px around the peak, take the connected region at >= half the peak,
+    the frame each pixel first enters it (arrival time) and a plane fitted to the arrival times:
+    slope (frames per px), speed (px per frame), fit R^2, area and duration of the region, its width
+    in x, how much it spreads (area over time / area at the peak frame), pixels in the fit."""
+    T, H, W = S.shape
+    out = np.zeros((len(peaks), len(PROP)), np.float32)
+    for i, (t, y, x) in enumerate(peaks):
+        sl = (slice(max(0, t - 20), min(T, t + 21)), slice(max(0, y - 8), min(H, y + 9)), slice(max(0, x - 60), min(W, x + 61)))
+        w = S[sl]
+        pk = S[t, y, x]
+        lab, _ = ndimage.label(w >= 0.5 * pk)
+        c = lab[t - sl[0].start, y - sl[1].start, x - sl[2].start]
+        R = lab == c if c > 0 else np.zeros_like(w, bool)
+        proj = R.any(0)
+        npix = int(proj.sum())
+        if npix == 0:
+            continue
+        arr = np.argmax(R, 0).astype(float)  # first frame in the region
+        yy, xx = np.nonzero(proj)
+        ta = arr[yy, xx]
+        slope = speed = r2 = 0.0
+        if npix >= 6 and np.ptp(xx) + np.ptp(yy) > 2:
+            A = np.c_[np.ones(npix), xx - xx.mean(), yy - yy.mean()]
+            coef, *_ = np.linalg.lstsq(A, ta, rcond=None)
+            res = ta - A @ coef
+            r2 = 1 - res.var() / max(ta.var(), 1e-9)
+            slope = float(np.hypot(coef[1], coef[2]))
+            speed = 1.0 / max(slope, 0.02)
+        tt = np.nonzero(R.any((1, 2)))[0]
+        at_pk = R[t - sl[0].start].sum()
+        out[i] = [slope, speed, r2, np.log(npix), tt.max() - tt.min() + 1, np.ptp(xx) + 1,
+                  npix / max(at_pk, 1), np.log(R.sum())]
+    return out
+
+
+def prop_one(sid):
+    e = load_ev(sid, raw=True)
+    if "prop" in e and "prop_v" in e:
+        return sid, "cached"
+    t0 = time.time()
+    S = smooth(np.asarray(pl.Zof(sid), np.float32))
+    e["prop"] = propagation(S, e["peaks"])
+    e["prop_v"] = np.int8(2)
+    np.savez(EV / f"{sid}.npz", **e)
+    return sid, f"propagation features ({time.time() - t0:.0f} s)"
+
+
+PAIR = ["touch", "in_near", "log_contact", "saddle_rel", "saddle_hi", "gap_t", "gap_y", "gap_x", "d_t", "d_y", "d_x",
+        "app_slope", "pk_ratio", "size_ratio", "log_size_min", "log_size_max", "pk_min", "dur_min", "dur_max",
+        "ex_min", "ex_max", "slope_min", "slope_max", "slope_fit", "r2_max", "fdhm_min", "fdhm_max"]
+PAIR_NEAR = (6, 3, 12)  # candidate pairs for a learned merge: bounding boxes within this (frames, px, px)
+
+
+def pair_feats(S, L, e):
+    """Pairs of basins that touch or come within PAIR_NEAR, and what a merge rule could use: whether they
+    touch and over how many voxels, the saddle between them (highest min(S) across their border, over
+    the lower peak; a watershed's classic merge test), the gaps between their boxes, peak offsets, the
+    apparent speed between peaks against each one's own propagation slope, and size, peak, duration
+    and extent ratios. -> pairs (m, 2) 1-based, features (m, len(PAIR))."""
+    T, H, W = L.shape
+    n = int(L.max())
+    cont, sad = {}, {}
+    for d in [(0, 0, 1), (0, 1, 0), (1, 0, 0), (0, 1, 1), (0, 1, -1), (1, 0, 1), (1, 0, -1), (1, 1, 0), (1, -1, 0),
+              (1, 1, 1), (1, 1, -1), (1, -1, 1), (1, -1, -1)]:
+        s1 = tuple(slice(max(0, -k), n_ - max(0, k)) for k, n_ in zip(d, (T, H, W)))
+        s2 = tuple(slice(max(0, k), n_ - max(0, -k)) for k, n_ in zip(d, (T, H, W)))
+        a, b = L[s1], L[s2]
+        mm = (a > 0) & (b > 0) & (a != b)
+        if not mm.any():
+            continue
+        lo, hi = np.minimum(a[mm], b[mm]).astype(np.int64), np.maximum(a[mm], b[mm]).astype(np.int64)
+        v = np.minimum(S[s1][mm], S[s2][mm])
+        key = lo * (n + 1) + hi
+        u, inv = np.unique(key, return_inverse=True)
+        c = np.bincount(inv)
+        mx = np.full(len(u), -np.inf)
+        np.maximum.at(mx, inv, v)
+        for kk, cc, m_ in zip(u.tolist(), c.tolist(), mx.tolist()):
+            cont[kk] = cont.get(kk, 0) + cc
+            sad[kk] = max(sad.get(kk, -np.inf), m_)
+    objs = ndimage.find_objects(L)
+    bb = np.array([[s.start for s in o] + [s.stop for s in o] if o is not None else [0, 0, 0, 0, 0, 0] for o in objs])
+    lo_, hi_ = bb[:, :3] - np.array(PAIR_NEAR), bb[:, 3:] + np.array(PAIR_NEAR)
+    pr = set(((k // (n + 1)), (k % (n + 1))) for k in cont)
+    order = np.argsort(lo_[:, 0])
+    for ii, i in enumerate(order):
+        for j in order[ii + 1:]:
+            if lo_[j, 0] >= hi_[i, 0]:
+                break
+            if np.all(lo_[i, 1:] < hi_[j, 1:]) and np.all(lo_[j, 1:] < hi_[i, 1:]):
+                pr.add((min(i, j) + 1, max(i, j) + 1))
+    pr = np.array(sorted(pr), np.int64).reshape(-1, 2)
+    near = set(map(tuple, e["near"].tolist()))
+    pk = S[tuple(e["peaks"].T)]
+    F = e["foot"]
+    fi = {k: i for i, k in enumerate(FOOT)}
+    pp = e["prop"]
+    X = np.zeros((len(pr), len(PAIR)), np.float32)
+    for r, (i, j) in enumerate(pr.tolist()):
+        k = i * (n + 1) + j
+        a, b = i - 1, j - 1
+        gap = np.maximum(0, np.maximum(bb[b, :3] - bb[a, 3:], bb[a, :3] - bb[b, 3:]))
+        dd = np.abs(e["peaks"][a] - e["peaks"][b]).astype(float)
+        sl = sorted([pp[a, 0], pp[b, 0]])
+        app = dd[0] / max(np.hypot(dd[1], dd[2]), 1.0)
+        X[r] = [k in cont, (i, j) in near, np.log1p(cont.get(k, 0)),
+                sad.get(k, 0.0) / min(pk[a], pk[b]) if k in sad else 0.0, sad.get(k, 0.0) / max(pk[a], pk[b]) if k in sad else 0.0,
+                *gap, *dd, app, min(pk[a], pk[b]) / max(pk[a], pk[b]),
+                min(e["size"][i], e["size"][j]) / max(e["size"][i], e["size"][j], 1),
+                np.log1p(min(e["size"][i], e["size"][j])), np.log1p(max(e["size"][i], e["size"][j])), min(pk[a], pk[b]),
+                min(F[a, fi["dur"]], F[b, fi["dur"]]), max(F[a, fi["dur"]], F[b, fi["dur"]]),
+                min(F[a, fi["ex"]], F[b, fi["ex"]]), max(F[a, fi["ex"]], F[b, fi["ex"]]), sl[0], sl[1],
+                abs(app - sl[0]) if sl[0] > 0 else -1, max(pp[a, 2], pp[b, 2]),
+                min(F[a, fi["fdhm"]], F[b, fi["fdhm"]]), max(F[a, fi["fdhm"]], F[b, fi["fdhm"]])]
+    return pr.astype(np.int32), X
+
+
+def pair_labels(e, pairs, cls_of=None, frac=0.3):
+    """Merge labels of basin pairs from their cores' best labelled event (most overlap, >= frac of the
+    core): 1 = the same event, 0 = different events, -1 = either core on no event. Also the class of
+    each pair's events (max of the two)."""
+    n = len(e["foot"])
+    best = np.zeros(n + 1, np.int64)
+    bn = np.zeros(n + 1)
+    for b, g, v in zip(e["c_pb"], e["c_pg"], e["c_pn"]):
+        if v > bn[b]:
+            bn[b], best[b] = v, g
+    best[bn < frac * np.maximum(e["c_size"], 1)] = 0
+    ga, gb = best[pairs[:, 0]], best[pairs[:, 1]]
+    y = np.where((ga > 0) & (gb > 0), (ga == gb).astype(int), -1)
+    gc = np.maximum(e["c_gcls"][ga], e["c_gcls"][gb])
+    return y, gc
+
+
+def pairs_one(sid):
+    e = load_ev(sid, raw=True)
+    if "pairs" in e:
+        return sid, "cached"
+    t0 = time.time()
+    S = smooth(np.asarray(pl.Zof(sid), np.float32))
+    pts = np.load(OUT / "allmarks" / f"{sid}.npz")["pts"]
+    L, _ = basins(S, pts)
+    pr, X = pair_feats(S, L, e)
+    e["pairs"], e["pair_x"] = pr, X
+    np.savez(EV / f"{sid}.npz", **e)
+    y, gc = pair_labels(e, pr)
+    return sid, f"{len(pr)} pairs, labels {np.bincount(y + 1, minlength=3).tolist()} (-1/0/1) ({time.time() - t0:.0f} s)"
+
+
+def cmd_pairs(a):
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(a.jobs) as pool:
+        for sid, msg in pool.imap_unordered(pairs_one, a.ids or ALL):
+            print(sid, msg, flush=True)
+
+
+def cmd_prop(a):
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(a.jobs) as pool:
+        for sid, msg in pool.imap_unordered(prop_one, a.ids or ALL):
+            print(sid, msg, flush=True)
+
+
 def set_aggregates(e, name):
     """Per basin, from a mark-level score set (set_scores/<name>, e.g. gbm1): per class the max and
     mean probability of the marks inside, and the probabilities of the mark nearest the peak (10)."""
@@ -351,7 +519,7 @@ def class_groups(e, pred, c, mem=None):
     of the adjacency graph), sparks = single basins. -> number of events, event index per member basin
     (mem = basin ids, 1-based, of class c)."""
     mem = np.nonzero(pred == c)[0] + 1 if mem is None else mem
-    adj = e.get("adj_w", e["adj"]) if c == 2 else e["adj"]
+    adj = e.get("adj_w", e["adj"]) if c == 2 else e.get("adj_p", e["adj"]) if c == 3 else e["adj"]
     if c in (2, 3) and len(adj) and len(mem):
         ok = (pred[adj[:, 0] - 1] == c) & (pred[adj[:, 1] - 1] == c)
         A = adj[ok]
@@ -375,13 +543,13 @@ def max_matching(p, g, k):
     return int((maximum_bipartite_matching(M, perm_type="column") >= 0).sum())
 
 
-def score_movie(e, pred):
+def score_movie(e, pred, classes=(1, 2, 3)):
     """pred: class per basin (0..3). Waves and puffs: touching basins of one class form one event.
     -> dict per class of tot_preds, tp_preds, ignored, tot_ys, tp_ys and a confusion row."""
     n = len(pred)
     out = {}
     io_base = e["pn"]
-    for c in (1, 2, 3):
+    for c in classes:
         mem = np.nonzero(pred == c)[0] + 1  # basin ids
         gys = np.nonzero(e["gcls"] == c)[0]
         r = dict(tot_preds=0, tp_preds=0, ignored=0, tot_ys=len(gys), tp_ys=0, tp_one=0)
@@ -414,11 +582,11 @@ def score_movie(e, pred):
     return out
 
 
-def f1_table(movies, preds):
-    acc = {c: dict(tot_preds=0, tp_preds=0, ignored=0, tot_ys=0, tp_ys=0, tp_one=0) for c in (1, 2, 3)}
+def f1_table(movies, preds, classes=(1, 2, 3)):
+    acc = {c: dict(tot_preds=0, tp_preds=0, ignored=0, tot_ys=0, tp_ys=0, tp_one=0) for c in classes}
     for sid in movies:
-        r = score_movie(movies[sid], preds[sid])
-        for c in (1, 2, 3):
+        r = score_movie(movies[sid], preds[sid], classes)
+        for c in classes:
             for k in acc[c]:
                 acc[c][k] += r[c][k]
     res = {}
@@ -470,6 +638,8 @@ def features(e, kind, j=0):
     X = [e["foot"]]
     if "cnn" in kind:
         X.append(e["cnn"][j])
+    if "prop" in kind.split("+"):
+        X.append(e["prop"])
     for nm in ("gbm1", "sf1"):
         if nm in kind.split("+"):
             X.append(set_aggregates(e, nm))
@@ -574,7 +744,7 @@ def search_cuts(E, P, grid, passes=3):
             for g in grid:
                 cc = list(cuts)
                 cc[ci] = g
-                res = f1_table(E, {s: assign(P[s], cc) for s in E})
+                res = f1_table(E, {s: assign(P[s], cc) for s in E}, (ci + 1,))
                 f = res[CLASSES[ci + 1]][OBJ]
                 if f > best[0] + 1e-9:
                     best = (f, g)
@@ -773,15 +943,22 @@ def write_masks_pred(E, preds, out):
     print("masks ->", out, flush=True)
 
 
+def feats_kind(k):
+    parts = k.split("+")
+    if parts[0] != "foot" or not set(parts[1:]) <= {"cnn", "ctx", "prop", "gbm1", "sf1"}:
+        raise argparse.ArgumentTypeError(f"bad feature set {k!r}")
+    return k
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["build", "cores", "markmap", "train", "cuts", "groups"])
+    p.add_argument("cmd", choices=["build", "cores", "markmap", "prop", "pairs", "train", "cuts", "groups"])
     p.add_argument("--loosen", type=float, default=0.0, help="groups: stage-1 puff cut lowered by this (rank units)")
     p.add_argument("--ids", nargs="*")
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--model", default="gb", choices=["lr", "gb", "oracle"])
-    p.add_argument("--feats", default="foot", choices=["foot", "foot+cnn", "foot+ctx", "foot+cnn+ctx", "foot+cnn+ctx+gbm1", "foot+cnn+ctx+sf1",
-                                                        "foot+cnn+ctx+gbm1+sf1", "foot+gbm1+ctx"])
+    p.add_argument("--feats", default="foot", type=feats_kind,
+                   help="foot plus any of cnn, ctx, prop, gbm1, sf1 joined by '+', e.g. foot+cnn+ctx+prop")
     p.add_argument("--labels", default="plain", choices=["plain", "clean"])
     p.add_argument("--name", default="ev_gb")
     p.add_argument("--seed", type=int, default=0)
@@ -796,7 +973,7 @@ def main(argv=None):
     global OBJ
     VIEW.update(mask=a.mask, merge=a.merge)
     OBJ = a.obj
-    {"build": cmd_build, "cores": cmd_cores, "markmap": cmd_markmap, "train": cmd_train, "cuts": cmd_cuts, "groups": cmd_groups}[a.cmd](a)
+    {"build": cmd_build, "cores": cmd_cores, "markmap": cmd_markmap, "prop": cmd_prop, "pairs": cmd_pairs, "train": cmd_train, "cuts": cmd_cuts, "groups": cmd_groups}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -182,6 +182,42 @@ include zero.
     python beyond_afm/sparks_real/events.py cuts --name evc_gb_fcc_s0 --choose 34 --by rank --mask core --merge wnear --obj f1_one --masks
     python beyond_afm/sparks_real/strict_metric.py dotti_own ev_evc_gb_fcc_s0_34_rank_core_wnear_f1_one
 
+## Round 5 (20 Dec night): cross-validation over 43 movies, learned merges
+
+**Yardstick** (`cv43.py`): 5 folds of movies (dealt so each holds a share of the 37 waves); in each,
+deciders are fitted on the other ~34 movies, cuts and merge thresholds chosen on their out-of-fold
+scores (3 inner folds), held-out predictions pooled and scored with Dotti's rule and one-to-one.
+CNN features from score set 0 everywhere (a fold CNN that did not see the movie). `boot` = paired
+bootstrap over the 43 movies.
+
+**Findings** (CV, one-to-one unless said):
+
+- Probability cuts beat round 4's rank cuts once every movie is scored the same way: sparks +0.12
+  (+0.06 to +0.20), waves +0.38 (+0.17 to +0.54). Shares of events differ too much between pools.
+- Propagation features (`events.py prop`, AQuA-style arrival-time plane fit): footprint + 8 features
+  lifts waves +0.22 (+0.07 to +0.39); nothing extra once CNN features are in.
+- Learned merge rule (`events.py pairs`, 27 pair features incl. the watershed saddle; one rule for
+  waves, one for puffs): with true classes waves 0.62 -> 0.76 (perfect merging 0.99), puffs 0.65 ->
+  0.74 (0.93); with predicted classes +0.03 to +0.13.
+- No gain: hysteresis growth over merges, a second decider on merged events (`--stage2`), best
+  decider per class (`--hybrid`, worse on waves).
+
+CV F1 (Dotti / one-to-one), chosen system = boosting on foot+cnn+ctx+prop, 3 seeds, learned merges,
+probability cuts: sparks 0.575 / 0.565, waves 0.667 / 0.609, puffs 0.391 / 0.337.
+
+Test (9 movies, Dotti's scorer / one-to-one): chosen system 0.513 / 0.511, 0.636 / 0.636,
+0.425 / 0.326 (avg 0.525 / 0.491) vs U-Net 0.466 / 0.463, 0.727 / 0.727, 0.447 / 0.380 (0.547 / 0.524).
+Sparks win above zero under both rules (+0.01 to +0.13); waves and puffs inside the noise. The wave cut
+picked on the 34 movies (0.30) wandered far from the CV folds' 0.75-0.99; single-seed runs (not chosen)
+score 0.575-0.598 / 0.524-0.562 on average.
+
+    python beyond_afm/sparks_real/events.py prop --jobs 4 && python beyond_afm/sparks_real/events.py pairs --jobs 4
+    OMP_NUM_THREADS=1 python beyond_afm/sparks_real/cv43.py fit --method gb_fcc gb_fccp [--seed 1]
+    OMP_NUM_THREADS=1 python beyond_afm/sparks_real/cv43.py merge
+    python beyond_afm/sparks_real/cv43.py score --by prob --methods avg:gb_fccp,gb_fccp@1,gb_fccp@2 --merge
+    python beyond_afm/sparks_real/cv43.py fit --final ... && cv43.py merge --final && cv43.py score --final --by prob --methods ... --merge
+    python beyond_afm/sparks_real/cv43.py boot --methods "gb_fcc[prob]|gb_fcc"
+
 ## Commands
 
     python beyond_afm/sparks_real/fetch_data.py                  # Zenodo, ~2 GB -> beyond_afm/data/sparks_dotti/

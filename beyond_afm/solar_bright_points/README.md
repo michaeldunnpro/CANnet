@@ -256,3 +256,29 @@ Reproduce (each training ~15-20 min on 4 CPUs):
     # extra test hours: fetch, register, `magnetic_rescore.py build --only test2 nov16`,
     # `bench ... --roles test2 nov16`, `real_benchmark.py --role test2|nov16 --net ...`
     python beyond_afm/solar_bright_points/magnetic_figure.py
+
+## Round 4: lessons from the calcium sparks (`decide_more.py`, 2026-12-20)
+
+Same LoG candidates, magnetogram labels and benchmark as round 3; only the decider changes.
+Footprint boosting = gradient boosting on 32 numbers per candidate (radial profile, lane depth,
+Crockett et al. 2009's lane-in-four-directions and four-orientation gradient tests, size and
+elongation at half maximum, the spot a minute before and after); + context (neighbour counts and
+LoG rank within 8-32 px); rank-normalised features (rank within the frame); tracks (mutual nearest
+within 3 px frame to frame, second stage on the track's mean/max/min score); rank average with the CNN.
+
+Precision at 30 / 75 / 150 per frame, T = 10, trained on 10 Sep 12 UT + 27 Feb 13 UT:
+
+| | 1 Mar | 2 Mar | 16 Nov | 10 Sep held-out half |
+|---|---|---|---|---|
+| best LoG | 0.58 / 0.58 / 0.54 | 0.55 / 0.56 / 0.52 | 0.86 / 0.84 / 0.78 | 0.92 / 0.85 / 0.73 |
+| CNN seed 0 / seed 1 (at 30) | 0.83 / 0.79 | 0.84 / 0.84 | 0.91 / 0.92 | 1.00 / 1.00 |
+| footprint boosting | 0.87 / 0.79 / 0.68 | 0.82 / 0.75 / 0.64 | 0.94 / 0.91 / 0.85 | 1.00 / 0.96 / 0.79 |
+| + context + tracks | 0.88 / 0.82 / 0.72 | 0.81 / 0.73 / 0.62 | 0.90 / 0.91 / 0.89 | 0.99 / 0.91 / 0.79 |
+
+Trained on the quiet day only: footprint boosting 0.71 / 0.66 / 0.61 on 1 Mar (CNN 0.60 / 0.57 / 0.54,
+best LoG 0.58), 0.67 on 2 Mar (0.56, 0.55), 0.91 on 16 Nov (0.80, 0.86) at 30 per frame: the first
+quiet-day-trained decider that carries over to sunspot regions. Most important feature: the drop
+from the central 3 x 3 px to the ring 2-3 px out. A 4-px duplicate removal changes nothing (<= 0.002).
+
+    python beyond_afm/solar_bright_points/decide_more.py feats
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/decide_more.py run --seeds 2 --bench
