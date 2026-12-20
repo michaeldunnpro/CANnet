@@ -558,8 +558,24 @@ def cmd_eval3(a):
     torch.set_num_threads(a.threads)
     ids = a.ids or TEST
     nets = {n: load_any_clf(OUT / "models" / f"clf_{n}.pt") for n in a.nets}
+    if a.jobs > 1:  # movies in parallel (fork), then the same aggregation
+        import multiprocessing as mp
+        with mp.get_context("fork").Pool(a.jobs) as pool:
+            parts = pool.starmap(eval3_movie, [(a, nets, sid) for sid in ids])
+    else:
+        parts = [eval3_movie(a, nets, sid) for sid in ids]
     rows, spark_rows, n_sp = [], {}, 0
-    for sid in ids:
+    for r, sr, k in parts:
+        rows += r
+        n_sp += k
+        for n, v in sr.items():
+            spark_rows.setdefault(n, []).extend(v)
+    eval3_write(a, rows, spark_rows, n_sp)
+
+
+def eval3_movie(a, nets, sid):
+    rows, spark_rows, n_sp = [], {}, 0
+    if True:
         t0 = time.time()
         Z = np.asarray(Zof(sid), np.float32)
         _, cls, ev = load(sid)
@@ -596,6 +612,10 @@ def cmd_eval3(a):
                                  **dict(zip(["tp_pred", "dropped", "n_pred", "tp_gt", "n_gt"],
                                             event_counts(dotti_class_points(sid, CLASSES[cc]), cls, ev, cc, vi)))))
         print(f"{sid}: {len(c['pts'])} marks ({time.time() - t0:.0f} s)", flush=True)
+    return rows, spark_rows, n_sp
+
+
+def eval3_write(a, rows, spark_rows, n_sp):
     tag = a.tag or "test"
     df = pd.DataFrame(rows)
     df.to_csv(OUT / f"eval3_{tag}_per_movie.csv", index=False)
@@ -634,6 +654,12 @@ def cmd_masks3(a):
     if a.spark_net:  # sparks from a binary decider at its own validation cut, puffs and waves from the ensemble
         snet = load_any_clf(OUT / "models" / f"clf_{a.spark_net}.pt")
         cuts[1] = cut_from(a.cut_tag, a.spark_net, "sparks")
+    if a.spark_scores:  # sparks from another stage's saved scores (e.g. the fold-CNN average), at its own cut
+        cuts[1] = cut_from(a.cut_tag, a.spark_scores, "sparks")
+    src = dict(kv.split("=") for kv in a.class_src or [])  # e.g. sparks=sf1_cnn waves=sf1_cnn puffs=gbm1
+    inv = {v: k for k, v in CLASSES.items()}
+    for cname, nm in src.items():
+        cuts[inv[cname]] = cut_from(a.cut_tag, nm, cname)
     print("cuts from the validation movies:", {CLASSES[c]: v for c, v in cuts.items()}, flush=True)
     for sid in a.ids or TEST:
         Z = np.asarray(Zof(sid), np.float32)
@@ -655,6 +681,12 @@ def cmd_masks3(a):
             else:
                 P[:, 1] = spark_scores(snet, clf_input(a.spark_net, Z, c["pts"], c["crops"]))
                 np.save(cs, P[:, 1])
+        if a.spark_scores:
+            P = P.copy()
+            P[:, 1] = np.load(OUT / "set_scores" / a.spark_scores / f"{sid}.npy")[:, 1]
+        for cname, nm in src.items():
+            P = P.copy()
+            P[:, inv[cname]] = np.load(OUT / "set_scores" / nm / f"{sid}.npy")[:, inv[cname]]
         d = np.c_[c["pts"][:, :3], P[:, 1]]
         pts = {1: d[d[:, 3] >= cuts[1]]}
         res = dict(sparks=grow_masks(S, pts[1], Z.shape))
@@ -962,6 +994,8 @@ def main(argv=None):
     p.add_argument("--method", default="clf_cnn16")
     p.add_argument("--cc", action="store_true", help="masks3: puffs and waves as connected components of their regions")
     p.add_argument("--spark-net", default=None, help="masks3: take the spark class from this (binary) decider")
+    p.add_argument("--spark-scores", default=None, help="masks3: take the spark class from set_scores/NAME")
+    p.add_argument("--class-src", nargs="*", help="masks3: per class source, e.g. sparks=sf1_cnn puffs=gbm1 (set_scores/NAME)")
     p.add_argument("--cut", type=float, default=0.5)
     p.add_argument("--ball", action="store_true", help="masks = 3 frames x 5 x 5 px around each point")
     p.add_argument("--ids", nargs="*")
@@ -979,6 +1013,7 @@ def main(argv=None):
     p.add_argument("--multi", action="store_true", help="clf: three-class decider (spark, wave, puff vs nothing)")
     p.add_argument("--scores", nargs="+", default=None, help="eval3/masks3: class probabilities from out/.../set_scores/NAME/")
     p.add_argument("--cut-tag", default="val", help="masks3: take cuts from eval3_<TAG>.csv")
+    p.add_argument("--jobs", type=int, default=1, help="eval3: movies in parallel")
     p.add_argument("--allmarks", action="store_true", help="eval3: score all marks (out/.../allmarks), e.g. on training movies")
     p.add_argument("--fold", type=int, default=-1, help="clf --multi: leave out fold FOLD of the training movies")
     p.add_argument("--nfold", type=int, default=3)

@@ -118,7 +118,9 @@ def movie(sid):
     lg = np.load(LG / f"{sid}.npz")["logp"]
     nb, rel = graph(m["pts"])
     s = np.log(np.maximum(m["pts"][:, 3], 1e-3)).astype(np.float32)
-    return dict(sid=sid, logp=lg, strength=s, nb=nb, rel=rel, cls=m["cls"].astype(np.int64))
+    cls = m["cls"].astype(np.int64)
+    dup = (cls == -1) & (m["eid"][:, 1] > 0)  # a further mark on a spark (left out of the CNN's training)
+    return dict(sid=sid, logp=lg, strength=s, nb=nb, rel=rel, cls=cls, dup=dup)
 
 
 # ---------------------------------------------------------------- the model
@@ -212,7 +214,8 @@ def cmd_train(a):
             drop = torch.rand(nb.shape, generator=g) < a.drop
             drop[:, 0] = False
             out = net(lp, s, nb, rel, drop)
-            loss = lossf(out, torch.from_numpy(mv["cls"]))
+            yc = np.where(mv["dup"], 0, mv["cls"]) if a.dup_neg else mv["cls"]  # set-level NMS (colloid lesson)
+            loss = lossf(out, torch.from_numpy(yc))
             opt.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -356,6 +359,7 @@ def main(argv=None):
     p.add_argument("--drop", type=float, default=0.1, help="share of neighbours hidden per step")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--threads", type=int, default=1)
+    p.add_argument("--dup-neg", action="store_true", help="train: further marks on a spark count as nothing")
     p.add_argument("--lg", default="fold_logits", help="folder of fold logits under out/.../sparks_real (one per decider family)")
     a = p.parse_args(argv)
     global LG
