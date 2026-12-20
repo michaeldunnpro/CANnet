@@ -63,3 +63,19 @@ Dotti et al. 2024's labelled confocal movies and 22.6M-parameter 3D U-Net (repro
 their code). DoG marks + a 74k-parameter CNN beat it on their 9 test movies: spark F1 0.523 vs 0.466
 under their own metric, 0.52 vs 0.48 under a point metric, with our cut fixed on held-out training
 movies.
+Three classes (20 Dec): the paper still wins the class average (0.547 vs 0.453); best mix = binary
+spark decider (0.523) + a long-window three-class decider for puffs (0.391; alone 0.435 vs 0.447)
+and waves (0.444 vs 0.727).
+
+## Follow-ups, 20 Dec: real dusty plasma, heatmap marks, CAFM real frames
+
+- Real dusty plasma ([dusty_real/](dusty_real/README.md)): four-camera stereo images from parabolic
+  flights (Melzer et al. 2025, Zenodo, CC BY), scored by a stereo check (all three other cameras see
+  the particle within 1 px). Plain LoG, trackpy and a stereo-taught decider tie (93-94 % of the top
+  4,000 marks confirmed); the synthetic-trained nets trail (heatmap U-Net 80 %).
+- Heatmap marks + CNN decider: best synthetic detector for dusty plasma (0.81 recall at 0.1 false per
+  tile) and colloids (0.76), worst on the real dusty frames (64 %); halves near-duplicates on the
+  colloid video but gives shorter tracks.
+- Colloids, second marks as negatives: no change on the real video; merging stays.
+- CAFM: LoG decider + U-Net probability channel + fine-tune on Dataset 1's real frames: 125 of 164
+  real sightings, 7 false (U-Net + CNN 129, 8).

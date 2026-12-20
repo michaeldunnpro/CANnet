@@ -51,6 +51,7 @@ views confirm). Per detector, its strongest k marks per half frame (mean of the 
 | trackpy, diameter 5, ranked by mass | 0.962 | 0.930 | 0.839 | - | 0.888 |
 | LoG + CNN reg8ctx (synthetic-trained, archstudy) | 0.963 | 0.930 | 0.799 | 0.643 | 0.842 |
 | heatmap U-Net heat8 (synthetic-trained) | 0.956 | 0.803 | 0.555 | 0.426 | 0.573 |
+| heatmap marks + CNN heatreg8ctx (synthetic-trained, offset, merged 3 px) | 0.791 | 0.643 | 0.507 | 0.426 | - |
 | U-Net + classifier (prototype, synthetic) | only ~1,900 marks; 0.974 at 1000 | | | | |
 
 - Every detector's top 2,000 marks are 95-97% confirmed; the ranking below that separates them.

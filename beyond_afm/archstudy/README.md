@@ -85,6 +85,43 @@ The tile context makes no difference here, on synthetic or real frames.
 On real frames the misses are in deciding: with 200 marks per image every defect is marked, but the
 hits stay at 113. Every defect LoG + CNN finds, U-Net + CNN finds too.
 
+## 20 Dec follow-ups
+
+**Second marks as negatives** (`clf --dup-neg`, colloids `reg8ctxdup`): synthetic recall at 0.1 false
+per tile, offset head, unmerged 0.703 vs 0.658, merged 0.716 either way. Real video: 11 % of
+detections still have a neighbour within 3 px (16 % with the offset head), and after merging +
+hysteresis 2,330 tracks of 25+ frames (mean 56, D 0.431) vs 2,243 (58, 0.432). A per-crop decider
+cannot tell which of two near-identical crops is the "second" mark; that needs a set-level step
+(merging, Soft-NMS, learned NMS).
+
+**Heatmap marks + CNN** (`cands --heat heat8 --top 45|30`, `clf --cands heatheat8_ --reg --ctx`,
+6th crop channel = heat logit; eval rows are labelled "LoG + CNN heatreg8ctx" but the marks are heat
+maxima). Recall at 1 / 0.25 / 0.1 false per tile, offset head merged 3 px:
+
+| | Dusty plasma | Colloids |
+| --- | --- | --- |
+| heatmap U-Net heat8 alone | 0.926 / 0.885 / 0.743 | 0.890 / 0.811 / 0.738 |
+| LoG + CNN, best variant | 0.951 / 0.870 / 0.773 | 0.874 / 0.809 / 0.716 |
+| heat marks + CNN | **0.948 / 0.888 / 0.809** | **0.897 / 0.837 / 0.762** |
+
+Heat marks: 45 per tile reach 95 % of dusty particles, 30 reach 87-90 % of colloids; 0.0 / 0.2 %
+are second marks. On real data it does not hold: real dusty frames (`../dusty_real/`) 64 % of the
+top 4,000 marks stereo-confirmed vs 80 % heat alone and 94 % LoG; colloid video 6 % near-duplicates
+but after merging + hysteresis 1,894 long tracks (mean 44, D 0.424).
+
+**CAFM** (`cafm_backport.py probcrops`, `clf --ctx --prob --name cnn8ctxprob`, `finetune --base
+cnn8ctx[prob] --name ..._ftD1`; fine-tune = Dataset 1's 41 real frames, 66 positive marks, mixed with
+synthetic marks). Dataset 2 real frames, found of 164 / off-defect at cut 0.97; synthetic recall at
+0.1 / 0.05 false per image:
+
+| Decider | Real D2 | Synthetic |
+| --- | --- | --- |
+| cnn8ctx (overnight) | 113 / 1 | 0.889 / 0.872 |
+| + U-Net probability channel | 123 / 12 | 0.864 / 0.798 |
+| + fine-tune on D1 real frames | 117 / 1 | 0.896 / 0.872 |
+| + both | **125 / 7** | 0.836 / 0.701 |
+| U-Net core + its CNN (cut 0.5) | 129 / 8 | 0.859 / 0.800 |
+
 ## Commands
 
     python beyond_afm/archstudy/archstudy.py cands DOMAIN                      # LoG marks -> crops + labels

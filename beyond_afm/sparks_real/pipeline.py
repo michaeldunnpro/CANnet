@@ -603,16 +603,37 @@ def cmd_masks3(a):
         Z = np.asarray(Zof(sid), np.float32)
         S = smooth(Z)
         c = np.load(OUT / "cands" / f"{sid}.npz")
-        P = np.mean([multi_scores(net, clf_input(n, Z, c["pts"], c["crops"])) for n, net in zip(a.nets, nets)], 0)
+        cache = OUT / "scores_cache" / f"{'+'.join(a.nets)}_{sid}.npy"  # class probabilities of the marks
+        if cache.exists():
+            P = np.load(cache)
+        else:
+            P = np.mean([multi_scores(net, clf_input(n, Z, c["pts"], c["crops"])) for n, net in zip(a.nets, nets)], 0)
+            cache.parent.mkdir(exist_ok=True)
+            np.save(cache, P)
         if a.spark_net:
-            P[:, 1] = spark_scores(snet, clf_input(a.spark_net, Z, c["pts"], c["crops"]))
+            cs = OUT / "scores_cache" / f"{a.spark_net}_{sid}.npy"
+            if cs.exists():
+                P[:, 1] = np.load(cs)
+            else:
+                P[:, 1] = spark_scores(snet, clf_input(a.spark_net, Z, c["pts"], c["crops"]))
+                np.save(cs, P[:, 1])
         d = np.c_[c["pts"][:, :3], P[:, 1]]
-        d = d[d[:, 3] >= cuts[1]]
-        res = dict(sparks=grow_masks(S, d, Z.shape))
+        pts = {1: d[d[:, 3] >= cuts[1]]}
+        res = dict(sparks=grow_masks(S, pts[1], Z.shape))
         for cc in (2, 3):
-            res[CLASSES[cc]] = grow_masks(S, class_points(c["pts"], P[:, cc], cuts[cc], cc), Z.shape, box=GROW[cc])
+            pts[cc] = class_points(c["pts"], P[:, cc], cuts[cc], cc)
+            res[CLASSES[cc]] = grow_masks(S, pts[cc], Z.shape, box=GROW[cc])
+        # one class per voxel (Dotti et al.'s scorer adds the class volumes): a contested voxel goes to
+        # the class whose detection there has the higher probability
+        sv = np.stack([np.r_[0.0, np.sort(pts[cc][:, 3])[::-1]].astype(np.float32)[res[CLASSES[cc]]] for cc in (1, 2, 3)])
+        owner = np.argmax(sv, 0)
+        del sv
+        for cc in (2, 3):
             if a.cc:  # touching regions -> one event (connected components, as Dotti et al. form puffs and waves)
                 res[CLASSES[cc]] = ndimage.label(res[CLASSES[cc]] > 0)[0].astype(np.int32)
+        for j, cc in enumerate((1, 2, 3)):  # after merging, so a carved-out event keeps one id
+            res[CLASSES[cc]] = np.where(owner == j, res[CLASSES[cc]], 0).astype(np.int32)
+        del owner
         np.savez_compressed(out / f"{sid}.npz", **res)
         print(sid, {k: int(v.max()) for k, v in res.items()}, flush=True)
 

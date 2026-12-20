@@ -64,6 +64,38 @@ Where the false detections go, at the operating points (DoG + CNN vs Dotti): 80 
 puffs, 103 vs 116 on unlabelled regions. Many "unlabelled" ones look like real faint sparks the
 annotators skipped, so absolute precision is a lower bound for both.
 
+## Three classes: sparks, puffs, waves (20 Dec follow-up)
+
+`pipeline.py cls` labels every DoG mark (1 spark: the strongest mark per spark, 2 wave, 3 puff:
+every mark on one, 0 none, -1 left out); `clf --multi` trains a 4-output decider (class-weighted
+cross-entropy, N / (4 n_c)); `eval3` scores each class with our point metric (many-to-one) on
+validation or test; `masks3` grows instance masks at each class's validation cut (per-class window
+NMS, connected components for puffs and waves with `--cc`, one class per voxel = the more probable
+detection, `--spark-net cnn16` takes sparks from the binary decider). `dotti_metric.py` then scores all
+three classes with their IoMin metric. Their scorer adds the class volumes, so it needs disjoint
+classes and ids unique across classes; `dotti_metric.exclusive_ids` enforces that, and their own
+net's output scored through the same path gives their 0.466 / 0.727 / 0.447 exactly.
+
+Paper's metric, 9 test movies, F1 (precision / recall):
+
+| Method | Sparks | Puffs | Waves | Average |
+| --- | --- | --- | --- | --- |
+| Dotti 3D U-Net (their net) | 0.466 (0.39 / 0.58) | **0.447** (0.37 / 0.55) | **0.727** (1.00 / 0.57) | **0.547** |
+| 3-class decider, 3 seeds averaged (`cnn16m`, `_s1`, `_s2`) | 0.420 (0.46 / 0.39) | 0.359 (0.26 / 0.57) | 0.455 (0.33 / 0.71) | 0.411 |
+| 3-class decider, long window (`cnn16m_wide`) | 0.418 (0.45 / 0.39) | 0.435 (0.36 / 0.55) | 0.444 (0.29 / 1.00) | 0.432 |
+| binary sparks (`cnn16`) + long-window puffs and waves | **0.523** (0.46 / 0.62) | 0.391 (0.32 / 0.50) | 0.444 (0.29 / 1.00) | 0.453 |
+
+The 3-class deciders call many test sparks puffs (spark recall 0.39 vs 0.62 binary); the long window
+is what helps puffs; seed averaging helped validation only. Cuts rest on 17 validation puffs and 2
+waves. Contested voxels decided by a fixed class order (sparks first) would drop the long-window
+puffs to 0.15: an artefact, hence the probability rule.
+
+    python beyond_afm/sparks_real/pipeline.py cls
+    python beyond_afm/sparks_real/pipeline.py clf --multi --name cnn16m --width 16 [--seed 1] [--wide --name cnn16m_wide]
+    python beyond_afm/sparks_real/pipeline.py eval3 --nets cnn16 cnn16m --ens cnn16m cnn16m_s1 --ids 06 16 28 42 --tag val
+    python beyond_afm/sparks_real/pipeline.py masks3 --nets cnn16m_wide --method cnn16m_wide --cc --spark-net cnn16 --name wide_cnn16_v
+    DOTTI_REPO=~/ext/sparks_project python beyond_afm/sparks_real/dotti_metric.py out/beyond_afm/sparks_real/masks/wide_cnn16_v
+
 ## Commands
 
     python beyond_afm/sparks_real/fetch_data.py                  # Zenodo, ~2 GB -> beyond_afm/data/sparks_dotti/

@@ -66,6 +66,7 @@ def main(argv=None):
     p.add_argument("--low", type=float, default=0.5, help="loose cut for track hysteresis")
     p.add_argument("--retrack", action="store_true")
     p.add_argument("--nms", type=float, default=0, help="merge accepted detections closer than this (native px)")
+    p.add_argument("--threads", type=int, default=2)
     a = p.parse_args(argv)
     spec = importlib.util.spec_from_file_location("colloid_common", REPO / "beyond_afm" / "colloids" / "common.py")
     colc = importlib.util.module_from_spec(spec)
@@ -78,6 +79,14 @@ def main(argv=None):
     frames = colc.load_frames()[:a.frames]
     net_frames = np.stack([colc.to_net(255 - f) for f in frames])
     clf, reg, half = load_spotnet(a.clf)
+    import torch
+    torch.set_num_threads(a.threads)
+    pre = torch.load(a.clf, map_location="cpu", weights_only=False).get("meta", {}).get("cands") or ""
+    heatnet = None
+    if pre.startswith("heat"):  # decider trained on heatmap U-Net marks: mark the frames with that U-Net
+        from model import load_model
+        from archstudy import heat_cands
+        heatnet = load_model(HERE.parents[1] / "out" / "beyond_afm" / "archstudy" / "colloids" / f"heat_{pre[4:].rstrip('_')}.pt")[0]
     O = HERE.parents[1] / "out" / "beyond_afm" / "archstudy" / "colloids"
     ev = pd.concat([pd.read_csv(f) for f in (O / "eval_clf.csv", O / "eval.csv") if f.exists()])  # eval --only-clf first
     name = Path(a.clf).stem[4:]
@@ -93,10 +102,14 @@ def main(argv=None):
         st = [prepare(np.kron(net_frames[min(max(t + d, 0), T - 1)], np.ones((2, 2), np.float32)), 2) for d in (-1, 0, 1)]
         x = np.stack(st).astype(np.float32)
         # as in training: the strongest 80 marks per 64 x 64 native px (128 x 128 net px) of frame
-        q = propose("colloids", x, top=int(80 * x.shape[1] * x.shape[2] / 128 ** 2), w=3)
-        c = crops_at(x, q, half, odd=True)
-        c = np.concatenate([c, context_channels(q, c.shape[-1])], 1)
-        c = np.clip(c, -6e4, 6e4)[:, :clf.n_in]
+        if heatnet is not None:  # as in its training: the top 30 heat maxima per 128 x 128 net px
+            hc = heat_cands("colloids", heatnet, x[None], int(30 * x.shape[1] * x.shape[2] / 128 ** 2), half)
+            q, c = hc["pts"][:, :3], hc["crops"][:, :clf.n_in]
+        else:
+            q = propose("colloids", x, top=int(80 * x.shape[1] * x.shape[2] / 128 ** 2), w=3)
+            c = crops_at(x, q, half, odd=True)
+            c = np.concatenate([c, context_channels(q, c.shape[-1])], 1)
+            c = np.clip(c, -6e4, 6e4)[:, :clf.n_in]
         pr, off = predict_crops(clf, c, reg, ks=(0, 6))  # 2 of the 8 dihedral views (speed); see README
         pn = native_pts("colloids", q)
         for tag, cut in rows.items():
