@@ -120,7 +120,7 @@ Paper's metric, test F1 (cuts from the 4 validation movies):
 | Method | Sparks | Puffs | Waves | Average |
 | --- | --- | --- | --- | --- |
 | Dotti 3D U-Net | 0.466 | 0.447 | **0.727** | **0.547** |
-| set transformer, sparks from fold-CNN average (`sf1_cnn_v`) | 0.419 | 0.411 | 0.723 | 0.517 |
+| average of 3 out-of-fold CNNs (`sf1_cnn_v`) | 0.419 | 0.411 | 0.723 | 0.517 |
 | gradient boosting (`gbm1_v`) | 0.437 | **0.491** | 0.571 | 0.500 |
 | morning best (binary sparks + long window) | **0.523** | 0.391 | 0.444 | 0.453 |
 
@@ -136,6 +136,51 @@ average). Paired bootstrap over the 9 test movies (`bootstrap_test.py`, 10,000 r
     python beyond_afm/sparks_real/pipeline.py eval3 --nets --scores sf1 gbm1 --ids 06 16 28 42 --tag valsf --jobs 4
     python beyond_afm/sparks_real/pipeline.py masks3 --nets --scores gbm1 --method gbm1 --cut-tag valsf --cc --name gbm1_v
     python beyond_afm/sparks_real/bootstrap_test.py dotti=LOG gbm=LOG ...
+
+## Round 4 (20 Dec evening): cuts by rank, deciding whole events
+
+**Cuts by rank** (`rankcuts.py`): the same share of marks sits at very different probabilities in
+the 30 training movies (one out-of-fold CNN), the 4 validation and the 9 test movies (three-CNN
+average); e.g. the top 0.9 % of spark scores starts at 0.90 / 0.49 / 0.71. So each class's cut is a
+share of marks, chosen on the 34 non-test movies (each group ranked within itself) and applied as the
+same share of the test marks. Puffs: 0.49 / 0.50 / 0.53 (CNN average / boosting / set transformer)
+vs 0.41 with probability cuts; waves worse (0.40 / 0.40 / 0.22); sparks unchanged.
+
+**Deciding events** (`events.py`): watershed of the smoothed movie inside S >= 0.5, seeded at DoG
+marks (DoG >= 0.5, S >= 1) -> 28,918 disjoint candidates; mask = core (>= half the basin's peak);
+touching puff basins merge, wave basins also across small gaps. Per candidate 31 footprint
+features (FDHM, FWHM, rise/decay, amplitude, drift, site recurrence), optionally 13 fold-CNN and 9
+neighbour features; labels by Dotti et al.'s rule; logistic regression or gradient boosting, out-of-fold
+on the training movies; rank cuts on the 34 movies for one-to-one F1. The fast scorer re-implements
+their matching and agrees with `dotti_metric.py` to the count.
+
+**One-to-one check** (`strict_metric.py`): their IoMin rule lets one prediction match many events, so
+merging (a puff second stage reached 0.72 with 8 cell-sized regions) and splitting (46 wave pieces for
+7 waves: 0.85) pay. One-to-one = same rule, each prediction and event used once (max matching per class).
+
+Test F1, paper scorer / one-to-one (sparks, waves, puffs, average):
+
+| Method | Sparks | Waves | Puffs | Average |
+| --- | --- | --- | --- | --- |
+| Dotti 3D U-Net | 0.466 / 0.463 | 0.727 / 0.727 | 0.447 / 0.380 | 0.547 / 0.524 |
+| marks, rank cuts, boosting (`rk_gbm1`) | 0.459 / 0.457 | 0.400 / 0.400 | 0.495 / 0.366 | 0.451 / 0.408 |
+| marks, rank cuts, set transformer (`rk_sf1`) | 0.433 / 0.432 | 0.222 / 0.222 | 0.526 / 0.309 | 0.394 / 0.321 |
+| events, logistic regression, footprint (`evc_lr_foot`) | 0.444 / 0.430 | 0.643 / 0.538 | 0.270 / 0.229 | 0.452 / 0.399 |
+| events, boosting, footprint (`evc_gb_foot_s0`) | 0.531 / 0.512 | 0.650 / 0.412 | 0.210 / 0.204 | 0.464 / 0.376 |
+| events, boosting, footprint + CNN + neighbours (`evc_gb_fcc_s0..2`) | 0.50-0.52 / 0.50-0.52 | 0.79-0.88 / 0.67 | 0.34-0.39 / 0.30-0.35 | 0.55-0.59 / 0.49-0.51 |
+
+Bootstrap (`out/.../bootstrap_round4_paper.txt`, `_one.txt`): sparks gains above zero for footprint
+boosting (+0.02 to +0.16) and seed 0 of the full model (+0.01 to +0.15); all wave and puff intervals
+include zero.
+
+    python beyond_afm/sparks_real/rankcuts.py ranks --name sf1_cnn gbm1 sf1
+    python beyond_afm/sparks_real/pipeline.py eval3 --nets --allmarks --rank --scores sf1_cnn_rk gbm1_rk sf1_rk --ids <30 train + 4 val> --tag rk34 --jobs 3
+    python beyond_afm/sparks_real/rankcuts.py cuts --tag rk34 --src sparks=gbm1 waves=gbm1 puffs=gbm1 --out rankcuts_gbm1.json
+    python beyond_afm/sparks_real/pipeline.py masks3 --nets --cuts-json out/beyond_afm/sparks_real/rankcuts_gbm1.json --cc --name rk_gbm1
+    python beyond_afm/sparks_real/events.py build --jobs 1 && python beyond_afm/sparks_real/events.py cores --jobs 4 && python beyond_afm/sparks_real/events.py markmap --jobs 4
+    OMP_NUM_THREADS=1 python beyond_afm/sparks_real/events.py train --model gb --feats foot+cnn+ctx --mask core --name evc_gb_fcc_s0
+    python beyond_afm/sparks_real/events.py cuts --name evc_gb_fcc_s0 --choose 34 --by rank --mask core --merge wnear --obj f1_one --masks
+    python beyond_afm/sparks_real/strict_metric.py dotti_own ev_evc_gb_fcc_s0_34_rank_core_wnear_f1_one
 
 ## Commands
 

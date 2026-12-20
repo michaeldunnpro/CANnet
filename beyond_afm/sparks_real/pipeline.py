@@ -456,6 +456,7 @@ def train_multi(a, g):
 
 GROW = {2: (90, 32, 170), 3: (40, 15, 15)}  # grow box (frames, px, px) for waves and puffs: ~ their 90th-pct half-extent
 CUTS = np.round(np.arange(0.2, 0.96, 0.05), 2)
+RANK_CUTS = np.round(np.arange(0.8, 4.001, 0.025), 3)  # eval3 --rank: -log10(share of the pool's marks at or above)
 
 
 def class_field(S, pts, p, c, shape, pmin=CUTS[0]):
@@ -600,7 +601,7 @@ def eval3_movie(a, nets, sid):
             if n in nets and not is_multi(nets[n]):
                 continue
             for cc in (2, 3):
-                for cut in CUTS:
+                for cut in (RANK_CUTS if a.rank else CUTS):
                     pts = class_points(c["pts"], pp[:, cc], cut, cc)
                     rows.append(dict(movie=sid, method=n, cls=CLASSES[cc], cut=cut,
                                      **dict(zip(["tp_pred", "dropped", "n_pred", "tp_gt", "n_gt"], event_counts(pts, cls, ev, cc, vi)))))
@@ -650,7 +651,7 @@ def cmd_masks3(a):
     out.mkdir(parents=True, exist_ok=True)
     nets = [load_any_clf(OUT / "models" / f"clf_{n}.pt") for n in a.nets or []]
     meth = a.method
-    cuts = {c: cut_from(a.cut_tag, meth, CLASSES[c]) for c in (1, 2, 3)}
+    cuts = {c: (cut_from(a.cut_tag, meth, CLASSES[c]) if not a.cuts_json else None) for c in (1, 2, 3)}
     if a.spark_net:  # sparks from a binary decider at its own validation cut, puffs and waves from the ensemble
         snet = load_any_clf(OUT / "models" / f"clf_{a.spark_net}.pt")
         cuts[1] = cut_from(a.cut_tag, a.spark_net, "sparks")
@@ -660,7 +661,12 @@ def cmd_masks3(a):
     inv = {v: k for k, v in CLASSES.items()}
     for cname, nm in src.items():
         cuts[inv[cname]] = cut_from(a.cut_tag, nm, cname)
-    print("cuts from the validation movies:", {CLASSES[c]: v for c, v in cuts.items()}, flush=True)
+    if a.cuts_json:  # per class: source scores and probability cut (rankcuts.py: a share of marks chosen on 34 movies)
+        cj = json.load(open(a.cuts_json))
+        for cname, v in cj.items():
+            src[cname] = v["src"]
+            cuts[inv[cname]] = float(v["cut"])
+    print("cuts:", {CLASSES[c]: v for c, v in cuts.items()}, flush=True)
     for sid in a.ids or TEST:
         Z = np.asarray(Zof(sid), np.float32)
         S = smooth(Z)
@@ -668,6 +674,8 @@ def cmd_masks3(a):
         cache = OUT / "scores_cache" / f"{'+'.join(a.nets)}_{sid}.npy"  # class probabilities of the marks
         if a.scores:
             P = np.load(OUT / "set_scores" / a.scores[0] / f"{sid}.npy")
+        elif a.cuts_json:  # every class comes from its own source below
+            P = np.zeros((len(c["pts"]), 4), np.float32)
         elif cache.exists():
             P = np.load(cache)
         else:
@@ -1012,6 +1020,8 @@ def main(argv=None):
     p.add_argument("--val-neg", type=int, default=0, help="clf --multi: keep only this many 'nothing' val marks")
     p.add_argument("--multi", action="store_true", help="clf: three-class decider (spark, wave, puff vs nothing)")
     p.add_argument("--scores", nargs="+", default=None, help="eval3/masks3: class probabilities from out/.../set_scores/NAME/")
+    p.add_argument("--cuts-json", default=None, help="masks3: {class: {src, cut}} from rankcuts.py (overrides --cut-tag)")
+    p.add_argument("--rank", action="store_true", help="eval3: waves/puffs cut grid in -log10(share) units (scores from rankcuts.py ranks)")
     p.add_argument("--cut-tag", default="val", help="masks3: take cuts from eval3_<TAG>.csv")
     p.add_argument("--jobs", type=int, default=1, help="eval3: movies in parallel")
     p.add_argument("--allmarks", action="store_true", help="eval3: score all marks (out/.../allmarks), e.g. on training movies")

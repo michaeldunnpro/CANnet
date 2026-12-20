@@ -1,0 +1,803 @@
+"""Decide events, not marks: split the movie into candidate events first, then classify each candidate
+from its whole footprint (duration, extent, peak, rise and decay, spread), as classical spark analysis
+does, optionally with the per-mark CNN scores of the marks inside it.
+
+Candidates: a watershed of the smoothed movie S (common.smooth of Z) inside S >= LO, seeded at every
+DoG mark with DoG >= SEED_DOG and S >= HI. Each basin is one candidate; it never overlaps another, so
+classes stay disjoint as Dotti et al.'s scorer needs. Puff and wave basins of one class that touch
+are merged into one event (as their connected components); spark basins stay separate (as their
+peak-separated sparks).
+
+Footprint features per candidate (no learning): peak S, Z and DoG; basin duration, height, width,
+volume, area, mean and summed S, share at half maximum; at the peak pixel the time course of S gives
+the duration at half maximum (FDHM) and at 20 %, rise and decay times; at the peak frame the row and
+column give FWHM in x and y; the brightest point 10 frames before and after gives drift and how much
+is left (spread of a wave, persistence of a puff); and how often marks recur at the same site.
+With --cnn: per class, the highest and mean fold-CNN probability of the marks inside, their number,
+and the probabilities of the mark closest to the peak.
+
+Labels: Dotti et al.'s match rule (IoMin >= 0.5): the class with most matched labelled events,
+0 if none, -1 if mostly on an undefined region.
+
+    python events.py build [--ids ...] [--jobs 3]    # events/<sid>.npz: candidates, features, matches
+    python events.py train --model lr|gb --feats foot|foot+cnn --name NAME   # out-of-fold + val/test probabilities
+    python events.py cuts --name NAME [--choose 34|val] [--by prob|rank] [--masks]   # cuts, F1, test masks
+
+Scoring is Dotti et al.'s matching (get_matches_summary) re-implemented on precomputed overlaps, so
+cuts can be searched on the 30 training movies too; dotti_metric.py on the written masks checks it.
+"""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import pipeline as pl  # noqa: E402
+from common import ALL, OUT, TEST, TRAIN, VAL, dog, load, smooth  # noqa: E402
+
+EV = OUT / "events"
+EP = OUT / "events_pred"
+LO, HI, SEED_DOG = 0.5, 1.0, 0.5
+NFOLD = 3
+CLASSES = {1: "sparks", 2: "waves", 3: "puffs"}
+FOOT = ["log_peak", "log_peakZ", "log_dog", "dur", "ey", "ex", "log_vol", "log_area", "meanS_rel", "log_sumS",
+        "half_share", "fdhm", "fd20", "rise50", "decay50", "rise20", "decay20", "fwhm_x", "fwhm_y", "fw20_x",
+        "fw20_y", "drift_m10", "drift_p10", "left_m10", "left_p10", "left_m30", "left_p30", "site_all",
+        "site_100", "near_dt", "aspect"]
+
+
+def fold_of(sid):
+    return TRAIN.index(sid) % NFOLD if sid in TRAIN else -1
+
+
+# ---------------------------------------------------------------- candidates and features
+
+def basins(S, pts):
+    from skimage.segmentation import watershed
+    seeds = pts[pts[:, 3] >= SEED_DOG]
+    t, y, x = seeds[:, :3].astype(int).T
+    keep = S[t, y, x] >= HI
+    t, y, x = t[keep], y[keep], x[keep]
+    mk = np.zeros(S.shape, np.int32)
+    mk[t, y, x] = np.arange(1, len(t) + 1)
+    L = watershed(-S, mk, mask=S >= LO).astype(np.int32)
+    return L, np.c_[t, y, x]
+
+
+def run_around(prof, i, thr):
+    """Contiguous run of prof >= thr through index i -> (start, stop inclusive)."""
+    below = np.nonzero(prof < thr)[0]
+    j = np.searchsorted(below, i)
+    a = below[j - 1] + 1 if j > 0 else 0
+    b = below[j] - 1 if j < len(below) else len(prof) - 1
+    return a, max(a, b)
+
+
+def footprint(S, Z, D, L, seeds):
+    T, H, W = S.shape
+    objs = ndimage.find_objects(L)
+    n = len(objs)
+    F = np.zeros((n, len(FOOT)), np.float32)
+    peaks = np.zeros((n, 3), np.int32)
+    sy, sx, st = seeds[:, 1], seeds[:, 2], seeds[:, 0]
+    for i, sl in enumerate(objs):
+        if sl is None:
+            continue
+        sub = L[sl] == i + 1
+        Ss = S[sl]
+        k = np.argmax(np.where(sub, Ss, -np.inf))
+        dt, dy, dx = np.unravel_index(k, sub.shape)
+        t, y, x = sl[0].start + dt, sl[1].start + dy, sl[2].start + dx
+        pk = float(S[t, y, x])
+        peaks[i] = (t, y, x)
+        vol = int(sub.sum())
+        vals = Ss[sub]
+        prof = S[:, y, x]
+        a5, b5 = run_around(prof, t, 0.5 * pk)
+        a2, b2 = run_around(prof, t, 0.2 * pk)
+        row, col = S[t, y, :], S[t, :, x]
+        rx5 = run_around(row, x, 0.5 * pk)
+        ry5 = run_around(col, y, 0.5 * pk)
+        rx2 = run_around(row, x, 0.2 * pk)
+        ry2 = run_around(col, y, 0.2 * pk)
+        mov = []
+        for d in (-10, 10, -30, 30):
+            tt = min(max(t + d, 0), T - 1)
+            lo_, hi_ = max(0, x - 80), min(W, x + 81)
+            ylo, yhi = max(0, y - 8), min(H, y + 9)
+            r = S[tt, ylo:yhi, lo_:hi_]
+            j = np.unravel_index(np.argmax(r), r.shape)
+            mov.append((abs(lo_ + j[1] - x), float(r.max()) / pk))
+        same = (np.abs(sy - y) <= 3) & (np.abs(sx - x) <= 3)
+        near = same & (np.abs(st - t) <= 100)
+        others = np.abs(st[same] - t)
+        others = others[others > 2]
+        ey, ex = sl[1].stop - sl[1].start, sl[2].stop - sl[2].start
+        F[i] = [np.log(pk), np.log(max(Z[t, y, x], 0.1)), np.log(max(D[t, y, x], 0.05)), sl[0].stop - sl[0].start,
+                ey, ex, np.log(vol), np.log(sub.any(0).sum()), vals.mean() / pk, np.log(vals.sum()),
+                np.mean(vals >= 0.5 * pk), b5 - a5 + 1, b2 - a2 + 1, t - a5, b5 - t, t - a2, b2 - t,
+                rx5[1] - rx5[0] + 1, ry5[1] - ry5[0] + 1, rx2[1] - rx2[0] + 1, ry2[1] - ry2[0] + 1,
+                mov[0][0], mov[1][0], mov[0][1], mov[1][1], mov[2][1], mov[3][1], same.sum(), near.sum(),
+                np.log1p(others.min()) if len(others) else np.log1p(T), np.log((rx5[1] - rx5[0] + 1) / (ry5[1] - ry5[0] + 1))]
+    return F, peaks
+
+
+def cnn_aggregates(L, peaks, sid):
+    """Per fold-CNN score set j: (n_sets, n, 13): per class max and mean probability over the marks in
+    the basin, the number of marks, and the 4 probabilities of the mark nearest the peak."""
+    m = np.load(OUT / "allmarks" / f"{sid}.npz")["pts"]
+    lg = np.load(OUT / "fold_logits" / f"{sid}.npz")["logp"]
+    t, y, x = m[:, :3].astype(int).T
+    b = L[t, y, x]
+    n = len(peaks)
+    out = np.zeros((len(lg), n, 13), np.float32)
+    inb = b > 0
+    bi = b[inb] - 1
+    cnt = np.bincount(bi, minlength=n)
+    d = np.full(len(m), np.inf)
+    d[inb] = np.abs(m[inb, :3] - peaks[bi]).sum(1)
+    order = np.lexsort((d[inb], bi))
+    first = np.zeros(n, int) - 1
+    _, idx = np.unique(bi[order], return_index=True)
+    first[np.unique(bi[order])] = np.nonzero(inb)[0][order][idx]
+    for j in range(len(lg)):
+        P = np.exp(lg[j])
+        for c in (1, 2, 3):
+            mx = np.zeros(n)
+            np.maximum.at(mx, bi, P[inb, c])
+            out[j, :, c - 1] = mx
+            out[j, :, 2 + c] = np.bincount(bi, P[inb, c], minlength=n) / np.maximum(cnt, 1)
+        out[j, :, 6] = np.log1p(cnt)
+        ok = first >= 0
+        out[j, ok, 7:11] = P[first[ok]]
+        out[j, :, 11] = 1 - out[j, :, 7]  # nearest mark: any event class
+        out[j, :, 12] = np.argmax(out[j, :, 8:11], 1)
+    return out
+
+
+CNN_FEATS = ["cnn_max_sp", "cnn_max_wv", "cnn_max_pf", "cnn_mean_sp", "cnn_mean_wv", "cnn_mean_pf", "log_marks",
+             "cnn_pk_no", "cnn_pk_sp", "cnn_pk_wv", "cnn_pk_pf", "cnn_pk_any", "cnn_pk_arg"]
+
+
+def matches(L, cls, ev):
+    """Overlaps for Dotti et al.'s matching: basin sizes, basin voxels on undefined regions, (basin, gt,
+    intersection) triples, gt sizes and classes, basin adjacency pairs."""
+    n = int(L.max())
+    G = np.where((cls >= 1) & (cls <= 3), ev, 0).astype(np.int64)
+    ng = int(G.max())
+    size = np.bincount(L.ravel(), minlength=n + 1)
+    ign = np.bincount(L[cls == 4], minlength=n + 1)
+    m = (L > 0) & (G > 0)
+    key = L[m].astype(np.int64) * (ng + 1) + G[m]
+    u, cnt = np.unique(key, return_counts=True)
+    gsize = np.bincount(G.ravel(), minlength=ng + 1)
+    gcls = np.zeros(ng + 1, np.int8)
+    for c in (1, 2, 3):
+        gcls[np.unique(G[cls == c])] = c
+    gcls[0] = 0
+    adj = set()
+    T, H, W = L.shape
+    for d in [(0, 0, 1), (0, 1, 0), (1, 0, 0), (0, 1, 1), (0, 1, -1), (1, 0, 1), (1, 0, -1), (1, 1, 0), (1, -1, 0),
+              (1, 1, 1), (1, 1, -1), (1, -1, 1), (1, -1, -1)]:
+        s1 = tuple(slice(max(0, -k), n_ - max(0, k)) for k, n_ in zip(d, (T, H, W)))
+        s2 = tuple(slice(max(0, k), n_ - max(0, -k)) for k, n_ in zip(d, (T, H, W)))
+        a, b = L[s1], L[s2]
+        mm = (a > 0) & (b > 0) & (a != b)
+        if mm.any():
+            pr = np.unique(np.c_[np.minimum(a[mm], b[mm]), np.maximum(a[mm], b[mm])], axis=0)
+            adj.update(map(tuple, pr))
+    adj = np.array(sorted(adj), np.int32).reshape(-1, 2)
+    return dict(size=size, ign=ign, pb=(u // (ng + 1)).astype(np.int32), pg=(u % (ng + 1)).astype(np.int32),
+                pn=cnt.astype(np.int32), gsize=gsize, gcls=gcls, adj=adj)
+
+
+def oracle_labels(mt, n):
+    io = mt["pn"] / np.minimum(mt["size"][mt["pb"]], mt["gsize"][mt["pg"]])
+    ok = io >= 0.5
+    votes = np.zeros((n + 1, 4))
+    np.add.at(votes, (mt["pb"][ok], mt["gcls"][mt["pg"][ok]]), 1 + 0.01 * io[ok])
+    lab = np.argmax(votes, 1).astype(np.int8)
+    lab[votes.sum(1) == 0] = 0
+    lab[(votes.sum(1) == 0) & (mt["ign"] >= 0.5 * np.maximum(mt["size"], 1))] = -1
+    return lab[1:]
+
+
+def build_one(sid):
+    f = EV / f"{sid}.npz"
+    if f.exists():
+        return sid, "cached"
+    t0 = time.time()
+    Z = np.asarray(pl.Zof(sid), np.float32)
+    _, cls, ev = load(sid)
+    S = smooth(Z)
+    D = dog(Z)
+    pts = np.load(OUT / "allmarks" / f"{sid}.npz")["pts"]
+    L, seeds = basins(S, pts)
+    F, peaks = footprint(S, Z, D, L, seeds)
+    mt = matches(L, cls, ev)
+    lab = oracle_labels(mt, int(L.max()))
+    agg = cnn_aggregates(L, peaks, sid)
+    np.savez(f, foot=F, peaks=peaks, label=lab, cnn=agg, **mt)
+    if sid in TEST or sid in VAL:
+        np.savez_compressed(EV / f"{sid}_basins.npz", L=L)
+    return sid, f"{len(F)} candidates, labels {np.bincount(lab + 1, minlength=5).tolist()} (-1..3) ({time.time() - t0:.0f} s)"
+
+
+CORE = 0.5  # compact event mask: the part of a basin at or above this share of its peak
+
+
+def core_one(sid):
+    """Adds compact footprints to events/<sid>.npz: c_* = the matches of each basin's core (voxels with
+    S >= CORE x its peak) instead of the whole basin, and near = pairs of basins whose bounding boxes
+    come within NEAR (frames, px, px) of each other (to merge a wave or puff split by another basin)."""
+    f = EV / f"{sid}.npz"
+    e = load_ev(sid, raw=True)
+    if "c_size" in e:
+        return sid, "cached"
+    t0 = time.time()
+    Z = np.asarray(pl.Zof(sid), np.float32)
+    _, cls, ev = load(sid)
+    S = smooth(Z)
+    pts = np.load(OUT / "allmarks" / f"{sid}.npz")["pts"]
+    L, _ = basins(S, pts)
+    pk = S[tuple(e["peaks"].T)]
+    thr = np.r_[np.inf, CORE * pk].astype(np.float32)
+    C = np.where(S >= thr[L], L, 0)
+    mc = matches(C, cls, ev)
+    objs = ndimage.find_objects(L)
+    bb = np.array([[s.start for s in o] + [s.stop for s in o] if o is not None else [0, 0, 0, 0, 0, 0] for o in objs])
+    lo, hi = bb[:, :3] - np.array(NEAR), bb[:, 3:] + np.array(NEAR)
+    near = []
+    order = np.argsort(lo[:, 0])
+    for ii, i in enumerate(order):  # sweep over time
+        for j in order[ii + 1:]:
+            if lo[j, 0] >= hi[i, 0]:
+                break
+            if np.all(lo[i, 1:] < hi[j, 1:]) and np.all(lo[j, 1:] < hi[i, 1:]):
+                near.append((min(i, j) + 1, max(i, j) + 1))
+    near = np.array(sorted(set(near)), np.int32).reshape(-1, 2)
+    e.update({f"c_{k}": v for k, v in mc.items() if k != "adj"})
+    e["near"] = near
+    e["c_label"] = oracle_labels(mc, int(L.max()))
+    np.savez(f, **e)
+    if sid in TEST or sid in VAL:
+        np.savez_compressed(EV / f"{sid}_cores.npz", L=C)
+    return sid, f"cores: median {np.median(mc['size'][1:]):.0f} voxels (basins {np.median(e['size'][1:]):.0f}), " \
+                f"{len(near)} near pairs, labels {np.bincount(e['c_label'] + 1, minlength=5).tolist()} ({time.time() - t0:.0f} s)"
+
+
+NEAR = (3, 3, 3)
+
+
+def markmap_one(sid):
+    """Adds mark_basin (basin id of every DoG mark in allmarks/<sid>.npz, 0 = none) to events/<sid>.npz."""
+    e = load_ev(sid, raw=True)
+    if "mark_basin" in e:
+        return sid, "cached"
+    Z = np.asarray(pl.Zof(sid), np.float32)
+    S = smooth(Z)
+    pts = np.load(OUT / "allmarks" / f"{sid}.npz")["pts"]
+    L, _ = basins(S, pts)
+    t, y, x = pts[:, :3].astype(int).T
+    e["mark_basin"] = L[t, y, x].astype(np.int32)
+    np.savez(EV / f"{sid}.npz", **e)
+    return sid, f"{np.mean(e['mark_basin'] > 0):.2f} of marks in a basin"
+
+
+def cmd_markmap(a):
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(a.jobs) as pool:
+        for sid, msg in pool.imap_unordered(markmap_one, a.ids or ALL):
+            print(sid, msg, flush=True)
+
+
+def set_aggregates(e, name):
+    """Per basin, from a mark-level score set (set_scores/<name>, e.g. gbm1): per class the max and
+    mean probability of the marks inside, and the probabilities of the mark nearest the peak (10)."""
+    sid = e["sid"]
+    P = np.load(OUT / "set_scores" / name / f"{sid}.npy")
+    m = np.load(OUT / "allmarks" / f"{sid}.npz")["pts"]
+    b = e["mark_basin"]
+    n = len(e["foot"])
+    inb = b > 0
+    bi = b[inb] - 1
+    cnt = np.maximum(np.bincount(bi, minlength=n), 1)
+    out = np.zeros((n, 10), np.float32)
+    for c in (1, 2, 3):
+        mx = np.zeros(n)
+        np.maximum.at(mx, bi, P[inb, c])
+        out[:, c - 1] = mx
+        out[:, 2 + c] = np.bincount(bi, P[inb, c], minlength=n) / cnt
+    d = np.abs(m[inb, :3] - e["peaks"][bi]).sum(1)
+    order = np.lexsort((d, bi))
+    ub, idx = np.unique(bi[order], return_index=True)
+    out[ub, 6:10] = P[np.nonzero(inb)[0][order][idx]]
+    return out
+
+
+def cmd_cores(a):
+    ids = a.ids or ALL
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(a.jobs) as pool:
+        for sid, msg in pool.imap_unordered(core_one, ids):
+            print(sid, msg, flush=True)
+
+
+def cmd_build(a):
+    EV.mkdir(parents=True, exist_ok=True)
+    ids = a.ids or ALL
+    if a.jobs > 1:
+        import multiprocessing as mp
+        with mp.get_context("fork").Pool(a.jobs) as pool:
+            for sid, msg in pool.imap_unordered(build_one, ids):
+                print(sid, msg, flush=True)
+    else:
+        for sid in ids:
+            print(*build_one(sid), flush=True)
+
+
+# ---------------------------------------------------------------- scoring (Dotti et al.'s matching)
+
+def class_groups(e, pred, c, mem=None):
+    """Events of class c: waves and puffs = touching basins of that class merged (connected components
+    of the adjacency graph), sparks = single basins. -> number of events, event index per member basin
+    (mem = basin ids, 1-based, of class c)."""
+    mem = np.nonzero(pred == c)[0] + 1 if mem is None else mem
+    adj = e.get("adj_w", e["adj"]) if c == 2 else e["adj"]
+    if c in (2, 3) and len(adj) and len(mem):
+        ok = (pred[adj[:, 0] - 1] == c) & (pred[adj[:, 1] - 1] == c)
+        A = adj[ok]
+        idx = np.full(len(pred) + 1, -1)
+        idx[mem] = np.arange(len(mem))
+        g = coo_matrix((np.ones(len(A)), (idx[A[:, 0]], idx[A[:, 1]])), shape=(len(mem), len(mem)))
+        return connected_components(g, directed=False)
+    return len(mem), np.arange(len(mem))
+
+
+def max_matching(p, g, k):
+    """One-to-one: the most (prediction, labelled event) pairs with IoMin >= 0.5, each used once."""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import maximum_bipartite_matching
+    p, g = p[k], g[k]
+    if not len(p):
+        return 0
+    up, ip = np.unique(p, return_inverse=True)
+    ug, ig = np.unique(g, return_inverse=True)
+    M = csr_matrix((np.ones(len(ip)), (ip, ig)), shape=(len(up), len(ug)))
+    return int((maximum_bipartite_matching(M, perm_type="column") >= 0).sum())
+
+
+def score_movie(e, pred):
+    """pred: class per basin (0..3). Waves and puffs: touching basins of one class form one event.
+    -> dict per class of tot_preds, tp_preds, ignored, tot_ys, tp_ys and a confusion row."""
+    n = len(pred)
+    out = {}
+    io_base = e["pn"]
+    for c in (1, 2, 3):
+        mem = np.nonzero(pred == c)[0] + 1  # basin ids
+        gys = np.nonzero(e["gcls"] == c)[0]
+        r = dict(tot_preds=0, tp_preds=0, ignored=0, tot_ys=len(gys), tp_ys=0, tp_one=0)
+        if len(mem):
+            gid = np.full(n + 1, -1)
+            ng, lab = class_groups(e, pred, c, mem)
+            gid[mem] = lab
+            gsize = np.bincount(lab, e["size"][mem], minlength=ng)
+            gign = np.bincount(lab, e["ign"][mem], minlength=ng)
+            k = gid[e["pb"]] >= 0
+            pg, pgrp, pn = e["pg"][k], gid[e["pb"][k]], io_base[k]
+            key = pgrp.astype(np.int64) * (len(e["gsize"]) + 1) + pg
+            u, inv = np.unique(key, return_inverse=True)
+            inter = np.bincount(inv, pn)
+            ug, ugt = u // (len(e["gsize"]) + 1), u % (len(e["gsize"]) + 1)
+            io = inter / np.minimum(gsize[ug], e["gsize"][ugt])
+            m = io >= 0.5
+            ug, ugt = ug[m], ugt[m]
+            has = np.zeros(ng, bool)
+            has[ug] = True
+            right = np.zeros(ng, bool)
+            right[ug[e["gcls"][ugt] == c]] = True
+            r["tot_preds"] = ng
+            r["tp_preds"] = int(right.sum())
+            r["ignored"] = int(((~has) & (gign >= 0.5 * gsize)).sum())
+            r["tp_ys"] = len(np.unique(ugt[e["gcls"][ugt] == c]))
+            r["matched_gt"] = np.unique(ugt)  # labelled events (any class) matched by a class-c prediction
+            r["tp_one"] = max_matching(ug, ugt, e["gcls"][ugt] == c)
+        out[c] = r
+    return out
+
+
+def f1_table(movies, preds):
+    acc = {c: dict(tot_preds=0, tp_preds=0, ignored=0, tot_ys=0, tp_ys=0, tp_one=0) for c in (1, 2, 3)}
+    for sid in movies:
+        r = score_movie(movies[sid], preds[sid])
+        for c in (1, 2, 3):
+            for k in acc[c]:
+                acc[c][k] += r[c][k]
+    res = {}
+    for c, v in acc.items():
+        p = v["tp_preds"] / max(v["tot_preds"] - v["ignored"], 1)
+        rc = v["tp_ys"] / max(v["tot_ys"], 1)
+        po, ro = v["tp_one"] / max(v["tot_preds"] - v["ignored"], 1), v["tp_one"] / max(v["tot_ys"], 1)
+        res[CLASSES[c]] = dict(precision=p, recall=rc, f1=2 * p * rc / max(p + rc, 1e-9),
+                               f1_one=2 * po * ro / max(po + ro, 1e-9), **v)
+    return res
+
+
+# ---------------------------------------------------------------- classifiers
+
+VIEW = dict(mask="basin", merge="touch")  # set from the command line (--mask, --merge)
+
+
+def load_ev(sid, raw=False):
+    """One movie's candidates. mask=core: matches and labels of the compact cores instead of whole
+    basins; merge=near: waves and puffs merge basins that come within NEAR of each other, not only
+    touching ones."""
+    z = np.load(EV / f"{sid}.npz")
+    e = {k: z[k] for k in z.files}
+    if raw:
+        return e
+    e["sid"] = sid
+    if VIEW["mask"] == "core":
+        for k in ("size", "ign", "pb", "pg", "pn", "gsize", "gcls", "label"):
+            e[k] = e[f"c_{k}"]
+    if VIEW["merge"] == "near":
+        e["adj"] = e["near"]
+    elif VIEW["merge"] == "wnear":  # waves merge near pieces, puffs only touching ones
+        e["adj_w"] = e["near"]
+    return e
+
+
+def neighbours(e, V, how="max"):
+    """Per basin, the max (or sum) of V over the basins it touches (0 if none)."""
+    n = len(V)
+    a, b = e["adj"][:, 0] - 1, e["adj"][:, 1] - 1
+    out = np.zeros((n,) + V.shape[1:], np.float32) if how == "sum" else np.full((n,) + V.shape[1:], -np.inf, np.float32)
+    f = np.add.at if how == "sum" else np.maximum.at
+    f(out, a, V[b])
+    f(out, b, V[a])
+    return np.where(np.isfinite(out), out, 0)
+
+
+def features(e, kind, j=0):
+    X = [e["foot"]]
+    if "cnn" in kind:
+        X.append(e["cnn"][j])
+    for nm in ("gbm1", "sf1"):
+        if nm in kind.split("+"):
+            X.append(set_aggregates(e, nm))
+    if "ctx" in kind:  # the touching basins: how many, how big, how bright, how long, their CNN scores
+        F = e["foot"]
+        fi = {k: i for i, k in enumerate(FOOT)}
+        one = np.ones((len(F), 1), np.float32)
+        X += [np.log1p(neighbours(e, one, "sum")), np.log1p(neighbours(e, np.exp(F[:, [fi["log_vol"]]]), "sum")),
+              neighbours(e, F[:, [fi["log_peak"], fi["fdhm"], fi["fwhm_x"], fi["dur"]]]) - F[:, [fi["log_peak"], fi["fdhm"], fi["fwhm_x"], fi["dur"]]]]
+        if "cnn" in kind:
+            X.append(neighbours(e, e["cnn"][j][:, :3]))
+    return np.concatenate(X, 1)
+
+
+def train_labels(e, mode):
+    """Training labels. clean: a 'nothing' basin that overlaps a labelled event by >= 10 % of its own
+    volume is left out (an edge basin of a puff or wave: part event, part background)."""
+    y = e["label"].astype(np.int64)
+    if mode == "clean":
+        frac = np.zeros(len(y) + 1)
+        np.maximum.at(frac, e["pb"], e["pn"] / np.maximum(e["size"][e["pb"]], 1))
+        y = np.where((y == 0) & (frac[1:] >= 0.1), -1, y)
+    return y
+
+
+def make_model(kind, seed=0):
+    if kind == "lr":
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        return make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, C=1.0, class_weight="balanced"))
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    return HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=15, l2_regularization=1.0,
+                                          class_weight="balanced", random_state=seed)
+
+
+def cmd_train(a):
+    """3 out-of-fold models score the training movies; a model on all 30 scores validation and test
+    (averaged over the 3 fold-CNN score sets when the CNN features are used)."""
+    (EP / a.name).mkdir(parents=True, exist_ok=True)
+    E = {s: load_ev(s) for s in ALL}
+    if a.model == "oracle":  # the labels themselves: the ceiling of these candidates, and a check of the scorer
+        for s in ALL:
+            np.save(EP / a.name / f"{s}.npy", np.eye(4, dtype=np.float32)[np.maximum(E[s]["label"], 0)])
+        return
+    for k in [-1, 0, 1, 2]:
+        tr = [s for s in TRAIN if fold_of(s) != k]
+        X = np.concatenate([features(E[s], a.feats) for s in tr])
+        y = np.concatenate([train_labels(E[s], a.labels) for s in tr])
+        X, y = X[y >= 0], y[y >= 0]
+        t0 = time.time()
+        m = make_model(a.model, a.seed).fit(X, y)
+        targets = [s for s in TRAIN if fold_of(s) == k] if k >= 0 else list(VAL) + list(TEST)
+        for s in targets:
+            nj = len(E[s]["cnn"]) if "cnn" in a.feats else 1
+            P = np.mean([m.predict_proba(features(E[s], a.feats, j)) for j in range(nj)], 0)
+            np.save(EP / a.name / f"{s}.npy", P.astype(np.float32))
+        print(f"{a.name} fold {k}: {len(y)} candidates, classes {np.bincount(y, minlength=4).tolist()} "
+              f"({time.time() - t0:.0f} s)", flush=True)
+    json.dump(dict(model=a.model, feats=a.feats, seed=a.seed, labels=a.labels), open(EP / a.name / "meta.json", "w"))
+
+
+# ---------------------------------------------------------------- cuts
+
+def assign(P, cuts):
+    """Class per candidate: among classes whose probability passes its cut, the most probable; else 0."""
+    Q = np.where(P[:, 1:] >= np.asarray(cuts)[None], P[:, 1:], -1)
+    c = np.argmax(Q, 1) + 1
+    return np.where(Q.max(1) >= 0, c, 0)
+
+
+def to_rank(P):
+    """-log10(share of the pool's candidates at or above), per class (pooled over the given movies)."""
+    R = np.zeros_like(P)
+    for c in (1, 2, 3):
+        s = np.sort(P[:, c])
+        R[:, c] = -np.log10((len(s) - np.searchsorted(s, P[:, c], side="left")) / len(s))
+    return R
+
+
+def pool_scores(name, ids, by):
+    P = {s: np.load(EP / name / f"{s}.npy") for s in ids}
+    if by == "prob":
+        return P
+    allp = np.concatenate([P[s] for s in ids])
+    R = to_rank(allp)
+    out, i = {}, 0
+    for s in ids:
+        out[s] = R[i:i + len(P[s])]
+        i += len(P[s])
+    return out
+
+
+OBJ = "f1"  # cut search objective: f1 (Dotti et al.'s rule) or f1_one (one-to-one)
+
+
+def search_cuts(E, P, grid, passes=3):
+    cuts = [grid[len(grid) // 2]] * 3
+    for _ in range(passes):
+        for ci in range(3):
+            best = (-1, cuts[ci])
+            for g in grid:
+                cc = list(cuts)
+                cc[ci] = g
+                res = f1_table(E, {s: assign(P[s], cc) for s in E})
+                f = res[CLASSES[ci + 1]][OBJ]
+                if f > best[0] + 1e-9:
+                    best = (f, g)
+            cuts[ci] = best[1]
+    return cuts
+
+
+def cmd_cuts(a):
+    E = {s: load_ev(s) for s in ALL}
+    choose = {"34": list(TRAIN) + list(VAL), "val": list(VAL), "train": list(TRAIN)}[a.choose]
+    if a.by == "prob":
+        grid = np.round(np.r_[np.arange(0.05, 0.95, 0.05), 0.95, 0.97, 0.98, 0.99], 3)
+        Pc = {}
+        for pool in ([TRAIN, VAL] if a.choose == "34" else [choose]):
+            Pc.update(pool_scores(a.name, pool, "prob"))
+        Pt = pool_scores(a.name, TEST, "prob")
+    else:  # rank: each pool (30 training, 4 validation, 9 test movies) ranked within itself
+        grid = np.round(np.arange(0.2, 4.001, 0.05), 3)
+        Pc = {}
+        for pool in ([TRAIN, VAL] if a.choose == "34" else [choose]):
+            Pc.update(pool_scores(a.name, pool, "rank"))
+        Pt = pool_scores(a.name, TEST, "rank")
+    Ec = {s: E[s] for s in choose}
+    cuts = search_cuts(Ec, {s: Pc[s] for s in choose}, grid)
+    rc = f1_table(Ec, {s: assign(Pc[s], cuts) for s in choose})
+    rt = f1_table({s: E[s] for s in TEST}, {s: assign(Pt[s], cuts) for s in TEST})
+    tag = f"{a.name}_{a.choose}_{a.by}" + ("" if (VIEW["mask"], VIEW["merge"], OBJ) == ("basin", "touch", "f1")
+                                         else f"_{VIEW['mask']}_{VIEW['merge']}_{OBJ}")
+    rows = []
+    for part, r in (("choose", rc), ("test", rt)):
+        for cname, v in r.items():
+            rows.append(dict(tag=tag, part=part, cls=cname, cut=cuts[list(CLASSES.values()).index(cname)],
+                             **{k: v[k] for k in ("precision", "recall", "f1", "f1_one", "tot_preds", "tp_preds", "tot_ys",
+                                                  "tp_ys", "tp_one")}))
+    df = pd.DataFrame(rows)
+    print(df.round(3).to_string(index=False), flush=True)
+    for key, nm in (("f1", "paper rule"), ("f1_one", "one-to-one")):
+        avg = np.mean([rt[c][key] for c in rt])
+        print(f"{tag}: test F1 ({nm}) sparks {rt['sparks'][key]:.3f} waves {rt['waves'][key]:.3f} "
+              f"puffs {rt['puffs'][key]:.3f} average {avg:.3f}", flush=True)
+    f = OUT / "events_cuts.csv"
+    old = pd.read_csv(f) if f.exists() else pd.DataFrame()
+    if len(old):
+        old = old[old.tag != tag]
+    pd.concat([old, df]).to_csv(f, index=False)
+    if a.masks:
+        write_masks(E, Pt, cuts, OUT / "masks" / f"ev_{tag}")
+
+
+def write_masks(E, Pt, cuts, out):
+    return write_masks_pred(E, {s: assign(Pt[s], cuts) for s in TEST}, out)
+
+
+# ---------------------------------------------------------------- second stage: decide merged puff events
+
+GROUP_FEATS = ["log_n", "log_vol", "t_span", "y_span", "x_span", "r_max_sp", "r_max_wv", "r_max_pf", "r_mean_pf",
+               "r_mean_sp", "max_log_peak", "mean_log_peak", "max_fdhm", "max_fd20", "max_fwhm_x", "max_dur",
+               "max_site_all", "max_site_100", "cnn_max_pf", "cnn_mean_pf", "cnn_max_sp", "share_top_pf"]
+
+
+def group_table(e, R, cuts, c=3):
+    """Merged events of class c under a stage-1 assignment (R: rank scores, comparable across pools).
+    -> features (ng, k), label (1 = matches a labelled event of class c, 0 = not, -1 = mostly undefined),
+    member basin ids, event index per member."""
+    pred = assign(R, cuts)
+    mem = np.nonzero(pred == c)[0] + 1
+    ng, lab = class_groups(e, pred, c, mem)
+    if ng == 0:
+        return np.zeros((0, len(GROUP_FEATS)), np.float32), np.zeros(0, int), mem, lab
+    b = mem - 1
+    F = e["foot"]
+    fi = {k: i for i, k in enumerate(FOOT)}
+    n = np.bincount(lab, minlength=ng)
+
+    def gmax(v):
+        o = np.full(ng, -np.inf)
+        np.maximum.at(o, lab, v)
+        return o
+
+    def gmin(v):
+        o = np.full(ng, np.inf)
+        np.minimum.at(o, lab, v)
+        return o
+
+    def gmean(v):
+        return np.bincount(lab, v, minlength=ng) / n
+
+    pk = e["peaks"][b].astype(float)
+    t0, t1 = gmin(pk[:, 0] - F[b, fi["rise20"]]), gmax(pk[:, 0] + F[b, fi["decay20"]])
+    cnn = e["cnn"][:, b].mean(0)
+    X = np.c_[np.log(n), np.log(np.bincount(lab, e["size"][mem], minlength=ng)), t1 - t0,
+              gmax(pk[:, 1]) - gmin(pk[:, 1]), gmax(pk[:, 2]) - gmin(pk[:, 2]),
+              gmax(R[b, 1]), gmax(R[b, 2]), gmax(R[b, 3]), gmean(R[b, 3]), gmean(R[b, 1]),
+              gmax(F[b, fi["log_peak"]]), gmean(F[b, fi["log_peak"]]), gmax(F[b, fi["fdhm"]]), gmax(F[b, fi["fd20"]]),
+              gmax(F[b, fi["fwhm_x"]]), gmax(F[b, fi["dur"]]), gmax(F[b, fi["site_all"]]), gmax(F[b, fi["site_100"]]),
+              gmax(cnn[:, 2]), gmean(cnn[:, 2]), gmax(cnn[:, 0]), gmean((np.argmax(cnn[:, 7:11], 1) == 3).astype(float))]
+    # labels: Dotti et al.'s rule on the merged event
+    gid = np.full(len(pred) + 1, -1)
+    gid[mem] = lab
+    k = gid[e["pb"]] >= 0
+    key = gid[e["pb"][k]].astype(np.int64) * (len(e["gsize"]) + 1) + e["pg"][k]
+    u, inv = np.unique(key, return_inverse=True)
+    inter = np.bincount(inv, e["pn"][k])
+    ug, ugt = u // (len(e["gsize"]) + 1), u % (len(e["gsize"]) + 1)
+    gsize = np.bincount(lab, e["size"][mem], minlength=ng)
+    io = inter / np.minimum(gsize[ug], e["gsize"][ugt])
+    m = io >= 0.5
+    y = np.zeros(ng, int)
+    y[ug[m & (e["gcls"][ugt] == c)]] = 1
+    has = np.zeros(ng, bool)
+    has[ug[m]] = True
+    gign = np.bincount(lab, e["ign"][mem], minlength=ng)
+    y[(~has) & (gign >= 0.5 * gsize)] = -1
+    return X.astype(np.float32), y, mem, lab
+
+
+def stage2_assign(R, cuts, mem, lab, q, cut2):
+    """Final classes: stage-1 assignment, then each merged puff event whose stage-2 score q is below cut2
+    is dropped; its basins become sparks where their spark score passes the spark cut."""
+    pred = assign(R, cuts)
+    if len(mem):
+        bad = q[lab] < cut2
+        b = mem[bad] - 1
+        pred[b] = np.where(R[b, 1] >= cuts[0], 1, 0)
+    return pred
+
+
+def cmd_groups(a):
+    """Stage 2 on top of stage-1 event probabilities (--name): merged puff events under a loose puff cut
+    (the stage-1 34-movie rank cut minus --loosen) get their own features and a boosting classifier
+    (3 folds out-of-fold on the training movies, all 30 for validation and test); the stage-2 cut is a
+    share of events, chosen on the 34 movies for the average F1 of the three classes."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    E = {s: load_ev(s) for s in ALL}
+    d = pd.read_csv(OUT / "events_cuts.csv")
+    tag = f"{a.name}_34_rank"
+    cuts = [float(d[(d.tag == tag) & (d.part == "test") & (d.cls == cn)].cut.iloc[0]) for cn in CLASSES.values()]
+    cuts[2] -= a.loosen
+    R = {}
+    for pool in (TRAIN, VAL, TEST):
+        R.update(pool_scores(a.name, pool, "rank"))
+    G = {s: group_table(E[s], R[s], cuts) for s in ALL}
+    Q = {}
+    for k in [-1, 0, 1, 2]:
+        tr = [s for s in TRAIN if fold_of(s) != k]
+        X = np.concatenate([G[s][0] for s in tr])
+        y = np.concatenate([G[s][1] for s in tr])
+        X, y = X[y >= 0], y[y >= 0]
+        m = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.05, max_leaf_nodes=7, l2_regularization=1.0,
+                                           class_weight="balanced", random_state=a.seed).fit(X, y)
+        for s in ([s for s in TRAIN if fold_of(s) == k] if k >= 0 else list(VAL) + list(TEST)):
+            Q[s] = m.predict_proba(G[s][0])[:, 1] if len(G[s][0]) else np.zeros(0)
+        if k < 0:
+            print(f"stage 2: {len(y)} merged puff events on the training movies, {y.sum()} on a labelled puff "
+                  f"(stage-1 cuts {np.round(cuts, 2).tolist()})", flush=True)
+    # rank the stage-2 scores within each pool
+    for pool in (TRAIN, VAL, TEST):
+        allq = np.concatenate([Q[s] for s in pool])
+        srt = np.sort(allq)
+        for s in pool:
+            Q[s] = -np.log10((len(srt) - np.searchsorted(srt, Q[s], side="left")) / max(len(srt), 1)) if len(Q[s]) else Q[s]
+    choose = list(TRAIN) + list(VAL)
+    best = None
+    for c2 in np.r_[-1.0, np.arange(0.0, 2.51, 0.05)]:
+        r = f1_table({s: E[s] for s in choose},
+                     {s: stage2_assign(R[s], cuts, G[s][2], G[s][3], Q[s], c2) for s in choose})
+        f = np.mean([v["f1"] for v in r.values()])
+        if best is None or f > best[0] + 1e-9:
+            best = (f, c2, r)
+    f, c2, rc = best
+    rt = f1_table({s: E[s] for s in TEST}, {s: stage2_assign(R[s], cuts, G[s][2], G[s][3], Q[s], c2) for s in TEST})
+    print(f"34 movies: " + " ".join(f"{k} {v['f1']:.3f}" for k, v in rc.items()) + f" (stage-2 cut {c2:.2f})")
+    print(f"{a.name}+groups loosen {a.loosen}: test F1 " + " ".join(f"{k} {v['f1']:.3f}" for k, v in rt.items()) +
+          f" average {np.mean([v['f1'] for v in rt.values()]):.3f}", flush=True)
+    if a.masks:
+        Pt = {s: R[s] for s in TEST}
+        out = OUT / "masks" / f"ev_{a.name}_groups"
+        write_masks_pred(E, {s: stage2_assign(R[s], cuts, G[s][2], G[s][3], Q[s], c2) for s in TEST}, out)
+
+
+def write_masks_pred(E, preds, out):
+    """Instance volumes for dotti_metric.py, built exactly as the scorer sees them: per class, each event
+    (a basin, or a merged group of wave / puff basins) is the union of its basins (or cores)."""
+    out.mkdir(parents=True, exist_ok=True)
+    for s in TEST:
+        L = np.load(EV / (f"{s}_cores.npz" if VIEW["mask"] == "core" else f"{s}_basins.npz"))["L"]
+        pred = preds[s]
+        res = {}
+        for c, cname in CLASSES.items():
+            mem = np.nonzero(pred == c)[0] + 1
+            ng, lab = class_groups(E[s], pred, c, mem)
+            lut = np.zeros(len(pred) + 1, np.int32)
+            lut[mem] = lab + 1
+            res[cname] = lut[L]
+        np.savez_compressed(out / f"{s}.npz", **res)
+    print("masks ->", out, flush=True)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("cmd", choices=["build", "cores", "markmap", "train", "cuts", "groups"])
+    p.add_argument("--loosen", type=float, default=0.0, help="groups: stage-1 puff cut lowered by this (rank units)")
+    p.add_argument("--ids", nargs="*")
+    p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--model", default="gb", choices=["lr", "gb", "oracle"])
+    p.add_argument("--feats", default="foot", choices=["foot", "foot+cnn", "foot+ctx", "foot+cnn+ctx", "foot+cnn+ctx+gbm1", "foot+cnn+ctx+sf1",
+                                                        "foot+cnn+ctx+gbm1+sf1", "foot+gbm1+ctx"])
+    p.add_argument("--labels", default="plain", choices=["plain", "clean"])
+    p.add_argument("--name", default="ev_gb")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--choose", default="34", choices=["34", "val", "train"])
+    p.add_argument("--by", default="prob", choices=["prob", "rank"])
+    p.add_argument("--masks", action="store_true")
+    p.add_argument("--mask", default="basin", choices=["basin", "core"], help="event mask: whole basin or its core")
+    p.add_argument("--merge", default="touch", choices=["touch", "near", "wnear"],
+                   help="waves/puffs: merge touching or near basins (wnear: near for waves, touching for puffs)")
+    p.add_argument("--obj", default="f1", choices=["f1", "f1_one"], help="cuts: Dotti et al.'s F1 or one-to-one F1")
+    a = p.parse_args(argv)
+    global OBJ
+    VIEW.update(mask=a.mask, merge=a.merge)
+    OBJ = a.obj
+    {"build": cmd_build, "cores": cmd_cores, "markmap": cmd_markmap, "train": cmd_train, "cuts": cmd_cuts, "groups": cmd_groups}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
