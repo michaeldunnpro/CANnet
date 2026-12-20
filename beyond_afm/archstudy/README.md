@@ -25,10 +25,10 @@ heatmap U-Net on `train` (2000 tiles, as the U-Net did).
 | --- | --- | --- | --- | --- |
 | Dusty plasma | 0.89 / 0.81 / 0.64 / 0.23 | **0.95** / 0.92 / 0.87 / **0.77** | 0.93 / **0.93 / 0.89** / 0.74 | 0.94 / 0.92 / 0.81 / 0.61 |
 | Colloids | 0.60 / 0.55 / 0.51 / 0.42 | 0.87 / 0.84 / 0.79 / 0.72 (duplicates merged) | **0.89 / 0.86** / 0.81 / **0.74** | 0.84 / 0.84 / **0.83** / 0.70 |
-| Ca2+ sparks (synthetic) | 0.51 / 0.31 / 0.25 / 0.15 | **0.93 / 0.88 / 0.85 / 0.80** | SPARKS_HEAT | 0.78 / 0.78 / 0.78 / 0.78 |
+| Ca2+ sparks (synthetic) | 0.51 / 0.31 / 0.25 / 0.15 | **0.93 / 0.88 / 0.85 / 0.80** | 0.75 / 0.71 / 0.65 / 0.54 | 0.78 / 0.78 / 0.78 / 0.78 |
 
 Faint recall at 0.5 false per tile (dusty / colloids / sparks): LoG + CNN 0.68 / 0.79 / 0.96, heatmap
-U-Net 0.74 / 0.83 / -, U-Net + classifier 0.72 / 0.79 / 0.91. Localisation error is lowest with the
+U-Net 0.74 / 0.83 / 0.87, U-Net + classifier 0.72 / 0.79 / 0.91. Localisation error is lowest with the
 offset head on dusty plasma (0.115 vs 0.13 px) and equal elsewhere (colloids 0.32-0.35 px).
 
 Notes:
