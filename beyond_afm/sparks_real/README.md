@@ -96,6 +96,47 @@ puffs to 0.15: an artefact, hence the probability rule.
     python beyond_afm/sparks_real/pipeline.py masks3 --nets cnn16m_wide --method cnn16m_wide --cc --spark-net cnn16 --name wide_cnn16_v
     DOTTI_REPO=~/ext/sparks_project python beyond_afm/sparks_real/dotti_metric.py out/beyond_afm/sparks_real/masks/wide_cnn16_v
 
+## Round 3 (20 Dec afternoon): transformer deciders and context over all marks
+
+Where the errors are (test confusion, `dotti_metric.py` now prints it): DoG marks reach 252 of 265
+sparks, 74 of 74 puffs and 7 of 7 waves, so marking is not the limit. Their U-Net calls 39 of 74
+puffs sparks; our morning pipeline's wave regions swallowed 45 sparks.
+
+**Transformer deciders on crops** (`deciders.py`; `clf --multi --wide --arch vit|hvit|tvit --fold 0
+--wd 0.05 --smooth 0.1 --lr 1e-3 --val-neg 3000`): plain ViT with locality self-attention, conv-stem
+ViT, per-frame CNN + attention over time. Fold-0 validation AUC sparks / waves / puffs: vit 0.946 /
+0.980 / 0.814, hvit 0.945 / 0.954 / 0.829, tvit 0.957 / 0.960 / 0.814 vs the CNN (same fold)
+0.998 / 0.989 / 0.958. At ~50k training marks the CNN's priors win.
+
+**Context over all marks** (`setformer.py`): three fold CNNs (`clf --multi --wide --fold 0|1|2`,
+`cnn16mw_f*`) give out-of-fold logits for every DoG mark of every movie (`marks`, `logits`). Then
+either a set transformer over each mark's 32 neighbours in space-time (`train`/`predict`, `sf1`;
+residual on the CNN logits) or gradient boosting on 35 neighbourhood features (`gbm`, `gbm1`).
+Validation AUC per mark puffs / waves: CNN average 0.978 / 0.991, set transformer 0.987 / 0.996,
+boosting 0.990 / 0.995.
+
+Paper's metric, test F1 (cuts from the 4 validation movies):
+
+| Method | Sparks | Puffs | Waves | Average |
+| --- | --- | --- | --- | --- |
+| Dotti 3D U-Net | 0.466 | 0.447 | **0.727** | **0.547** |
+| set transformer, sparks from fold-CNN average (`sf1_cnn_v`) | 0.419 | 0.411 | 0.723 | 0.517 |
+| gradient boosting (`gbm1_v`) | 0.437 | **0.491** | 0.571 | 0.500 |
+| morning best (binary sparks + long window) | **0.523** | 0.391 | 0.444 | 0.453 |
+
+Cuts taken on all 34 training movies' out-of-fold scores (`*_o`) were worse everywhere (0.42-0.48
+average). Paired bootstrap over the 9 test movies (`bootstrap_test.py`, 10,000 resamples,
+`out/.../bootstrap_round3.txt`): only the morning sparks gain over Dotti stays above zero
+(+0.00 to +0.12); every other difference, either way, is inside the 95 % interval. Waves are 7 events.
+
+    python beyond_afm/sparks_real/pipeline.py clf --multi --wide --width 16 --fold 0 --name cnn16mw_f0 --val-neg 3000
+    python beyond_afm/sparks_real/setformer.py marks && python beyond_afm/sparks_real/setformer.py logits
+    python beyond_afm/sparks_real/setformer.py train --name sf1 && python beyond_afm/sparks_real/setformer.py predict --name sf1
+    python beyond_afm/sparks_real/setformer.py gbm --name gbm1 [--oof]
+    python beyond_afm/sparks_real/pipeline.py eval3 --nets --scores sf1 gbm1 --ids 06 16 28 42 --tag valsf --jobs 4
+    python beyond_afm/sparks_real/pipeline.py masks3 --nets --scores gbm1 --method gbm1 --cut-tag valsf --cc --name gbm1_v
+    python beyond_afm/sparks_real/bootstrap_test.py dotti=LOG gbm=LOG ...
+
 ## Commands
 
     python beyond_afm/sparks_real/fetch_data.py                  # Zenodo, ~2 GB -> beyond_afm/data/sparks_dotti/

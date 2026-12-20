@@ -50,8 +50,27 @@ def scored(domain, net, cands, split):
 def fresh_cands(domain, split, m, reg, cands):
     from archstudy import TOP, context_channels
     from common import crops_at, label_points, propose
-    assert not cands, "fresh marks only for LoG"
     X, meta = cached_set(domain, split)
+    if cands:  # heatmap U-Net marks (archstudy.py cands --heat), as many per tile as in its clf_val set
+        from archstudy import heat_cands
+        from model import load_model
+        heat = cands[4:].rstrip("_")
+        hnet = load_model(out_dir(domain) / f"heat_{heat}.pt")[0]
+        top = int(round(len(np.load(out_dir(domain) / f"cands_{cands}clf_val_h16.npz")["label"]) / 300))
+        F, L, PTS, P, OFF = [], [], [], [], []
+        for i0 in range(0, len(X), 100):
+            hc = heat_cands(domain, hnet, X[i0:i0 + 100], top)
+            fr = hc["frame"] + i0
+            for i in range(i0, min(i0 + 100, len(X))):
+                L.append(label_points(domain, hc["pts"][fr == i, 3:5], meta[i]["spots"])[0])
+            p, o = predict_crops(m, hc["crops"][:, :m.n_in], reg)
+            F.append(fr)
+            PTS.append(hc["pts"])
+            P.append(p)
+            OFF.append(o if o is not None else np.zeros((len(p), 2), np.float32))
+            print(f"  {split}: heat-marked and scored tiles {i0}-{min(i0 + 100, len(X))}", flush=True)
+        c = dict(frame=np.concatenate(F), label=np.concatenate(L), pts=np.concatenate(PTS).astype(np.float32))
+        return c, np.concatenate(P), np.concatenate(OFF)
     F, L, PTS, P, OFF = [], [], [], [], []
     for i0 in range(0, len(X), 100):
         C = []

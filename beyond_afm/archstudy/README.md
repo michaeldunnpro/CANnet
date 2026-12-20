@@ -122,6 +122,29 @@ synthetic marks). Dataset 2 real frames, found of 164 / off-defect at cut 0.97; 
 | + both | **125 / 7** | 0.836 / 0.701 |
 | U-Net core + its CNN (cut 0.5) | 129 / 8 | 0.859 / 0.800 |
 
+## Learned suppression of second marks (round 3, `setnms.py`)
+
+A small transformer over each tile's marks (tokens: decider logit, tile-relative mark strength,
+rank, offset; attends to the 12 nearest marks) rescores them so that one mark per particle survives
+(Gnet-style learned NMS, Hosang et al. 2017). Targets: score-ordered matching as in the benchmark.
+Trained on the 2,000 `train` tiles, which the decider never saw. Recall at 1 / 0.5 / 0.25 / 0.1
+false per tile, 3 seeds (range at 0.1 in brackets):
+
+| | Colloids | Dusty plasma |
+| --- | --- | --- |
+| LoG + CNN + merge 3 px | 0.869 / 0.844 / 0.785 / 0.716 | 0.950 / 0.916 / 0.870 / 0.765 |
+| LoG + CNN + learned NMS | 0.876 / 0.847 / 0.811 / 0.747 (0.724-0.760) | **0.953 / 0.926 / 0.882 / 0.807** (0.800-0.812) |
+| heat marks + CNN | 0.896 / 0.868 / 0.833 / 0.760 | 0.950 / 0.925 / 0.889 / 0.805 |
+| heat marks + CNN + learned NMS | **0.897 / 0.869 / 0.844 / 0.772** (0.771-0.773) | 0.951 / 0.926 / 0.890 / 0.806 |
+
+Real colloid video (`colloid_video.py --setnms PATH`): detections with a neighbour within 2 px drop
+from 11.9 % to 1.6 % (3 px: 16.7 % to 7.0 %), but after merging 4 px + hysteresis there are 1,565
+tracks of 25+ frames (mean 28) vs 2,243 (mean 58) for the tuned overnight run (different
+hysteresis cut, 0.60 vs 0.95), so not yet better tracks.
+
+    python beyond_afm/archstudy/setnms.py colloids --net reg8ctx --train train [--cands heatheat8_ --net heatreg8ctx] --seed 0
+    python beyond_afm/archstudy/colloid_video.py --clf out/beyond_afm/archstudy/colloids/clf_reg8ctx.pt --setnms out/beyond_afm/archstudy/colloids/setnms_reg8ctx_train_s0.pt
+
 ## Commands
 
     python beyond_afm/archstudy/archstudy.py cands DOMAIN                      # LoG marks -> crops + labels
