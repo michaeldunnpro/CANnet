@@ -288,9 +288,60 @@ def cmd_predict(a):
         print(sid, key, flush=True)
 
 
+# ---------------------------------------------------------------- a non-deep comparator
+
+def gbm_features(mv, j=0):
+    """Hand-made context for gradient boosting: the mark's own log-probabilities and strength, plus,
+    over its 16 nearest and 16 dilated neighbours, each class's max and mean log-probability, the
+    spread of the neighbours in time and in space, and their distances."""
+    lp = mv["logp"][j]
+    nb, rel = mv["nb"], mv["rel"]
+    near, far = nb[:, 1:K_NEAR + 1], nb[:, K_NEAR + 1:]
+    f = [lp - lp.mean(1, keepdims=True), mv["strength"][:, None]]
+    for idx in (near, far):
+        q = lp[idx]  # (n, K, 4)
+        f += [q.max(1), q.mean(1)]
+    for sl in (slice(1, K_NEAR + 1), slice(K_NEAR + 1, None)):
+        r = rel[:, sl]
+        f += [np.abs(r[..., :3]).mean(1), r[..., :3].std(1), r[..., 3:].mean(1)]
+    return np.concatenate(f, 1).astype(np.float32)
+
+
+def cmd_gbm(a):
+    """HistGradientBoosting on gbm_features, trained on the out-of-fold training movies (fold -1: all;
+    --oof: one model per fold for the training movies' own scores) -> set_scores/<name>/."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from cascade import roc_auc
+    (SS / a.name).mkdir(parents=True, exist_ok=True)
+    folds = list(range(NFOLD)) if a.oof else [-1]
+    mvs = {s: movie(s) for s in list(TRAIN) + list(VAL) + list(TEST)}
+    for k in [-1] + (folds if a.oof else []):
+        tr = [s for s in TRAIN if fold_of(s) != k]
+        X = np.concatenate([gbm_features(mvs[s]) for s in tr])
+        y = np.concatenate([mvs[s]["cls"] for s in tr])
+        X, y = X[y >= 0], y[y >= 0]
+        cnt = np.bincount(y, minlength=4)
+        sw = (len(y) / (4 * np.maximum(cnt, 1)))[y]
+        t0 = time.time()
+        m = HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=31, l2_regularization=1.0,
+                                           random_state=a.seed).fit(X, y, sample_weight=sw)
+        print(f"gbm fold {k}: {len(y)} marks, {X.shape[1]} features ({time.time() - t0:.0f} s)", flush=True)
+        targets = [s for s in TRAIN if fold_of(s) == k] if k >= 0 else list(VAL) + list(TEST)
+        for s in targets:
+            mv = mvs[s]
+            P = np.mean([m.predict_proba(gbm_features(mv, j)) for j in range(len(mv["logp"]))], 0)
+            np.save(SS / a.name / f"{s}.npy", P.astype(np.float32))
+        if k < 0:
+            P = np.concatenate([np.load(SS / a.name / f"{s}.npy")[mvs[s]["cls"] >= 0] for s in VAL])
+            P0 = np.concatenate([np.exp(mvs[s]["logp"]).mean(0)[mvs[s]["cls"] >= 0] for s in VAL])
+            Y = np.concatenate([mvs[s]["cls"][mvs[s]["cls"] >= 0] for s in VAL])
+            print("  val AUC gbm (cnn) " + " ".join(f"{pl.CLASSES[c]} {roc_auc(P[:, c], Y == c):.4f} "
+                                                    f"({roc_auc(P0[:, c], Y == c):.4f})" for c in (1, 2, 3)), flush=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["marks", "logits", "train", "predict"])
+    p.add_argument("cmd", choices=["marks", "logits", "train", "predict", "gbm"])
     p.add_argument("--ids", nargs="*")
     p.add_argument("--nets", nargs="+", default=FOLD_NETS)
     p.add_argument("--name", default="sf1")
@@ -309,7 +360,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     global LG
     LG = OUT / a.lg
-    {"marks": cmd_marks, "logits": cmd_logits, "train": cmd_train, "predict": cmd_predict}[a.cmd](a)
+    {"marks": cmd_marks, "logits": cmd_logits, "train": cmd_train, "predict": cmd_predict, "gbm": cmd_gbm}[a.cmd](a)
 
 
 if __name__ == "__main__":

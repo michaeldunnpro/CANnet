@@ -67,6 +67,8 @@ def main(argv=None):
     p.add_argument("--retrack", action="store_true")
     p.add_argument("--nms", type=float, default=0, help="merge accepted detections closer than this (native px)")
     p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--setnms", default="", help="re-score each frame's marks with this setnms.py model "
+                                               "(offset head positions; cut at its 0.25 false/tile point)")
     a = p.parse_args(argv)
     spec = importlib.util.spec_from_file_location("colloid_common", REPO / "beyond_afm" / "colloids" / "common.py")
     colc = importlib.util.module_from_spec(spec)
@@ -91,11 +93,18 @@ def main(argv=None):
     ev = pd.concat([pd.read_csv(f) for f in (O / "eval_clf.csv", O / "eval.csv") if f.exists()])  # eval --only-clf first
     name = Path(a.clf).stem[4:]
     rows = {}
+    setck = None
+    if a.setnms:
+        from setnms import rescore
+        setck = torch.load(a.setnms, map_location="cpu", weights_only=False)
+        name = f"{name}+{Path(a.setnms).stem}"
     for variant, tag in ((f"LoG + CNN {name}", "centre"), (f"LoG + CNN {name} (offset head)", "offset")):
         g = ev[(ev.method == variant) & (ev.false_per_img <= a.fp)].sort_values("recall")
         if not len(g):
             continue
         rows[tag] = float(g.iloc[-1].cut)
+    if setck is not None:
+        rows = {"offset": setck["cut25"]}
     dets = {k: [] for k in rows}
     T = len(net_frames) if not a.retrack else 0
     for t in range(T):
@@ -112,6 +121,10 @@ def main(argv=None):
             c = np.clip(c, -6e4, 6e4)[:, :clf.n_in]
         pr, off = predict_crops(clf, c, reg, ks=(0, 6))  # 2 of the 8 dihedral views (speed); see README
         pn = native_pts("colloids", q)
+        if setck is not None:
+            pn_off = native_pts("colloids", np.c_[np.round(q[:, 0]) + np.clip(off[:, 0], -3, 3),
+                                                  np.round(q[:, 1]) + np.clip(off[:, 1], -3, 3)])
+            pr = rescore(setck, t, pr, off, q[:, 2], pn_off)
         for tag, cut in rows.items():
             k = pr >= min(cut, a.low)
             if tag == "offset" and reg:
@@ -160,7 +173,8 @@ def main(argv=None):
     prev = pd.read_csv(VID / "summary.csv")
     res = pd.concat([prev, pd.DataFrame(out)], ignore_index=True)
     res.to_csv(HERE.parents[1] / "out" / "beyond_afm" / "archstudy" / "colloids" /
-               f"video_summary{'_nms' + format(a.nms, 'g') if a.nms else ''}.csv", index=False)
+               f"video_summary{'_nms' + format(a.nms, 'g') if a.nms else ''}{'_setnms' if setck is not None else ''}.csv",
+               index=False)
     pd.set_option("display.width", 220)
     print(res.round(3).to_string(index=False))
 

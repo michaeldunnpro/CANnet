@@ -92,13 +92,18 @@ def tile_graphs(d, r):
 
 
 def features(d):
+    """Per mark: CNN logit / 4, log LoG strength relative to its tile's 90th percentile (as the CNN's
+    context channel), rank of the logit in its tile / 20, offset head (dy, dx). Tile = the 64 x 64 native
+    px a mark lies in (`group`; the synthetic tiles are 64 x 64, so group = frame there)."""
     lg = np.log(np.clip(d["p"], 1e-5, 1 - 1e-5) / np.clip(1 - d["p"], 1e-5, 1))
-    s = np.log(np.maximum(d["strength"], 1e-3))
+    grp = d.get("group", d["frame"])
+    rel = np.zeros(len(lg))
     rank = np.zeros(len(lg))
-    for fr in np.unique(d["frame"]):
-        i = np.flatnonzero(d["frame"] == fr)
+    for gg in np.unique(grp):
+        i = np.flatnonzero(grp == gg)
         rank[i[np.argsort(-lg[i])]] = np.arange(len(i)) / 20.0
-    f = np.c_[lg / 4, (s - s.mean()) / (s.std() + 1e-6), rank, d["off"]].astype(np.float32)
+        rel[i] = np.log(np.maximum(d["strength"][i], 1e-6) / (np.percentile(d["strength"][i], 90) + 1e-6))
+    f = np.c_[lg / 4, rel, rank, d["off"]].astype(np.float32)
     return f, lg.astype(np.float32)
 
 
@@ -244,10 +249,14 @@ def main(argv=None):
             zs[b[5]] = z.numpy()
     X, meta = cached_set(a.domain, "clf_val")
     det = pd.DataFrame(dict(frame=te["frame"], y=te["yx"][:, 0], x=te["yx"][:, 1], score=te["p"]))
-    rows = []
+    rows, cut25 = [], None
     for name, dd in [("CNN", det), (f"CNN merged {2 * r:g} px", merge_points(det, 2 * r)),
                      ("CNN + set NMS", det.assign(score=1 / (1 + np.exp(-zs))))]:
-        b = best_at(score_points(a.domain, dd, meta, "score"))
+        cv = score_points(a.domain, dd, meta, "score")
+        b = best_at(cv)
+        ok = pd.DataFrame(cv)
+        ok = ok[ok.false_per_img <= 0.25].sort_values("recall")
+        cut25 = float(ok.iloc[-1].cut) if len(ok) else None  # the set model's cut at 0.25 false per tile
         rows.append(dict(method=f"{a.cands}{a.net} {name}", target=a.target, train=a.train, **b))
         print(f"  {name:22s} " + "  ".join(f"{b[f'recall@{fp}']:.3f}" for fp in (1.0, 0.5, 0.25, 0.1)), flush=True)
     O = out_dir(a.domain)
@@ -255,7 +264,26 @@ def main(argv=None):
     df = pd.DataFrame(rows).assign(seed=a.seed)
     df = pd.concat([pd.read_csv(f), df]) if f.exists() else df
     df.to_csv(f, index=False)
-    torch.save(dict(state_dict=net.state_dict(), args=vars(a)), O / f"setnms_{a.cands}{a.net}_s{a.seed}.pt")
+    torch.save(dict(state_dict=net.state_dict(), args=vars(a), cut25=cut25, d=a.d, layers=a.layers),
+               O / f"setnms_{a.cands}{a.net}_{a.train}_s{a.seed}.pt")
+
+
+def rescore(ck, frame, p, off, strength, yx, domain="colloids"):
+    """Set-NMS probabilities of one frame's marks (any frame size; tiles = 64 x 64 native px blocks)."""
+    import torch
+    net = make_model(ck["d"], layers=ck["layers"])
+    net.load_state_dict(ck["state_dict"])
+    net.eval()
+    tile = DOMAINS[domain]["tile"]
+    grp = (yx[:, 0] // tile).astype(int) * 1000 + (yx[:, 1] // tile).astype(int)
+    d = dict(frame=np.zeros(len(p), int), group=grp, p=p, off=off, strength=strength, yx=yx,
+             label=np.zeros(len(p), int))
+    (f, lg, nb, rel, _, idx), = batches(d, DOMAINS[domain]["r_match"])
+    with torch.no_grad():
+        z = net(f, lg, nb, rel).numpy()
+    out = np.zeros(len(p), np.float32)
+    out[idx] = 1 / (1 + np.exp(-z))
+    return out
 
 
 if __name__ == "__main__":

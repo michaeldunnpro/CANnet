@@ -135,22 +135,35 @@ def load_cands_wide(ids):
     return X, np.concatenate(L)
 
 
-def load_cands_multi(ids, wide=False):
+def load_cands_multi(ids, wide=False, neg_limit=0):
     """Crops of every mark with a class (cands_cls: 0 nothing, 1 spark, 2 wave, 3 puff), filled in place;
-    with wide, the wide view as 11 more channels."""
+    with wide, the wide view as 11 more channels. neg_limit > 0: every event mark but only a random
+    neg_limit of the 'nothing' marks (chosen before any crop is loaded, to save memory)."""
     ks = [np.load(OUT / "cands_cls" / f"{sid}.npz")["cls"] for sid in ids]
-    n_per = [int((k >= 0).sum()) for k in ks]
+    keeps = [k >= 0 for k in ks]
+    if neg_limit:
+        y = np.concatenate([k[k >= 0] for k in ks])
+        neg = np.random.default_rng(0).permutation(np.flatnonzero(y == 0))[:neg_limit]
+        sel = (y > 0)
+        sel[neg] = True
+        o = 0
+        for j, k in enumerate(ks):
+            c = int((k >= 0).sum())
+            kk = np.zeros(len(k), bool)
+            kk[np.flatnonzero(k >= 0)[sel[o:o + c]]] = True
+            keeps[j] = kk
+            o += c
+    n_per = [int(k.sum()) for k in keeps]
     n, m = 2 * HT + 1, 2 * HS + 1
     X = np.empty((sum(n_per), 2 * n if wide else n, m, m), np.float16)
     i = 0
-    for sid, k, c in zip(ids, ks, n_per):
+    for sid, keep, c in zip(ids, keeps, n_per):
         z = np.load(OUT / "cands" / f"{sid}.npz")
-        keep = k >= 0
         X[i:i + c, :n] = z["crops"][keep]
         if wide:
             X[i:i + c, n:] = crops_wide(Zof(sid), z["pts"][keep])
         i += c
-    return X, np.concatenate([k[k >= 0] for k in ks]).astype(np.int64)
+    return X, np.concatenate([k[kp] for k, kp in zip(ks, keeps)]).astype(np.int64)
 
 
 def clf_input(name, Z, pts, crops=None):
@@ -400,12 +413,7 @@ def train_multi(a, g):
     from cascade import roc_auc
     train_ids = fold_train(a.fold, a.nfold)
     xc, y = load_cands_multi(train_ids, a.wide)
-    xv, yv = load_cands_multi(VAL, a.wide)
-    if a.val_neg:  # keep every val event mark but only a random VAL_NEG of the 'nothing' marks (memory)
-        keep = np.flatnonzero(yv > 0)
-        neg = np.random.default_rng(0).permutation(np.flatnonzero(yv == 0))[:a.val_neg]
-        sel = np.sort(np.concatenate([keep, neg]))
-        xv, yv = xv[sel], yv[sel]
+    xv, yv = load_cands_multi(VAL, a.wide, a.val_neg)  # val_neg: only that many 'nothing' marks (memory)
     x, y = torch.from_numpy(xc), torch.from_numpy(y)
     cnt = torch.bincount(y, minlength=4).float()
     w = len(y) / (4 * cnt.clamp(min=1))
