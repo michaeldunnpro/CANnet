@@ -52,7 +52,7 @@ V_POS, V_NEG = 6.0, 3.0  # Na I D1 (2007-09-10 hours)
 # per magnetogram line: (V_POS, V_NEG). Fe I 6302 (g 2.5) is the more sensitive line: 10 is also
 # the benchmark's default T
 THRESH = {"train": (6.0, 3.0), "clf": (6.0, 3.0), "plage": (10.0, 5.0), "test": (10.0, 5.0),
-          "test2": (10.0, 5.0), "nov16": (10.0, 5.0)}
+          "test2": (10.0, 5.0), "nov16": (10.0, 5.0), "train11": (6.0, 3.0), "quiet2": (10.0, 5.0)}
 DISK = np.hypot(*np.mgrid[-3:4, -3:4]) <= 3
 FP2 = np.hypot(*np.mgrid[-2:3, -2:3]) <= 2
 # (role, x-range as a share of the frame width): no place or frame in two sets

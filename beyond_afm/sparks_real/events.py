@@ -460,6 +460,207 @@ def cmd_pairs(a):
             print(sid, msg, flush=True)
 
 
+COARSE_SIGMA = (4.0, 2.0, 4.0)
+COARSE_LEVELS = (0.15, 0.25, 0.4)  # above each pixel's own baseline (30th percentile over time)
+CFEATS = ["c_t_span", "c_y_span", "c_x_span", "c_log_vol", "c_mean", "c_max", "c_fill", "c_log_area", "c_slope",
+          "c_speed", "c_r2", "c_t_at_xmax", "c_nbasins"]
+
+
+def coarse_feats(S2, lab, ids):
+    """Per coarse component (ids, 1-based): spans, volume, mean and max level, how much of its box it
+    fills, footprint area, and an arrival-time plane over its footprint (AQuA-style): slope, speed, R^2."""
+    objs = ndimage.find_objects(lab)
+    out = np.zeros((len(ids), len(CFEATS) - 1), np.float32)
+    for r, i in enumerate(ids):
+        sl = objs[i - 1]
+        m = lab[sl] == i
+        v = S2[sl][m]
+        proj = m.any(0)
+        arr = np.argmax(m, 0).astype(float)
+        yy, xx = np.nonzero(proj)
+        ta = arr[yy, xx]
+        slope = speed = r2 = 0.0
+        if len(ta) >= 6 and np.ptp(xx) > 2:
+            A = np.c_[np.ones(len(ta)), xx - xx.mean(), yy - yy.mean()]
+            coef, *_ = np.linalg.lstsq(A, ta, rcond=None)
+            res = ta - A @ coef
+            r2 = 1 - res.var() / max(ta.var(), 1e-9)
+            slope = float(np.hypot(coef[1], coef[2]))
+            speed = 1.0 / max(slope, 0.02)
+        dims = [s.stop - s.start for s in sl]
+        xext_t = m.any(1).sum(1)  # x extent per frame
+        out[r] = [dims[0], dims[1], dims[2], np.log(m.sum()), v.mean(), v.max(), m.sum() / np.prod(dims),
+                  np.log(proj.sum()), slope, speed, r2, np.argmax(xext_t) / max(dims[0], 1)]
+    return out
+
+
+def coarse_one(sid):
+    """Coarse candidates for waves: components of a heavily smoothed movie, minus each pixel's baseline
+    (its 30th percentile over time), above a few low levels.
+    Adds coarse<k> (component per basin, by its peak; 0 = none) and coarse<k>_x (features per
+    component that holds a basin, row = rank of its id among them) to events/<sid>.npz."""
+    e = load_ev(sid, raw=True)
+    if "coarse_v" in e:
+        return sid, "cached"
+    t0 = time.time()
+    S = smooth(np.asarray(pl.Zof(sid), np.float32))
+    S2 = ndimage.gaussian_filter(S, COARSE_SIGMA)
+    S2 -= np.percentile(S2[::4], 30, axis=0)[None]
+    e["coarse_v"] = np.int8(2)
+    msg = []
+    for k, lv in enumerate(COARSE_LEVELS):
+        lab, n = ndimage.label(S2 >= lv)
+        cb = lab[tuple(e["peaks"].T)]
+        ids = np.unique(cb[cb > 0])
+        X = coarse_feats(S2, lab, ids)
+        nb = np.bincount(np.searchsorted(ids, cb[cb > 0]), minlength=len(ids))
+        e[f"coarse{k}"] = np.where(cb > 0, np.searchsorted(ids, cb) + 1, 0).astype(np.int32)
+        e[f"coarse{k}_x"] = np.c_[X, nb].astype(np.float32)
+        msg.append(f"{lv}: {len(ids)} comps, {int((nb >= 2).sum())} with 2+ basins")
+    np.savez(EV / f"{sid}.npz", **e)
+    return sid, "; ".join(msg) + f" ({time.time() - t0:.0f} s)"
+
+
+def cmd_coarse(a):
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(a.jobs) as pool:
+        for sid, msg in pool.imap_unordered(coarse_one, a.ids or ALL):
+            print(sid, msg, flush=True)
+
+
+SITE = ["b_level", "b_rel", "b_log_amp", "b_fdhm", "b_fd20", "b_rise50", "b_decay50", "b_decay20", "b_integral",
+        "b_pre", "b_post", "b_post2", "b_fwhm_x", "b_fwhm_y", "b_spatial_sum", "site_50", "site_200", "site_alln",
+        "site_maxamp", "site_gap"]
+
+
+def site_feats(S, peaks):
+    """Classical spark analysis measures against each pixel's own resting level (F0). Per candidate,
+    against the baseline B (30th percentile over time at that pixel): amplitude, FDHM and duration at
+    20 %, rise and decay, area under the time course, how raised the signal is 20-80 frames before and
+    after, FWHM at the peak frame; and how often candidates recur at that site (within 4 px) over
+    +-50, +-200 frames and the whole movie, the brightest of them and the median gap between them."""
+    T, H, W = S.shape
+    B = ndimage.uniform_filter(np.percentile(S[::4], 30, axis=0), 3)
+    cellB = np.median(B)
+    out = np.zeros((len(peaks), len(SITE)), np.float32)
+    amp_all = S[tuple(peaks.T)] - B[peaks[:, 1], peaks[:, 2]]
+    for i, (t, y, x) in enumerate(peaks):
+        b = B[y, x]
+        ylo, yhi, xlo, xhi = max(0, y - 1), min(H, y + 2), max(0, x - 1), min(W, x + 2)
+        p = S[:, ylo:yhi, xlo:xhi].mean((1, 2)) - b
+        amp = max(float(p[t]), 1e-3)
+        a5, b5 = run_around(p, t, 0.5 * amp)
+        a2, b2 = run_around(p, t, 0.2 * amp)
+        w = p[max(0, t - 100):t + 101]
+        integ = float(np.clip(w, 0, None).sum()) / amp
+        pre = p[max(0, t - 80):max(1, t - 20)].mean() / amp
+        post = p[min(T - 1, t + 20):t + 81].mean() / amp if t + 20 < T else 0.0
+        post2 = p[min(T - 1, t + 80):t + 201].mean() / amp if t + 80 < T else 0.0
+        row = S[t, y, :] - B[y, :]
+        col = S[t, :, x] - B[:, x]
+        rx = run_around(row, x, 0.5 * amp)
+        ry = run_around(col, y, 0.5 * amp)
+        sp = (S[t, max(0, y - 4):y + 5, max(0, x - 4):x + 5] - B[max(0, y - 4):y + 5, max(0, x - 4):x + 5]).clip(0).sum() / amp
+        same = (np.abs(peaks[:, 1] - y) <= 4) & (np.abs(peaks[:, 2] - x) <= 4)
+        same[i] = False
+        dt = np.abs(peaks[same, 0] - t)
+        ts = np.sort(peaks[same | (np.arange(len(peaks)) == i), 0])
+        out[i] = [b, b - cellB, np.log(amp), b5 - a5 + 1, b2 - a2 + 1, t - a5, b5 - t, b2 - t, integ, pre, post, post2,
+                  rx[1] - rx[0] + 1, ry[1] - ry[0] + 1, sp, (dt <= 50).sum(), (dt <= 200).sum(), same.sum(),
+                  np.log(max(amp_all[same].max(), 1e-3)) - np.log(amp) if same.any() else 0.0,
+                  np.log1p(np.median(np.diff(ts))) if len(ts) > 1 else np.log1p(T)]
+    return out
+
+
+def site_one(sid):
+    f = EV / f"{sid}_site.npy"  # a file of its own, so it can be built while other jobs read the events
+    if f.exists():
+        return sid, "cached"
+    e = load_ev(sid, raw=True)
+    t0 = time.time()
+    S = smooth(np.asarray(pl.Zof(sid), np.float32))
+    np.save(f, site_feats(S, e["peaks"]))
+    return sid, f"site features ({time.time() - t0:.0f} s)"
+
+
+def cmd_site(a):
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(a.jobs) as pool:
+        for sid, msg in pool.imap_unordered(site_one, a.ids or ALL):
+            print(sid, msg, flush=True)
+
+
+# ---------------------------------------------------------------- MiniRocket features of the site trace
+# Time-series classification without learned filters (Dempster, Schmidt and Webb 2021): many fixed
+# length-9 kernels with weights -1 and 2 at several dilations; each gives the share of time its output
+# beats a bias (PPV). A linear model on these reads shape: plateau, slow rise, second release.
+RK_WIN = (48, 144)  # frames before and after the peak
+RK_DIL = (1, 2, 4, 7, 12, 20)
+RK_Q = (0.25, 0.5, 0.75)
+RK_POS = np.array([c for c in __import__("itertools").combinations(range(9), 3)])  # 84 kernels
+
+
+def rk_profiles(S, peaks):
+    """Per candidate: the 3x3 mean at the peak pixel, minus that pixel's resting level, over the window,
+    divided by the amplitude (zero outside the movie)."""
+    T, H, W = S.shape
+    B = ndimage.uniform_filter(np.percentile(S[::4], 30, axis=0), 3)
+    Sp = ndimage.uniform_filter(S, (1, 3, 3), mode="nearest")
+    a, b = RK_WIN
+    out = np.zeros((len(peaks), a + b), np.float32)
+    for i, (t, y, x) in enumerate(peaks):
+        p = Sp[max(0, t - a):t + b, y, x] - B[y, x]
+        amp = max(float(Sp[t, y, x] - B[y, x]), 1e-3)
+        out[i, a - (t - max(0, t - a)):a - (t - max(0, t - a)) + len(p)] = p / amp
+    return out
+
+
+def rk_conv(X, d):
+    """All 84 kernel outputs at dilation d: (N, 84, L), 'same' length with zero padding."""
+    N, L = X.shape
+    P = np.pad(X, ((0, 0), (4 * d, 4 * d)))
+    sh = np.stack([P[:, j * d:j * d + L] for j in range(9)], 1)  # (N, 9, L)
+    A = sh.sum(1, keepdims=True)
+    return -A + 3 * sh[:, RK_POS].sum(2)
+
+
+def rk_feats(X, bias):
+    """PPV per kernel, dilation and bias quantile: (N, 84 * len(RK_DIL) * len(RK_Q))."""
+    out = []
+    for i, d in enumerate(RK_DIL):
+        C = rk_conv(X, d)
+        out.append((C[:, :, None, :] > bias[i][None, :, :, None]).mean(3).reshape(len(X), -1))
+    return np.concatenate(out, 1).astype(np.float16)
+
+
+def prof_one(sid):
+    f = EV / f"{sid}_prof.npy"
+    if f.exists():
+        return sid, "cached"
+    e = load_ev(sid, raw=True)
+    t0 = time.time()
+    S = smooth(np.asarray(pl.Zof(sid), np.float32))
+    np.save(f, rk_profiles(S, e["peaks"]))
+    return sid, f"profiles ({time.time() - t0:.0f} s)"
+
+
+def cmd_rocket(a):
+    """Profiles for every movie, biases from 2000 random candidates of all movies (no labels used),
+    then the PPV features (events/<sid>_rk.npy)."""
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(a.jobs) as pool:
+        for sid, msg in pool.imap_unordered(prof_one, a.ids or ALL):
+            print(sid, msg, flush=True)
+    rng = np.random.default_rng(0)
+    Xall = np.concatenate([np.load(EV / f"{s}_prof.npy") for s in ALL])
+    Xs = Xall[rng.choice(len(Xall), min(2000, len(Xall)), replace=False)]
+    bias = np.stack([np.quantile(rk_conv(Xs, d), RK_Q, axis=(0, 2)).T for d in RK_DIL])  # (dil, 84, q)
+    np.save(EV / "rk_bias.npy", bias)
+    for s in a.ids or ALL:
+        np.save(EV / f"{s}_rk.npy", rk_feats(np.load(EV / f"{s}_prof.npy"), bias))
+    print("rocket features", Xall.shape[0], "candidates", flush=True)
+
+
 def cmd_prop(a):
     import multiprocessing as mp
     with mp.get_context("fork").Pool(a.jobs) as pool:
@@ -604,6 +805,9 @@ def f1_table(movies, preds, classes=(1, 2, 3)):
 VIEW = dict(mask="basin", merge="touch")  # set from the command line (--mask, --merge)
 
 
+RK_LOAD = False  # set True to load the MiniRocket features with the events
+
+
 def load_ev(sid, raw=False):
     """One movie's candidates. mask=core: matches and labels of the compact cores instead of whole
     basins; merge=near: waves and puffs merge basins that come within NEAR of each other, not only
@@ -612,6 +816,10 @@ def load_ev(sid, raw=False):
     e = {k: z[k] for k in z.files}
     if raw:
         return e
+    if (EV / f"{sid}_site.npy").exists():
+        e["site"] = np.load(EV / f"{sid}_site.npy")
+    if RK_LOAD and (EV / f"{sid}_rk.npy").exists():
+        e["rk"] = np.load(EV / f"{sid}_rk.npy")
     e["sid"] = sid
     if VIEW["mask"] == "core":
         for k in ("size", "ign", "pb", "pg", "pn", "gsize", "gcls", "label"):
@@ -634,12 +842,49 @@ def neighbours(e, V, how="max"):
     return np.where(np.isfinite(out), out, 0)
 
 
+MOV_KEYS = ["b_fdhm", "b_fd20", "b_integral", "b_log_amp", "site_200"]
+MOV_FOOT = ["log_peak", "fdhm", "dur"]
+
+
+def movie_context(e, j=0):
+    """Movie-level context, the sparks version of the per-frame normalisation that helped on the Sun:
+    the summary of the movie's likely events (CNN event probability >= 0.5, at least the top 5), and
+    each candidate's place among them (difference from their median, and quantile). Cells differ: the
+    share of puffs among local events runs from 0 to 65 % across the 43 movies."""
+    site, F, C = e["site"], e["foot"], e["cnn"][j]
+    si = {k: i for i, k in enumerate(SITE)}
+    fi = {k: i for i, k in enumerate(FOOT)}
+    V = np.concatenate([site[:, [si[k] for k in MOV_KEYS]], F[:, [fi[k] for k in MOV_FOOT]]], 1).astype(np.float64)
+    pe = C[:, :3].max(1)
+    ref = pe >= 0.5
+    if ref.sum() < 5:
+        ref = np.zeros(len(pe), bool)
+        ref[np.argsort(-pe)[:5]] = True
+    R = V[ref]
+    med = np.median(R, 0)
+    p75 = np.percentile(R, 75, 0)
+    summ = np.concatenate([[np.log1p(ref.sum()), np.log1p(len(pe)), C[ref, 2].mean(), C[ref, 0].mean(),
+                            np.mean(R[:, 0] > 15)], med, p75])
+    rel = V - med
+    q = np.stack([np.searchsorted(np.sort(R[:, i]), V[:, i]) / len(R) for i in range(V.shape[1])], 1)
+    return np.concatenate([np.broadcast_to(summ, (len(V), len(summ))), rel, q], 1).astype(np.float32)
+
+
 def features(e, kind, j=0):
     X = [e["foot"]]
     if "cnn" in kind:
         X.append(e["cnn"][j])
     if "prop" in kind.split("+"):
         X.append(e["prop"])
+    if "coarse" in kind.split("+"):  # the coarse component each basin sits in, at three levels
+        for k in range(len(COARSE_LEVELS)):
+            comp = e[f"coarse{k}"]
+            C = np.vstack([np.full((1, len(CFEATS)), -1, np.float32), e[f"coarse{k}_x"]])
+            X.append(C[comp])
+    if "site" in kind.split("+"):
+        X.append(e["site"])
+    if "mov" in kind.split("+"):
+        X.append(movie_context(e, j))
     for nm in ("gbm1", "sf1"):
         if nm in kind.split("+"):
             X.append(set_aggregates(e, nm))
@@ -945,14 +1190,14 @@ def write_masks_pred(E, preds, out):
 
 def feats_kind(k):
     parts = k.split("+")
-    if parts[0] != "foot" or not set(parts[1:]) <= {"cnn", "ctx", "prop", "gbm1", "sf1"}:
+    if parts[0] != "foot" or not set(parts[1:]) <= {"cnn", "ctx", "prop", "gbm1", "sf1", "coarse", "site", "mov"}:
         raise argparse.ArgumentTypeError(f"bad feature set {k!r}")
     return k
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["build", "cores", "markmap", "prop", "pairs", "train", "cuts", "groups"])
+    p.add_argument("cmd", choices=["build", "cores", "markmap", "prop", "pairs", "coarse", "site", "rocket", "train", "cuts", "groups"])
     p.add_argument("--loosen", type=float, default=0.0, help="groups: stage-1 puff cut lowered by this (rank units)")
     p.add_argument("--ids", nargs="*")
     p.add_argument("--jobs", type=int, default=1)
@@ -973,7 +1218,7 @@ def main(argv=None):
     global OBJ
     VIEW.update(mask=a.mask, merge=a.merge)
     OBJ = a.obj
-    {"build": cmd_build, "cores": cmd_cores, "markmap": cmd_markmap, "prop": cmd_prop, "pairs": cmd_pairs, "train": cmd_train, "cuts": cmd_cuts, "groups": cmd_groups}[a.cmd](a)
+    {"build": cmd_build, "cores": cmd_cores, "markmap": cmd_markmap, "prop": cmd_prop, "pairs": cmd_pairs, "coarse": cmd_coarse, "site": cmd_site, "rocket": cmd_rocket, "train": cmd_train, "cuts": cmd_cuts, "groups": cmd_groups}[a.cmd](a)
 
 
 if __name__ == "__main__":

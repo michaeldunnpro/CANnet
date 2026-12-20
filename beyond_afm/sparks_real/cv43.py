@@ -43,6 +43,16 @@ METHODS = {
     "gb_fcc": dict(model="gb", feats="foot+cnn+ctx"),
     "gb_fccp": dict(model="gb", feats="foot+cnn+ctx+prop"),
     "gb_fccpg": dict(model="gb", feats="foot+cnn+ctx+prop+gbm1"),
+    "gb_fccpk": dict(model="gb", feats="foot+cnn+ctx+prop+coarse"),
+    "gb_fpk": dict(model="gb", feats="foot+prop+coarse"),
+    "gb_fccps": dict(model="gb", feats="foot+cnn+ctx+prop+site"),
+    "gb_fccpks": dict(model="gb", feats="foot+cnn+ctx+prop+coarse+site"),
+    "gb_fps": dict(model="gb", feats="foot+prop+site"),
+    "gb_fccps_cl": dict(model="gb", feats="foot+cnn+ctx+prop+site", clean="gb_fccp"),
+    "gb_fccpsm": dict(model="gb", feats="foot+cnn+ctx+prop+site+mov"),
+    "gb_fccpsr": dict(model="gb", feats="foot+cnn+ctx+prop+site", stack="rk"),
+    "gb_fpsr": dict(model="gb", feats="foot+prop+site", stack="rk"),
+    "gb_fccpsmr": dict(model="gb", feats="foot+cnn+ctx+prop+site+mov", stack="rk"),
     "mk_cnn": dict(model="mark", src="cnn"),    # mark-level deciders inside the event frame:
     "mk_gbm1": dict(model="mark", src="gbm1"),  # per class, the most probable mark in the basin
     "mk_sf1": dict(model="mark", src="sf1"),
@@ -75,8 +85,9 @@ def split(k):
     return [s for s in ALL if outer(s) != k], [s for s in ALL if outer(s) == k]
 
 
-def load_all():
+def load_all(rk=False):
     ev.VIEW.update(mask="core", merge="wnear")
+    ev.RK_LOAD = rk
     return {s: ev.load_ev(s) for s in ALL}
 
 
@@ -88,11 +99,51 @@ def mark_scores(e, src):
     return P
 
 
-def fit_predict(m, E, train, targets, seed=0):
+def suspects(P, L):
+    """Confident learning (Northcutt et al. 2021): a candidate whose given label is i but whose
+    out-of-fold probability of another class j reaches that class's mean self-confidence (and is the
+    highest such) is a likely label error. -> bool mask."""
+    k = L >= 0
+    t = np.array([P[k & (L == j), j].mean() if (k & (L == j)).any() else 1.0 for j in range(P.shape[1])])
+    above = P >= t[None]
+    j = np.argmax(np.where(above, P, -1), 1)
+    return k & above.any(1) & (j != L)
+
+
+def rk_stack(E, train, targets):
+    """Stacked MiniRocket scores: a ridge classifier on the trace-shape features (Dempster et al. 2021),
+    out of fold (3 inner folds) for the training movies and fit on all of them for the targets, so the
+    boosted model never sees a score made with its own labels."""
+    from sklearn.linear_model import RidgeClassifierCV
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    def fit(tr, te):
+        X = np.concatenate([E[s]["rk"] for s in tr]).astype(np.float32)
+        y = np.concatenate([ev.train_labels(E[s], "plain") for s in tr])
+        mod = make_pipeline(StandardScaler(), RidgeClassifierCV(alphas=np.logspace(0, 4, 9), class_weight="balanced"))
+        mod.fit(X[y >= 0], y[y >= 0])
+        return {s: mod.decision_function(E[s]["rk"].astype(np.float32)).astype(np.float32) for s in te}
+    out = fit(train, targets)
+    sp = inner_split(train)
+    for j in range(3):
+        out.update(fit([s for s in train if sp[s] != j], [s for s in train if sp[s] == j]))
+    return out
+
+
+def fit_predict(m, E, train, targets, seed=0, drop=None):
     if m["model"] == "mark":
         return {s: mark_scores(E[s], m["src"]) for s in targets}
+    if m.get("stack") == "rk":
+        ST = rk_stack(E, train, targets)
+        X = np.concatenate([np.hstack([ev.features(E[s], m["feats"]), ST[s]]) for s in train])
+        y = np.concatenate([ev.train_labels(E[s], "plain") for s in train])
+        X, y = X[y >= 0], y[y >= 0]
+        mod = ev.make_model(m["model"], seed).fit(X, y)
+        return {s: mod.predict_proba(np.hstack([ev.features(E[s], m["feats"]), ST[s]])).astype(np.float32) for s in targets}
     X = np.concatenate([ev.features(E[s], m["feats"]) for s in train])
-    y = np.concatenate([ev.train_labels(E[s], "plain") for s in train])
+    y = np.concatenate([np.where(drop[s], -1, ev.train_labels(E[s], "plain")) if drop is not None else
+                        ev.train_labels(E[s], "plain") for s in train])
     X, y = X[y >= 0], y[y >= 0]
     mod = ev.make_model(m["model"], seed).fit(X, y)
     return {s: mod.predict_proba(ev.features(E[s], m["feats"])).astype(np.float32) for s in targets}
@@ -104,16 +155,26 @@ def inner_split(T):
 
 def fit_fold(args):
     name, k, seed = args
-    E = load_all()
     m = METHODS[name.split("@")[0]]
+    E = load_all(rk=m.get("stack") == "rk")
     T, H = split(k)
     out = {}
     t0 = time.time()
-    out.update({f"H_{s}": v for s, v in fit_predict(m, E, T, H, seed).items()})
+    drop = None
+    if m.get("clean"):  # leave out likely label errors, judged by the base method's inner out-of-fold scores
+        z = np.load(CV / m["clean"] / f"fold{k}.npz")
+        P = np.concatenate([z[f"T_{s}"] for s in T])
+        L = np.concatenate([E[s]["label"] for s in T])
+        sus = suspects(P, L)
+        drop, i = {}, 0
+        for s in T:
+            drop[s] = sus[i:i + len(E[s]["label"])]
+            i += len(E[s]["label"])
+    out.update({f"H_{s}": v for s, v in fit_predict(m, E, T, H, seed, drop).items()})
     sp = inner_split(T)
     for j in range(3):
         tr = [s for s in T if sp[s] != j]
-        out.update({f"T_{s}": v for s, v in fit_predict(m, E, tr, [s for s in T if sp[s] == j], seed).items()})
+        out.update({f"T_{s}": v for s, v in fit_predict(m, E, tr, [s for s in T if sp[s] == j], seed, drop).items()})
     (CV / name).mkdir(parents=True, exist_ok=True)
     np.savez(CV / name / f"fold{k}.npz", **out)
     return name, k, time.time() - t0
@@ -129,9 +190,27 @@ def cmd_fit(a):
 
 # ---------------------------------------------------------------- learned merge rule (pairs of basins)
 
+PAIR_COARSE = False  # add coarse-component features to the merge rule
+
+
+def pair_x(e):
+    X = e["pair_x"]
+    if not PAIR_COARSE:
+        return X
+    a, b = e["pairs"][:, 0] - 1, e["pairs"][:, 1] - 1
+    extra = []
+    for k in range(len(ev.COARSE_LEVELS)):
+        comp = e[f"coarse{k}"]
+        same = (comp[a] == comp[b]) & (comp[a] > 0)
+        C = np.vstack([np.zeros((1, len(ev.CFEATS)), np.float32), e[f"coarse{k}_x"]])
+        sh = C[np.where(same, comp[a], 0)]
+        extra += [same[:, None].astype(np.float32), sh[:, [0, 2, 3, 10, 12]]]  # t span, x span, log vol, R^2, basins
+    return np.concatenate([X] + extra, 1)
+
+
 def pair_data(e):
     y, gc = ev.pair_labels(e, e["pairs"])
-    return e["pair_x"], y, gc
+    return pair_x(e), y, gc
 
 
 def merge_model(seed=0):
@@ -153,7 +232,7 @@ def fit_merge(E, train, targets, c):
     if len(np.unique(y)) < 2:
         return {s: np.zeros(len(E[s]["pairs"]), np.float32) for s in targets}
     mod = merge_model().fit(X, y)
-    return {s: mod.predict_proba(E[s]["pair_x"])[:, 1].astype(np.float32) for s in targets}
+    return {s: mod.predict_proba(pair_x(E[s]))[:, 1].astype(np.float32) for s in targets}
 
 
 def merge_fold(k):
@@ -166,12 +245,14 @@ def merge_fold(k):
         for j in range(3):
             tr = [s for s in T if sp[s] != j]
             out.update({f"T{c}_{s}": v for s, v in fit_merge(E, tr, [s for s in T if sp[s] == j], c).items()})
-    (CV / "merge").mkdir(parents=True, exist_ok=True)
-    np.savez(CV / "merge" / f"fold{k}.npz", **out)
+    (CV / MERGE_DIR).mkdir(parents=True, exist_ok=True)
+    np.savez(CV / MERGE_DIR / f"fold{k}.npz", **out)
     return k
 
 
 def cmd_merge(a):
+    global PAIR_COARSE, MERGE_DIR
+    PAIR_COARSE, MERGE_DIR = a.pair_coarse, a.merge_dir
     import multiprocessing as mp
     with mp.get_context("fork").Pool(a.jobs) as pool:
         for k in pool.imap_unordered(merge_fold, FOLDS(a)):
@@ -239,6 +320,47 @@ def f1s(df):
     return pd.DataFrame(dict(f1=2 * p * r / (p + r).clip(lower=1e-9), f1_one=2 * po * ro / (po + ro).clip(lower=1e-9)))
 
 
+CUTRULE = "plain"  # plain: best cut on the training movies; smooth: best on a smoothed F1-vs-cut curve;
+# bag: median of the best cuts over bootstrap resamples of the training movies
+KEYS = ("tot_preds", "tp_preds", "ignored", "tot_ys", "tp_ys", "tp_one")
+
+
+def _f1(S, obj):
+    n = np.maximum(S[..., 0] - S[..., 2], 1)
+    if obj == "f1_one":
+        p, r = S[..., 5] / n, S[..., 5] / np.maximum(S[..., 3], 1)
+    else:
+        p, r = S[..., 1] / n, S[..., 4] / np.maximum(S[..., 3], 1)
+    return 2 * p * r / np.maximum(p + r, 1e-9)
+
+
+def cut_search(E, P, grid, passes=2, cuts=None, B=40, win=2):
+    """Coordinate ascent over the three class cuts, with the rule in CUTRULE."""
+    movies = list(E)
+    cuts = list(cuts) if cuts is not None else [grid[len(grid) // 2]] * 3
+    rng = np.random.default_rng(0)
+    W = rng.multinomial(len(movies), np.ones(len(movies)) / len(movies), size=B).astype(float)
+    for _ in range(passes):
+        for ci in range(3):
+            c = ci + 1
+            C = np.zeros((len(grid), len(movies), len(KEYS)))
+            for gi, g in enumerate(grid):
+                cc = list(cuts)
+                cc[ci] = g
+                for mi, s in enumerate(movies):
+                    r = ev.score_movie(E[s], ev.assign(P[s], cc), (c,))[c]
+                    C[gi, mi] = [r[k] for k in KEYS]
+            if CUTRULE == "bag":
+                F = _f1(np.einsum("bm,gmk->bgk", W, C), ev.OBJ)  # (B, G)
+                cuts[ci] = grid[int(np.median(np.argmax(F, 1)))]
+            else:
+                F = _f1(C.sum(1), ev.OBJ)
+                if CUTRULE == "smooth":
+                    F = np.convolve(np.pad(F, win, mode="edge"), np.ones(2 * win + 1) / (2 * win + 1), mode="valid")
+                cuts[ci] = grid[int(np.argmax(F))]
+    return cuts
+
+
 def hysteresis(E, R, preds, q, c, rho, theta):
     """Grow class-c events: a basin whose class-c rank is at least rho (below the cut) joins a class-c
     event when a chain of learned merges (probability >= theta) links it to one. -> new predictions
@@ -281,7 +403,7 @@ def choose_and_apply(E, RT, RH, q=None, obj="f1_one", hyst=False):
     if q is not None:
         thr = (0.5, 0.5)
         ET = with_merges(ET, q["T"], thr)
-    cuts = ev.search_cuts(ET, RT, GRID, passes=2)
+    cuts = cut_search(ET, RT, GRID, passes=2)
     hy = {}
     if q is not None:
         best = []
@@ -295,7 +417,7 @@ def choose_and_apply(E, RT, RH, q=None, obj="f1_one", hyst=False):
             best.append(float(MGRID[int(np.argmax(sc))]))
         thr = tuple(best)
         ET = with_merges({s: E[s] for s in T}, q["T"], thr)
-        cuts = _refine(ET, RT, cuts)
+        cuts = cut_search(ET, RT, GRID, passes=1, cuts=cuts)
         EH = with_merges(EH, q["H"], thr)
     pred = {s: ev.assign(RH[s], cuts) for s in H}
     if hyst and q is not None:
@@ -438,8 +560,11 @@ def _refine(E, R, cuts):
     return cuts
 
 
+MERGE_DIR = "merge"
+
+
 def load_merge(k):
-    z = np.load(CV / "merge" / f"fold{k}.npz")
+    z = np.load(CV / MERGE_DIR / f"fold{k}.npz")
     q = {"T": {2: {}, 3: {}}, "H": {2: {}, 3: {}}}
     for f in z.files:
         part, c, s = f[0], int(f[1]), f[3:]
@@ -475,8 +600,10 @@ def FOLDS(a):
 
 
 def cmd_score(a):
-    global BY, GRID, HGRID, STAGE2
+    global BY, GRID, HGRID, STAGE2, CUTRULE, MERGE_DIR
+    MERGE_DIR = a.merge_dir
     BY = a.by
+    CUTRULE = a.cutrule
     STAGE2 = tuple(a.stage2)
     if BY == "prob":
         GRID, HGRID = PGRID, np.round(np.arange(0.05, 0.9, 0.05), 2)
@@ -485,7 +612,7 @@ def cmd_score(a):
     jobs = [(nm, None) for nm in a.methods] + ([("hybrid", a.hybrid)] if a.hybrid else [])
     for nm, parts in jobs:
         for mg in ([True] if a.only_merge else [False, True] if a.merge else [False]):
-            tag = nm + ("+merge" if mg else "") + ("+hyst" if mg and a.hyst else "") + ("" if BY == "rank" else f"[{BY}]") + (f"+s2{''.join(map(str, STAGE2))}" if mg and STAGE2 else "")
+            tag = nm + ("+merge" if mg else "") + ("+hyst" if mg and a.hyst else "") + ("" if BY == "rank" else f"[{BY}]") + (f"+s2{''.join(map(str, STAGE2))}" if mg and STAGE2 else "") + ("" if CUTRULE == "plain" else f"<{CUTRULE}>") + ("" if MERGE_DIR == "merge" or not mg else f"<{MERGE_DIR}>")
             if a.hybrid and nm == "hybrid":
                 tag = "hybrid(" + ",".join(parts) + ")" + ("+merge" if mg else "")
             preds, EH_all, info = {}, {}, []
@@ -581,6 +708,9 @@ def main():
     p.add_argument("--obj", default="f1_one", choices=["f1", "f1_one"])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--by", default="rank", choices=["rank", "prob"])
+    p.add_argument("--cutrule", default="plain", choices=["plain", "smooth", "bag"])
+    p.add_argument("--pair-coarse", action="store_true", help="merge: add coarse-component pair features")
+    p.add_argument("--merge-dir", default="merge")
     p.add_argument("--stage2", nargs="*", type=int, default=[], help="with --merge: decide merged events of these classes (2, 3)")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--final", action="store_true", help="fit on the 34 non-test movies, score the 9 test movies, write masks")

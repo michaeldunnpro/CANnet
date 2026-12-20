@@ -54,6 +54,10 @@ SETS = {
     "test2": ("2007/03/02", 8, 30),
     # third test hour: a DIFFERENT sunspot region (NOAA 10923, ~34 deg west), scored only
     "nov16": ("2006/11/16", 20, 30),
+    # more quiet-Sun training hours (round 6): the training day one hour earlier, and another quiet day
+    # (2007-01-04, 390 arcsec from disc centre, Fe I 6302 V); G band only (--no-ca)
+    "train11": ("2007/09/10", 11, 24),
+    "quiet2": ("2007/01/04", 5, 30),
 }
 TILE, UP = 64, 2
 G_TOPHAT = 60.0     # quiet-Sun mean = 1000
@@ -102,6 +106,8 @@ def cmd_fetch(a):
                 h = _hdr(f"{url}/{f}")
                 if h.get("WAVE") == "Ca II H line":
                     cas.append(f)
+        if a.no_ca:
+            cas = []
         for f in gs:
             ca = min(cas, key=lambda c: abs(tsec(c) - tsec(f))) if cas else None
             for sub, name in (("g", f), ("ca", ca)):
@@ -246,6 +252,7 @@ def main(argv=None):
     sp = p.add_subparsers(dest="cmd", required=True)
     f = sp.add_parser("fetch")
     f.add_argument("--only", nargs="*")
+    f.add_argument("--no-ca", action="store_true", help="G band only (saves disk; Ca II H is not used by the magnetogram work)")
     b = sp.add_parser("build")
     b.add_argument("--only", nargs="*")
     a = p.parse_args(argv)

@@ -40,6 +40,7 @@ import real_benchmark as RB  # noqa: E402
 OUT = REPO / "out" / "beyond_afm" / "solar_real" / "decide_more"
 SETS = ["train", "plage", "val", "test", "test2", "nov16", "clf_right"]
 TEST_SETS = ["test", "test2", "nov16", "clf_right"]
+EXTRA = ["train11", "quiet2"]  # round 6: more quiet-Sun hours (2007-09-10 11 UT, 2007-01-04 05 UT)
 H = 16
 yy, xx = np.mgrid[-H:H, -H:H]
 RR = np.hypot(yy, xx)
@@ -162,7 +163,7 @@ def track_feats(tid, s):
 
 def cmd_feats(a):
     OUT.mkdir(parents=True, exist_ok=True)
-    for nm in SETS:
+    for nm in a.only or SETS:
         z = np.load(MR.OUT / f"{nm}.npz")
         F = hand_features(z)
         F = pd.concat([F, context(z, F)], axis=1)
@@ -207,6 +208,57 @@ def cnn_scores(nm, tag="plain_plage"):
     return p
 
 
+def cmd_cnnoof(a):
+    """The CNN's score as a feature, out of fold: each training hour's frames are split into a first and a
+    second half; a CNN (magnetic_rescore.py's recipe) is trained on one half of both training hours and
+    scores the other half. Other sets get the mean of the two CNNs. -> cnn_oof_<set>.npy."""
+    import torch
+    from torch import nn
+    from cascade import SpotClassifier, roc_auc, score
+    torch.set_num_threads(a.threads)
+    tr = {nm: np.load(MR.OUT / f"{nm}.npz") for nm in ("train", "plage")}
+    half = {nm: z["frame"] > np.median(np.unique(z["frame"])) for nm, z in tr.items()}
+    nets = []
+    oof = {nm: np.zeros(len(z["label"]), np.float32) for nm, z in tr.items()}
+    for f in (0, 1):
+        torch.manual_seed(f)
+        g = torch.Generator().manual_seed(f)
+        sel = {nm: (half[nm] != bool(f)) & (z["label"] >= 0) for nm, z in tr.items()}
+        x = torch.from_numpy(np.concatenate([tr[nm]["crops"][sel[nm]] for nm in tr]).astype(np.float32))
+        y = torch.from_numpy(np.concatenate([tr[nm]["label"][sel[nm]] for nm in tr]).astype(np.float32))
+        net = SpotClassifier(x.shape[1], 16)
+        pos = float(y.mean())
+        lossf = nn.BCEWithLogitsLoss(pos_weight=torch.tensor((1 - pos) / pos))
+        opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-4)
+        batch, epochs = 256, a.epochs
+        sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=epochs * (len(x) // batch))
+        for ep in range(epochs):
+            net.train()
+            perm = torch.randperm(len(x), generator=g)
+            for i in range(0, len(x) - batch + 1, batch):
+                idx = perm[i:i + batch]
+                loss = lossf(net(MR._augment(x[idx], g, False)), y[idx])
+                opt.zero_grad()
+                loss.backward()
+                opt.step()
+                sched.step()
+        for nm, z in tr.items():
+            k = half[nm] == bool(f)
+            oof[nm][k] = score(net, z["crops"][k].astype(np.float32))
+            lab = z["label"][k]
+            print(f"fold {f}: {nm} held-out half AUC {roc_auc(oof[nm][k][lab >= 0], lab[lab >= 0] == 1):.3f}", flush=True)
+        nets.append(net)
+        torch.save(net.state_dict(), OUT / f"cnn_oof_net{f}.pt")
+    for nm in tr:
+        np.save(OUT / f"cnn_oof_{nm}.npy", oof[nm])
+    for nm in SETS + EXTRA:
+        if nm in tr or not (MR.OUT / f"{nm}.npz").exists():
+            continue
+        c = np.load(MR.OUT / f"{nm}.npz")["crops"].astype(np.float32)
+        np.save(OUT / f"cnn_oof_{nm}.npy", np.mean([score(n, c) for n in nets], 0))
+        print(f"scored {nm}", flush=True)
+
+
 def frame_rank(frame, s):
     r = np.zeros(len(s))
     for t in np.unique(frame):
@@ -215,13 +267,56 @@ def frame_rank(frame, s):
     return r
 
 
+def label_precision(frame, s, y, ks=(30, 75, 150)):
+    """Share of the top-k candidates per frame whose magnetogram label is 1 (unlabelled ones, -1, count
+    as not magnetic): a cruder twin of the benchmark's precision at k, for hours without a benchmark."""
+    out = []
+    for k in ks:
+        v = []
+        for t in np.unique(frame):
+            i = np.nonzero(frame == t)[0]
+            top = i[np.argsort(-s[i])[:k]]
+            v.append(np.mean(y[top] == 1))
+        out.append(np.mean(v))
+    return out
+
+
+MOV = ["prof1", "prof2", "prof4", "med", "sd", "I3", "grad_mean", "lane_depth", "log_score"]
+
+
+def frame_context(F):
+    """The sparks' movie-level context brought back (round 6): per frame, the median of the key footprint
+    features over the 200 strongest LoG candidates, and each candidate's difference from it. Seeing and
+    contrast change from frame to frame and day to day; cells differ from movie to movie."""
+    out = np.zeros((len(F), 2 * len(MOV)), np.float32)
+    V = F[MOV].values.astype(np.float64)
+    fr = F.frame.values
+    for t in np.unique(fr):
+        i = np.nonzero(fr == t)[0]
+        top = i[np.argsort(-F.log_score.values[i])[:200]]
+        med = np.median(V[top], 0)
+        out[i, :len(MOV)] = med
+        out[i, len(MOV):] = V[i] - med
+    return pd.DataFrame(out, columns=[f"fmed_{c}" for c in MOV] + [f"frel_{c}" for c in MOV], index=F.index)
+
+
+def design(kind, nm, D):
+    X = qnorm(np.load(MR.OUT / f"{nm}.npz"), D[nm][cols(kind, D[nm])]) if "qnorm" in kind else D[nm][cols(kind, D[nm])]
+    if "mov" in kind.split("+"):
+        X = pd.concat([X, frame_context(D[nm])], axis=1)
+    if "cnn" in kind.split("+"):  # the CNN's score, out of fold on the training hours (cmd_cnnoof)
+        X = X.assign(cnn_oof=np.load(OUT / f"cnn_oof_{nm}.npy"))
+    return X
+
+
 def cmd_run(a):
+    global SETS
+    SETS = list(dict.fromkeys(SETS + [nm for nm in EXTRA if (OUT / f"{nm}.pkl").exists()]))
     D = {nm: pd.read_pickle(OUT / f"{nm}.pkl") for nm in SETS}
-    tr = ["train", "plage"]
+    tr = a.train
     S = {}  # method -> set -> score
     for kind in a.kinds:
-        Q = {nm: (qnorm(np.load(MR.OUT / f"{nm}.npz"), D[nm][cols(kind, D[nm])]) if "qnorm" in kind else D[nm][cols(kind, D[nm])])
-             for nm in SETS}
+        Q = {nm: design(kind, nm, D) for nm in SETS}
         X = pd.concat([Q[nm] for nm in tr]).values
         y = np.concatenate([D[nm].label.values for nm in tr])
         k = y >= 0
@@ -254,8 +349,19 @@ def cmd_run(a):
         for nm in SETS:
             rows.append(dict(method=meth, set=nm, auc=auc(sc[nm], D[nm].label.values)))
     A = pd.DataFrame(rows).pivot(index="method", columns="set", values="auc")[SETS]
-    print("candidate AUC (magnetic vs not)\n" + A.round(3).to_string(), flush=True)
-    A.to_csv(OUT / "auc.csv")
+    print(f"trained on {'+'.join(tr)}; candidate AUC (magnetic vs not)\n" + A.round(3).to_string(), flush=True)
+    tag = a.tag or "+".join(tr)
+    A.to_csv(OUT / f"auc_{tag}.csv")
+    rows = []
+    for meth, sc in list(S.items()) + [("LoG", {nm: np.load(MR.OUT / f"{nm}.npz")["pts"][:, 2] for nm in SETS})]:
+        for nm in a.label_sets:
+            if nm in SETS:
+                p = label_precision(D[nm].frame.values, sc[nm], D[nm].label.values)
+                rows.append(dict(method=meth, set=nm, **{f"p@{k}": v for k, v in zip((30, 75, 150), p)}))
+    if rows:
+        L = pd.DataFrame(rows).pivot(index="method", columns="set", values=["p@30", "p@75", "p@150"])
+        print("label precision at 30/75/150 per frame\n" + L.round(3).to_string(), flush=True)
+        L.to_csv(OUT / f"labelprec_{tag}.csv")
     if a.bench:
         bench(S, a)
 
@@ -288,7 +394,7 @@ def bench(S, a):
                 rows.append(r)
         print(f"benchmarked {nm}", flush=True)
     df = pd.concat(rows)
-    df.to_csv(OUT / "bench.csv", index=False)
+    df.to_csv(OUT / f"bench_{a.tag or '+'.join(a.train)}.csv", index=False)
     for nmsflag in (False, True):
         d = df[(df["T"] == 10) & (df.k.isin([30, 75, 150])) & (df.nms == nmsflag)]
         print(("after 4-px NMS" if nmsflag else "as ranked") + ": precision at 30/75/150 per frame, T = 10")
@@ -297,15 +403,22 @@ def bench(S, a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["feats", "run"])
+    p.add_argument("cmd", choices=["feats", "run", "cnnoof"])
     p.add_argument("--kinds", nargs="*", default=["hand", "hand+ctx", "qnorm+ctx"])
     p.add_argument("--stage2", nargs="*", default=["track"])
     p.add_argument("--cnn", nargs="*", default=["plain_plage", "plain_plage_s1"])
     p.add_argument("--seeds", type=int, default=2)
     p.add_argument("--bench", action="store_true")
     p.add_argument("--bench-sets", nargs="*", default=TEST_SETS)
+    p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--epochs", type=int, default=15)
+    p.add_argument("--only", nargs="*", help="feats: these sets only")
+    p.add_argument("--train", nargs="*", default=["train", "plage"], help="run: the training hours")
+    p.add_argument("--label-sets", nargs="*", default=["test", "test2", "nov16", "clf_right", "quiet2"],
+                   help="run: sets scored by label precision at k (any hour with labels)")
+    p.add_argument("--tag", default="", help="run: name of the output files")
     a = p.parse_args(argv)
-    {"feats": cmd_feats, "run": cmd_run}[a.cmd](a)
+    {"feats": cmd_feats, "run": cmd_run, "cnnoof": cmd_cnnoof}[a.cmd](a)
 
 
 if __name__ == "__main__":
