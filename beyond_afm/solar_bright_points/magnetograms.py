@@ -38,6 +38,8 @@ from real_hinode import BASE  # noqa: E402
 
 KIND = {"test": "FGSIV", "train": "FGIV", "clf": "FGIV", "plage": "FGSIV", "test2": "FGSIV", "nov16": "FGIV",
         "train11": "FGIV", "quiet2": "FGIV", "quiet3": "FGIV"}
+from more_hours import registry as _more  # noqa: E402
+KIND.update({r: c["kind"] for r, c in _more().items()})
 SEARCH = 60  # G px: largest BFI-NFI offset searched
 
 
@@ -106,6 +108,8 @@ def fit_offset(G, Vs, mask):
     """Global (dy, dx) in G px that best lines |V| up with G-band small-scale brightness (FFT cross-correlation)."""
     acc = None
     for g, v in zip(G, Vs):
+        if np.mean(np.isfinite(v) & mask) < 0.1:  # V does not cover this frame (pointing changed)
+            continue
         a = np.where(mask & np.isfinite(v), np.abs(np.nan_to_num(v)), 0)
         a = np.clip(a, 0, 30)
         b = np.where(mask, small_scale(g), 0)

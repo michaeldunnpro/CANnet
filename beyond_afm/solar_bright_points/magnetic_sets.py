@@ -54,6 +54,8 @@ V_POS, V_NEG = 6.0, 3.0  # Na I D1 (2007-09-10 hours)
 THRESH = {"train": (6.0, 3.0), "clf": (6.0, 3.0), "plage": (10.0, 5.0), "test": (10.0, 5.0),
           "test2": (10.0, 5.0), "nov16": (10.0, 5.0), "train11": (6.0, 3.0), "quiet2": (10.0, 5.0),
           "quiet3": (10.0, 5.0)}
+from more_hours import registry as _more  # noqa: E402  (Fe I 6302 hours: 10 / 5 sigma, Na D: 6 / 3)
+THRESH.update({r: ((6.0, 3.0) if "5896" in c["line"] else (10.0, 5.0)) for r, c in _more().items()})
 DISK = np.hypot(*np.mgrid[-3:4, -3:4]) <= 3
 FP2 = np.hypot(*np.mgrid[-2:3, -2:3]) <= 2
 # (role, x-range as a share of the frame width): no place or frame in two sets

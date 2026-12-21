@@ -61,6 +61,8 @@ SETS = {
     # round 7: a third quiet region, never used in training (2007-01-01, 480 arcsec west, Fe I 6302 V at 0.079)
     "quiet3": ("2007/01/01", 5, 20),
 }
+from more_hours import registry as _more  # noqa: E402  (round 8: extra hours, cropped on download)
+SETS.update({r: (c["day"], c["hour"], c["n"]) for r, c in _more().items()})
 TILE, UP = 64, 2
 G_TOPHAT = 60.0     # quiet-Sun mean = 1000
 CA_BRIGHT = 100.0   # Ca II H, quiet-Sun mean = 1000, above the median of a 15 px box

@@ -330,3 +330,37 @@ teaches little about rejecting non-magnetic granules. Outputs: `out/beyond_afm/s
     python beyond_afm/solar_bright_points/magnetic_rescore.py build --only quiet3 && python beyond_afm/solar_bright_points/decide_more.py feats --only quiet3
     python beyond_afm/solar_bright_points/decide_more.py cnnoof --score-only --only quiet3
     python beyond_afm/solar_bright_points/decide_more.py run --train train quiet2 --kinds hand+ctx hand+ctx+cnn --stage2 --cnn plain_plage --label-sets quiet3 quiet2 --tag r7_q
+
+## Round 8: quiet-Sun and sunspot experts, and choosers (2026-12-21)
+
+Michael asked for a "quiet Sun" net and a "sunspot" net with a classifier that weights or picks them.
+`more_hours.py` scans the Hinode archive (`scan DAY0 DAY1`) for hours with G band at about one frame a
+minute and NFI Stokes V, and fetches them (`fetch --only ROLE`): G cropped to a 1,024-px window (quietest
+or most active), V cropped to match, both written under `beyond_afm/data/hinode_sets/ROLE/` and listed in
+`hours_more.json`, which `real_backgrounds`, `magnetograms`, `magnetic_sets`, `magnetic_rescore` and
+`decide_more` read. New hours: `quiet_jan02` (2 Jan 2007), `ar_nov10` (NOAA 10923), `ar_feb01`, `ar_feb24`;
+`ar_may15` is marked `skip` (empty Stokes I plane, registration failed). `magnetograms.fit_offset` now
+skips frames the V map does not cover.
+
+- `experts.py run --kind hand+ctx --jobs 4`: leave one day out over the 11 days; boosted trees as a single
+  model, quiet and sunspot experts, the right expert (oracle), pick / soft / local gates, stacking, nearest
+  days, and the single model with the gate or a predicted magnetic share as a feature. -> `lodo_*.csv`.
+- `experts.py curve --jobs 3`: trees trained on 1-3 days of the same kind, the other kind or any kind
+  (region-mates of the held-out day left out). -> `curve_*.csv`.
+- `expert_nets.py run --jobs 4 [--seed-list 1]`: the same SpotClassifier CNN as a single net, quiet and
+  sunspot experts, their average, pick, soft weights, and an end-to-end mixture of experts (experts start
+  from the two nets, a linear gate on frame summaries and neighbour features); four folds that hold out
+  whole sunspot regions. -> `nets/lofo_nets.csv`, `nets/scores_fold*_seed*.pkl`.
+
+Outputs in `out/beyond_afm/solar_real/experts/`. Result: no chooser beats the single model; the number of
+training days matters and the kind of Sun does not (see the report, round 8).
+
+    python beyond_afm/solar_bright_points/more_hours.py fetch --only quiet_jan02 ar_nov10 ar_feb01 ar_feb24
+    R="quiet_jan02 ar_nov10 ar_feb01 ar_feb24"
+    python beyond_afm/solar_bright_points/magnetograms.py register --only $R
+    python beyond_afm/solar_bright_points/magnetic_rescore.py build --only $R
+    python beyond_afm/solar_bright_points/decide_more.py feats --only $R
+    python beyond_afm/solar_bright_points/decide_more.py cnnoof --score-only --only $R
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/experts.py run --kind hand+ctx --jobs 4
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/experts.py curve --kind hand+ctx --jobs 3
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/expert_nets.py run --jobs 4

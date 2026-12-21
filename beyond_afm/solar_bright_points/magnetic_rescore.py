@@ -42,6 +42,8 @@ SETS = {"train": ("train", (0.0, 1.0), 1500), "val": ("clf", (0.0, 0.5), 1500),
         "nov16": ("nov16", (0.0, 1.0), 1000), "train11": ("train11", (0.0, 1.0), 1500),
         "quiet2": ("quiet2", (0.0, 1.0), 1500),
         "quiet3": ("quiet3", (0.0, 1.0), 1500)}
+from more_hours import registry as _more  # noqa: E402
+SETS.update({r: (r, (0.0, 1.0), 1000) for r in _more()})
 BENCH_DIR = {"test": RB.OUT, "clf_right": Path(str(RB.OUT) + "_clf"), "test2": Path(str(RB.OUT) + "_test2"),
              "nov16": Path(str(RB.OUT) + "_nov16")}
 

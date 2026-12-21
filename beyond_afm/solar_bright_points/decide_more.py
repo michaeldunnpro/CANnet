@@ -41,6 +41,8 @@ OUT = REPO / "out" / "beyond_afm" / "solar_real" / "decide_more"
 SETS = ["train", "plage", "val", "test", "test2", "nov16", "clf_right"]
 TEST_SETS = ["test", "test2", "nov16", "clf_right"]
 EXTRA = ["train11", "quiet2", "quiet3"]  # rounds 6-7: more quiet-Sun hours (2007-09-10 11 UT, 2007-01-04 05 UT, 2007-01-01 05 UT)
+from more_hours import registry as _more  # noqa: E402  (round 8)
+EXTRA += list(_more())
 H = 16
 yy, xx = np.mgrid[-H:H, -H:H]
 RR = np.hypot(yy, xx)

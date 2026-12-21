@@ -1,0 +1,78 @@
+{
+ "quiet_jan02": {
+  "day": "2007/01/02",
+  "hour": 6,
+  "kind": "FGIV",
+  "sun": "quiet",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -50.5,
+  "ycen": 2.1,
+  "line": "Fe I 6302",
+  "note": "quiet, disc centre"
+ },
+ "ar_nov10": {
+  "day": "2006/11/10",
+  "hour": 12,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -737.7,
+  "ycen": -104.2,
+  "line": "Fe I 6302",
+  "note": "NOAA 10923, 6 days before nov16"
+ },
+ "ar_feb01": {
+  "day": "2007/02/01",
+  "hour": 4,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -164.3,
+  "ycen": 35.3,
+  "line": "Fe I 6302",
+  "note": "near disc centre"
+ },
+ "ar_may15": {
+  "day": "2007/05/15",
+  "hour": 4,
+  "kind": "FGSIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 683.3,
+  "ycen": -129.5,
+  "line": "Fe I 6302",
+  "note": "west, (683, -130)",
+  "skip": "shutterless FGSIV file has an empty Stokes I plane and V covers half the frame; BFI-NFI registration failed (z 3), no labels"
+ },
+ "ar_feb24": {
+  "day": "2007/02/24",
+  "hour": 11,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 500.0,
+  "ycen": -78.7,
+  "line": "Fe I 6302",
+  "note": "west, (500, -79); one V frame, weak registration (z 4.9)"
+ }
+}
