@@ -364,3 +364,38 @@ training days matters and the kind of Sun does not (see the report, round 8).
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/experts.py run --kind hand+ctx --jobs 4
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/experts.py curve --kind hand+ctx --jobs 3
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/expert_nets.py run --jobs 4
+
+## Round 9: more regions, the header as a chooser, one trunk with heads, the CNN score in the trees (2026-12-21)
+
+`more_hours.py` now also reads FGMG (the single V/I map of later years), keeps the 1,024-px G window inside
+the part the V map covers (`--min-files`, `_window(..., box=)`), and records the magnetogram line from the
+V header. Sixteen hours fetched (the `r9_*` entries of `hours_more.json`), ten kept, six marked `skip` with
+the reason. The set is 22 hours on 21 days in 15 groups (a sunspot region with all its days, or one quiet
+day; `experts.REGION` lists the regions). `magnetograms._v_sigma` handles 2-D FGMG maps.
+
+- `round9.py meta`: per-hour header facts (mu = cos of the angle from disc centre, Na D or Fe I, V pixel).
+- `round9.py cnnr --dir <nets> --src <tag> --strategy U|heads|umeta --tag <feature>`: the CNN score of the
+  fold that held each candidate's region out, saved per hour for the trees.
+- `round9.py trees --extra <features> --tag <tag>`: leave one group out; single trees, + header (mu, V
+  pixel), + each CNN feature with and without the header, centre/limb experts picked by mu, Fe I/Na D
+  experts picked by the line. -> `r9/trees_<tag>.csv`.
+- `round9.py gcurve --tag <tag>`: learning curve over the number of training groups (1, 3, 7, all), with
+  and without the header. -> `r9/gcurve_<tag>.csv`.
+- `trunk_heads.py run --folds-json r9/folds_big.json --tag <tag>`: one SpotClassifier trunk with one head
+  per training group (each also trained to agree with the others' average), quiet/sunspot heads, and the
+  single net with mu and V pixel fed to its last layer; seven folds that hold out whole regions.
+  -> `r9/nets/lofo_<tag>.csv`, `r9/nets/<tag>_fold*_seed*.pkl`.
+
+Result (p30, 21 days): single trees 0.835; + header 0.867; + header + CNN score 0.881 (best); CNN 0.839,
+CNN + header 0.857; heads and hard pickers level or worse. The limb hours hurt a model that is not told mu.
+
+    python beyond_afm/solar_bright_points/more_hours.py fetch --only r9_jan06 r9_nov30 ...   # see hours_more.json
+    python beyond_afm/solar_bright_points/round9.py meta
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/trunk_heads.py run --jobs 4 --seed-list 0 --tag r9big \
+        --folds-json out/beyond_afm/solar_real/experts/r9/folds_big.json
+    D=out/beyond_afm/solar_real/experts/r9/nets
+    python beyond_afm/solar_bright_points/round9.py cnnr --dir $D --src r9big --strategy U --tag cnnr_big
+    python beyond_afm/solar_bright_points/round9.py cnnr --dir $D --src r9big --strategy heads --tag headsr
+    python beyond_afm/solar_bright_points/round9.py cnnr --dir $D --src r9big --strategy umeta --tag umetar
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round9.py trees --extra cnnr_big umetar headsr --tag r9big_cnn --jobs 3
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round9.py gcurve --tag r9big --jobs 1

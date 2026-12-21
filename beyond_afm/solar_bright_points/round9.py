@@ -8,6 +8,8 @@
            hand + neighbour features and optionally the region-by-region CNN score (cnnr), the metadata
            (meta), or the multi-head trunk's score (heads); plus experts by distance from disc centre or
            by magnetogram line, chosen from the header.
+  gcurve   learning curve in the number of training GROUPS (regions or quiet days): for each held-out group,
+           trees trained on k other groups drawn at random (k = 1, 3, 7, all), with and without the header.
 
     python beyond_afm/solar_bright_points/round9.py meta
     python beyond_afm/solar_bright_points/round9.py cnnr
@@ -17,6 +19,7 @@ import argparse
 import datetime as dt
 import glob
 import json
+import zlib
 import sys
 from pathlib import Path
 
@@ -156,6 +159,48 @@ def summarise(R, ref="single"):
     print("\np30 per day\n" + w.round(3).to_string())
 
 
+def gcurve_one(args):
+    g, ks, reps = args
+    A = load_all()
+    base = EX.feats("hand+ctx", A)
+    D, T = A[A.group == g], A[A.group != g]
+    others = sorted(T.group.unique())
+    rng = np.random.default_rng(zlib.crc32(g.encode()))
+    rows = []
+    for k in list(ks) + [len(others)]:
+        draws = [others] if k >= len(others) else [list(rng.choice(others, k, replace=False)) for _ in range(reps)]
+        for r, gs in enumerate(draws):
+            Tr = T[T.group.isin(gs)]
+            for st, cols in (("single", base), ("+meta", base + ["mu", "vpix"])):
+                s = EX.gb_pred(EX.gb_fit(Tr[cols].values, Tr.y.values, 1, EX.day_weights(Tr.day.values)), D[cols].values)
+                for nm in D.set.unique():
+                    j = (D.set == nm).values
+                    rows.append(dict(group=g, day=D.day.values[j][0], set=nm, sun=D.sun.values[j][0], k=min(k, len(others)),
+                                     rep=r, n_days=Tr.day.nunique(), limb=int((Tr.mu < 0.6).any()), strategy=st,
+                                     **EX.metrics(D[j], s[j])))
+    print(g, flush=True)
+    return rows
+
+
+def summarise_gcurve(R):
+    d = R.groupby(["strategy", "k", "rep", "day", "sun"], as_index=False).p30.mean()
+    d = d.groupby(["strategy", "k", "day", "sun"], as_index=False).p30.mean()
+    t = d.pivot_table(index="k", columns=["strategy", "sun"], values="p30", aggfunc="mean")
+    t[("single", "all")] = d[d.strategy == "single"].groupby("k").p30.mean()
+    t[("+meta", "all")] = d[d.strategy == "+meta"].groupby("k").p30.mean()
+    print(t.sort_index(axis=1).round(3).to_string())
+
+
+def cmd_gcurve(a):
+    groups = sorted(load_all().group.unique())
+    from multiprocessing import Pool
+    with Pool(a.jobs) as p:
+        rows = sum(p.map(gcurve_one, [(g, (1, 3, 7), 4) for g in groups]), [])
+    R = pd.DataFrame(rows)
+    R.to_csv(OUT / f"gcurve_{a.tag}.csv", index=False)
+    summarise_gcurve(R)
+
+
 def cmd_trees(a):
     A = load_all()
     groups = sorted(A.group.unique())
@@ -170,7 +215,7 @@ def cmd_trees(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["meta", "cnnr", "trees", "summary"])
+    p.add_argument("cmd", choices=["meta", "cnnr", "trees", "summary", "gcurve", "gcurve-summary"])
     p.add_argument("--src", default="scores")
     p.add_argument("--dir")
     p.add_argument("--strategy", default="U")
@@ -178,7 +223,8 @@ def main(argv=None):
     p.add_argument("--extra", nargs="*", default=["cnnr"])
     p.add_argument("--jobs", type=int, default=4)
     a = p.parse_args(argv)
-    {"meta": cmd_meta, "cnnr": cmd_cnnr, "trees": cmd_trees,
+    {"meta": cmd_meta, "cnnr": cmd_cnnr, "trees": cmd_trees, "gcurve": cmd_gcurve,
+     "gcurve-summary": lambda a: summarise_gcurve(pd.read_csv(OUT / f"gcurve_{a.tag}.csv")),
      "summary": lambda a: summarise(pd.read_csv(OUT / f"trees_{a.tag}.csv"))}[a.cmd](a)
 
 
