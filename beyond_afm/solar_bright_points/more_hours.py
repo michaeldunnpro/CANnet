@@ -53,6 +53,11 @@ HOURS = {
     "r9_dec27": dict(day="2006/12/27", hour=12, kind="FGIV", sun="active", window="active", n=8, note="(-543, -91)"),
     "r9_may22": dict(day="2007/05/22", hour=15, kind="FGSIV", sun="active", window="active", n=8, note="(636, 60), shutterless V strip"),
     "r9_sep30": dict(day="2007/09/30", hour=5, kind="FGIV", sun="quiet", window="active", n=8, note="(158, -76), Na D V"),
+    # round 10: hours away from disc centre (limb and off-centre), from the 2006-2007 scans
+    "r10_mar04": dict(day="2007/03/04", hour=3, kind="FGIV", sun="active", window="active", n=8, note="NOAA 10944 near the west limb (696, -15)"),
+    "r10_jan09": dict(day="2007/01/09", hour=9, kind="FGIV", sun="active", window="active", n=8, note="the 6 Jan 2007 region near the west limb (732, -50)"),
+    "r10_nov11": dict(day="2006/11/11", hour=11, kind="FGIV", sun="active", window="active", n=8, note="NOAA 10923 a day after 10 Nov (-607, -111)"),
+    "r10_apr23": dict(day="2007/04/23", hour=14, kind="FGIV", sun="active", window="active", n=8, note="north-west (680, 408)"),
 }
 
 

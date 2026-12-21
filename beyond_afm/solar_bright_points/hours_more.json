@@ -134,7 +134,7 @@
   "ycen": -108.3,
   "line": "Fe I 6302",
   "note": "NOAA 10923 near the west limb (805, -108)",
-  "skip": "limb; BFI-NFI registration failed (z 1.7)"
+  "skip": "limb; |V| registration failed (z 1.7); limb-corrected Stokes I gives a plausible offset (39, -6) but the V map is above 5 sigma on 69 % of the field (not a usable magnetogram)"
  },
  "r9_jan27": {
   "day": "2007/01/27",
@@ -165,7 +165,7 @@
   "ycen": 124.4,
   "line": "Fe I 6302",
   "note": "(-680, 124), east limb",
-  "skip": "one V frame; BFI-NFI registration failed (z 3.4), no magnetic labels"
+  "skip": "one V frame with no signal (|V| > 5 sigma on 0 % of the field); Stokes I registers (z 5.0) but there is nothing to label"
  },
  "r9_apr16": {
   "day": "2007/04/16",
@@ -299,5 +299,66 @@
   "ycen": -75.6,
   "line": "Na I 5896",
   "note": "(158, -76), Na D V; pores and plage (46 % of the field above 5 sigma)"
+ },
+ "r10_mar04": {
+  "day": "2007/03/04",
+  "hour": 3,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 5,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 696.3,
+  "ycen": -14.8,
+  "line": "Fe I 6302",
+  "note": "NOAA 10944 near the west limb (696, -15)"
+ },
+ "r10_jan09": {
+  "day": "2007/01/09",
+  "hour": 9,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 732.4,
+  "ycen": -49.6,
+  "line": "Fe I 6302",
+  "note": "the 6 Jan 2007 region near the west limb (732, -50)"
+ },
+ "r10_nov11": {
+  "day": "2006/11/11",
+  "hour": 11,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -606.6,
+  "ycen": -110.7,
+  "line": "Fe I 6302",
+  "note": "NOAA 10923 a day after 10 Nov (-607, -111)",
+  "skip": "the G-band field and the V map do not overlap (V covers under 10 % of every frame)"
+ },
+ "r10_apr23": {
+  "day": "2007/04/23",
+  "hour": 14,
+  "kind": "FGIV",
+  "sun": "quiet",
+  "n": 8,
+  "window": [
+   1024,
+   1024
+  ],
+  "xcen": 707.6,
+  "ycen": 435.1,
+  "line": "Fe I 6302",
+  "note": "north-west (708, 435); quiet Sun near the limb: |V| > 5 sigma on 0.1 % of the field"
  }
 }

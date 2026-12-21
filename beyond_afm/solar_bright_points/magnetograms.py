@@ -102,13 +102,62 @@ def v_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0)):
     return ndimage.map_coordinates(_v_sigma(vfile), [rv, cv], order=1, mode="constant", cval=np.nan)
 
 
+def i_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0)):
+    """NFI Stokes I (shuttered FGIV only) on the co-aligned G-band grid, NaN outside; None if no I plane."""
+    from astropy.io import fits
+    d = fits.getdata(vfile).astype(np.float32)
+    if d.ndim != 3 or np.mean(d[0] > 0.5 * np.median(d[0][d[0] > 0])) < 0.5:  # shutterless: I plane mostly empty
+        return None
+    hg, hv = fits.getheader(gfile), fits.getheader(vfile)
+    rv, cv = _pix_map(hg, hv, shape, off)
+    rv = ndimage.shift(rv, shift, order=1, mode="nearest")
+    cv = ndimage.shift(cv, shift, order=1, mode="nearest")
+    return ndimage.map_coordinates(d[0], [rv, cv], order=1, mode="constant", cval=np.nan)
+
+
+def flat_hp(img, ok, s_small, s_large=25.0, s_flat=60.0):
+    """Limb-darkening corrected band-pass: divide by a wide normalised-convolution background, then keep
+    scales between s_small and s_large (granulation, pores, spot edges)."""
+    a = np.where(ok, img, 0.0)
+    w = ndimage.gaussian_filter(ok.astype(np.float32), s_flat)
+    bg = ndimage.gaussian_filter(a, s_flat) / np.maximum(w, 1e-3)
+    f = np.where(ok, a / np.maximum(bg, 1e-3), 1.0)
+    return np.where(ok, ndimage.gaussian_filter(f, s_small) - ndimage.gaussian_filter(f, s_large), 0.0)
+
+
+def fit_offset_i(G, Is, cover):
+    """Global (dy, dx) in G px lining NFI Stokes I up with the G band (both limb-darkening corrected):
+    an intensity-intensity cross-correlation that needs no magnetic signal, for limb hours where |V| is weak.
+    Returns the offset, the peak z, and the sign of the correlation (line-wing I can show reversed granulation)."""
+    acc = None
+    for g, im in zip(G, Is):
+        ok = np.isfinite(im) & cover
+        if ok.mean() < 0.1:
+            continue
+        ok = ndimage.binary_erosion(ok, iterations=10)
+        a, b = flat_hp(np.nan_to_num(im), ok, 1.0), flat_hp(g, ok, 3.0)
+        xc = np.real(np.fft.ifft2(np.fft.fft2(b) * np.conj(np.fft.fft2(a))))
+        acc = xc if acc is None else acc + xc
+    acc = np.fft.fftshift(acc)
+    cy, cx = np.array(acc.shape) // 2
+    win = acc[cy - SEARCH:cy + SEARCH + 1, cx - SEARCH:cx + SEARCH + 1]
+    out = []
+    for sign in (1, -1):
+        w = sign * win
+        iy, ix = np.unravel_index(np.argmax(w), w.shape)
+        out.append((np.array([iy - SEARCH, ix - SEARCH], float), float((w.max() - w.mean()) / w.std()), sign))
+    return max(out, key=lambda o: o[1])
+
+
 def small_scale(g):
     """G-band brightness on bright-point scales (compact, above the local lane level)."""
     return np.clip(ndimage.gaussian_filter(g, 1.5) - ndimage.gaussian_filter(g, 6.0), 0, None)
 
 
-def fit_offset(G, Vs, mask):
-    """Global (dy, dx) in G px that best lines |V| up with G-band small-scale brightness (FFT cross-correlation)."""
+def fit_offset(G, Vs, mask, near=None, radius=12):
+    """Global (dy, dx) in G px that best lines |V| up with G-band small-scale brightness (FFT cross-correlation).
+    With `near` (an offset from Stokes I), only offsets within `radius` px of it are searched; z is still
+    measured against the whole +-SEARCH window."""
     acc = None
     for g, v in zip(G, Vs):
         if np.mean(np.isfinite(v) & mask) < 0.1:  # V does not cover this frame (pointing changed)
@@ -122,8 +171,12 @@ def fit_offset(G, Vs, mask):
     acc = np.fft.fftshift(acc)
     cy, cx = np.array(acc.shape) // 2
     win = acc[cy - SEARCH:cy + SEARCH + 1, cx - SEARCH:cx + SEARCH + 1]
-    iy, ix = np.unravel_index(np.argmax(win), win.shape)
-    z = (win.max() - win.mean()) / win.std()
+    look = win
+    if near is not None:
+        yy, xx = np.mgrid[-SEARCH:SEARCH + 1, -SEARCH:SEARCH + 1]
+        look = np.where(np.hypot(yy - near[0], xx - near[1]) <= radius, win, -np.inf)
+    iy, ix = np.unravel_index(np.argmax(look), win.shape)
+    z = (win[iy, ix] - win.mean()) / win.std()
     return np.array([iy - SEARCH, ix - SEARCH], float), float(z)
 
 
@@ -140,6 +193,19 @@ def cmd_register(a):
         # pixel shift of the V map on the G grid -> arcsec offset of the solar position (opposite sign)
         sel = list(range(0, len(G), max(1, len(G) // 8)))
         pix, z = fit_offset([G[i] for i in sel], [V0[i] for i in sel], qm)
+        if a.by_i or a.check_i:
+            I0 = [i_on_g(gs[i], pick[i], shape, shifts[i]) for i in sel]
+            if any(x is None for x in I0):
+                print(f"{role}: no usable Stokes I plane; keeping the |V| offset", flush=True)
+                if a.check_i:
+                    continue
+            else:
+                pi, zi, sg = fit_offset_i([G[i] for i in sel], I0, np.ones(shape, bool))
+                print(f"{role}: offset from |V| {pix} (z {z:.1f}); from limb-corrected I {pi} (z {zi:.1f}, sign {sg:+d})", flush=True)
+                if a.check_i:
+                    continue
+                pix, z = fit_offset([G[i] for i in sel], [V0[i] for i in sel], qm, near=pi)
+                print(f"{role}: |V| searched within 12 px of the I offset: {pix} (z {z:.1f})", flush=True)
         off = (-pix[0] * cd, -pix[1] * cd)
         V = np.stack([v_on_g(g, v, shape, s, off) for g, v, s in zip(gs, pick, shifts)]).clip(-999, 999).astype(np.float16)
         cov = np.isfinite(V[0].astype(np.float32)) & qm
@@ -180,7 +246,12 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
     for n in ("fetch", "register"):
-        sp.add_parser(n).add_argument("--only", nargs="*")
+        q = sp.add_parser(n)
+        q.add_argument("--only", nargs="*")
+        if n == "register":
+            q.add_argument("--by-i", action="store_true",
+                           help="search |V| only near the offset from limb-corrected Stokes I (limb hours)")
+            q.add_argument("--check-i", action="store_true", help="print both offsets, write nothing")
     a = p.parse_args(argv)
     return {"fetch": cmd_fetch, "register": cmd_register}[a.cmd](a)
 

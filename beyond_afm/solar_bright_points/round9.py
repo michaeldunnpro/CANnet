@@ -7,7 +7,8 @@
   trees    leave one group out (a group = one sunspot region, or one quiet day), boosted trees with the
            hand + neighbour features and optionally the region-by-region CNN score (cnnr), the metadata
            (meta), or the multi-head trunk's score (heads); plus experts by distance from disc centre or
-           by magnetogram line, chosen from the header.
+           by magnetogram line, chosen from the header. (Round 10 retired these hard pickers and line
+           experts: the header as two more features does better; see round10.py default.)
   gcurve   learning curve in the number of training GROUPS (regions or quiet days): for each held-out group,
            trees trained on k other groups drawn at random (k = 1, 3, 7, all), with and without the header.
 
@@ -74,7 +75,8 @@ def cmd_cnnr(a):
     """Region-by-region CNN score from expert_nets.py's fold pickles (strategy U = single net)."""
     import expert_nets as EN
     acc = {}
-    for f in sorted(glob.glob(str(Path(a.dir or EN.OUT) / f"{a.src}_fold*_seed*.pkl"))):
+    pats = [f"{a.src}_fold*_seed{s}.pkl" for s in a.seed_list] if a.seed_list else [f"{a.src}_fold*_seed*.pkl"]
+    for f in sorted(sum((glob.glob(str(Path(a.dir or EN.OUT) / q)) for q in pats), [])):
         S = pd.read_pickle(f)
         idx = S["index"]
         for nm in np.unique(idx[:, 0]):
@@ -222,6 +224,7 @@ def main(argv=None):
     p.add_argument("--tag", default="cnnr")
     p.add_argument("--extra", nargs="*", default=["cnnr"])
     p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--seed-list", type=int, nargs="*", help="cnnr: only these seeds (default all)")
     a = p.parse_args(argv)
     {"meta": cmd_meta, "cnnr": cmd_cnnr, "trees": cmd_trees, "gcurve": cmd_gcurve,
      "gcurve-summary": lambda a: summarise_gcurve(pd.read_csv(OUT / f"gcurve_{a.tag}.csv")),

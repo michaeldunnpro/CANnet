@@ -9,7 +9,10 @@ heads are averaged. Domains are sunspot regions and quiet days (`heads`), or jus
 its head: a cheap form of conditioning on the header. `U` (the single net) is re-used from
 expert_nets.py when the same fold and seed exist there, so the comparison is paired.
 
-Folds hold out whole regions (expert_nets.FOLDS, or --folds-json for the enlarged set).
+Folds hold out whole regions (expert_nets.FOLDS, or --folds-json for the enlarged set). --nets picks which
+nets to train. --inner (round 10) trains the single net for NESTED scores: for every outer fold, the other
+folds are split into pairs and each pair is scored by a net trained on the rest, so a training candidate's
+score never comes from a net that saw the outer fold (round9.py cnnr --nested assembles them).
 
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/trunk_heads.py run --jobs 4 [--seed-list 0]
     python beyond_afm/solar_bright_points/trunk_heads.py summary
@@ -100,7 +103,8 @@ def score_heads(net, C, meta=None, batch=4096):
 
 def run_fold(args):
     import torch
-    k, held, seed, tag = args
+    k, held, seed, tag, nets = args[:5]
+    score_days = args[5] if len(args) > 5 else None  # inner jobs: score only the inner pair, not the outer fold
     torch.set_num_threads(1)
     meta = json.loads(R9.META.read_text())
     TR, CTR, TE, CTE = [], [], [], []
@@ -108,8 +112,9 @@ def run_fold(args):
         F, C = EN.load_set(nm)
         F["mu"], F["vpix"] = meta[nm]["mu"], meta[nm]["vpix"]
         if F.day.iloc[0] in held:
-            TE.append(F)
-            CTE.append(C)
+            if score_days is None or F.day.iloc[0] in score_days:
+                TE.append(F)
+                CTE.append(C)
         else:
             r = EN.train_rows(F)
             TR.append(F[r])
@@ -124,20 +129,29 @@ def run_fold(args):
         P = pd.read_pickle(prev)
         assert (P["index"] == D[["set", "frame"]].values).all()
         S["U"] = P["S"]["U"]
-    else:
+    elif "U" in nets:
         S["U"] = EN.score16(EN.fit_net(Ctr, y, w, seed), Cte)
     groups = sorted(Tr.day.map(R9.group).unique())
-    dom = Tr.day.map(R9.group).map({gname: i for i, gname in enumerate(groups)}).values
-    H = score_heads(fit_heads(Ctr, y, w, dom, len(groups), seed), Cte)
-    S["heads"] = H.mean(1)
-    kind = (Tr.sun == "active").values.astype(int)
-    H2 = score_heads(fit_heads(Ctr, y, w, kind, 2, seed), Cte)
-    S["heads2"] = H2.mean(1)
-    S["heads2_right"] = np.where((D.sun == "active").values, H2[:, 1], H2[:, 0])
+    H = None
+    if "heads" in nets:
+        dom = Tr.day.map(R9.group).map({gname: i for i, gname in enumerate(groups)}).values
+        H = score_heads(fit_heads(Ctr, y, w, dom, len(groups), seed), Cte)
+        S["heads"] = H.mean(1)
+    if "heads2" in nets:
+        kind = (Tr.sun == "active").values.astype(int)
+        H2 = score_heads(fit_heads(Ctr, y, w, kind, 2, seed), Cte)
+        S["heads2"] = H2.mean(1)
+        S["heads2_right"] = np.where((D.sun == "active").values, H2[:, 1], H2[:, 0])
+    if "umeta" not in nets:
+        return _finish(k, seed, tag, D, S, H, groups)
     mu_sd = np.array([[Tr.mu.mean(), Tr.vpix.mean()], [Tr.mu.std() + 1e-6, Tr.vpix.std() + 1e-6]])
     mtr = (Tr[["mu", "vpix"]].values - mu_sd[0]) / mu_sd[1]
     mte = (D[["mu", "vpix"]].values - mu_sd[0]) / mu_sd[1]
     S["umeta"] = score_heads(fit_heads(Ctr, y, w, np.zeros(len(y)), 1, seed, meta=mtr), Cte, mte)[:, 0]
+    return _finish(k, seed, tag, D, S, H, groups)
+
+
+def _finish(k, seed, tag, D, S, H, groups):
     rows = []
     for st, s in S.items():
         for nm in D.set.unique():
@@ -166,9 +180,25 @@ def summarise(R):
     print("\np30 per day\n" + w.round(3).to_string())
 
 
+def inner_jobs(folds, seed, tag):
+    """For each outer fold: the other folds in pairs; each job holds out the outer fold AND one pair."""
+    jobs = []
+    for o in range(len(folds)):
+        rest = [i for i in range(len(folds)) if i != o]
+        for j in range(0, len(rest), 2):
+            pair = rest[j:j + 2]
+            inner = sum((folds[i] for i in pair), [])
+            if not (OUT / f"{tag}_in{o}_fold{j // 2}_seed{seed}.pkl").exists():  # resume
+                jobs.append((j // 2, folds[o] + inner, seed, f"{tag}_in{o}", ("U",), inner))
+    return jobs
+
+
 def cmd_run(a):
     folds = json.loads(Path(a.folds_json).read_text()) if a.folds_json else EN.FOLDS
-    jobs = [(k, folds[k], s, a.tag) for s in a.seed_list for k in (a.folds or range(len(folds)))]
+    if a.inner:
+        jobs = sum((inner_jobs(folds, s, a.tag) for s in a.seed_list), [])
+    else:
+        jobs = [(k, folds[k], s, a.tag, tuple(a.nets)) for s in a.seed_list for k in (a.folds or range(len(folds)))]
     if a.jobs > 1:
         from multiprocessing import get_context
         with get_context("spawn").Pool(a.jobs) as p:
@@ -193,6 +223,8 @@ def main(argv=None):
     p.add_argument("--seed-list", type=int, nargs="*", default=[0])
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--tag", default="r9")
+    p.add_argument("--nets", nargs="*", default=["U", "heads", "heads2", "umeta"])
+    p.add_argument("--inner", action="store_true")
     a = p.parse_args(argv)
     if a.cmd == "run":
         cmd_run(a)

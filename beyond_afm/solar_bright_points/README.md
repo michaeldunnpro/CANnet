@@ -399,3 +399,46 @@ CNN + header 0.857; heads and hard pickers level or worse. The limb hours hurt a
     python beyond_afm/solar_bright_points/round9.py cnnr --dir $D --src r9big --strategy umeta --tag umetar
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round9.py trees --extra cnnr_big umetar headsr --tag r9big_cnn --jobs 3
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round9.py gcurve --tag r9big --jobs 1
+
+## Round 10: limb hours, limb-aware labels, the default model, a second CNN seed, a nested CNN feature (2026-12-21)
+
+- `magnetograms.py register --check-i | --by-i`: registers the NFI Stokes I image on the G band, both divided
+  by a wide smooth background (limb darkening out) and band-passed (`flat_hp`, `fit_offset_i`); `--by-i` then
+  searches |V| only within 12 px of the I offset. Side result: the |V| - I offset grows toward the limb
+  (0.9 + 5.0 sin(theta) px), i.e. near the limb the G-band point sits limbward of its field.
+- `more_hours.py`: four `r10_*` hours (4 Mar and 9 Jan 2007 kept; 23 Apr 2007 quiet and field-free; 11 Nov
+  2006 skipped, G outside V).
+- `round10.py labels`: label variants per hour (`base`, `mu` = thresholds x mu with floors, `ell` = ellipse
+  stretched toward the limb, `both`) -> `r10/labels/`.
+- `round10.py trees --labels V --extra <features> --exclude <prefixes> --tag T`: leave one group out; single,
+  + header, + each feature + header; every day scored with the old and the new labels; per-group scores saved
+  for the figures -> `r10/trees_T.csv`, `r10/scores/`.
+- `trunk_heads.py run --inner`: the inner nets of the nested CNN feature (outer fold o and one pair of other
+  folds held out; 21 nets); `round10.py nested` assembles the feature (`r10/nest/`), and `trees --extra nest`
+  uses it. `round9.py cnnr --seed-list 0 1` averages seeds.
+- `round10.py default --tag T` fits THE DEFAULT MODEL: boosted trees on the hand + neighbour features plus mu and
+  V pixel size, every usable hour; `round10.py score --tag T --hour H` ranks a new hour (run `round9.py meta`
+  first). Choosers, quiet/sunspot experts and line experts (`experts.py`, round 9 pickers) are retired.
+- `round10.py daytable` and `figdata`: per-day p30 of LoG, CNN and the tree models, and the crops for the picture
+  of the five models on the same frames (drawn by `solar_round10_figures.py` in the project files).
+
+Result (p30, 21 days): LoG 0.591, CNN (two seeds) 0.847, trees 0.835, trees + header 0.867, + two-seed CNN score
+0.878 (+0.011 over the header model, 0.004 to 0.019). Limb-aware labels lift the plain trees (+0.017) but not
+the header model. 24 days: header +0.042 over the plain trees.
+
+    python beyond_afm/solar_bright_points/magnetograms.py register --by-i --only r10_mar04 r10_jan09
+    python beyond_afm/solar_bright_points/round10.py labels
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/trunk_heads.py run --jobs 2 --seed-list 1 --nets U umeta \
+        --tag r9big --folds-json out/beyond_afm/solar_real/experts/r9/folds_big.json
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/trunk_heads.py run --inner --jobs 2 --tag r9nest \
+        --folds-json out/beyond_afm/solar_real/experts/r9/folds_big.json
+    D=out/beyond_afm/solar_real/experts/r9/nets
+    python beyond_afm/solar_bright_points/round9.py cnnr --dir $D --src r9big --strategy U --seed-list 0 1 --tag cnnr_s01
+    python beyond_afm/solar_bright_points/round10.py nested --src r9big --inner r9nest --seed 0
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round10.py trees --extra cnnr_s0 cnnr_s1 cnnr_s01 umetar_s01 \
+        --exclude r10_ --tag final --jobs 2
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round10.py trees --extra cnnr_s0 nest --exclude r10_ --tag nest_check
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round10.py trees --labels both --tag big24_both
+    python beyond_afm/solar_bright_points/round10.py default --tag hdr
+    python beyond_afm/solar_bright_points/round10.py daytable --tag final --cnn cnnr_s01 --exclude r10_
+    python beyond_afm/solar_bright_points/round10.py figdata --tag final --cnn cnnr_s01 --exclude r10_

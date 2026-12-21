@@ -1,5 +1,9 @@
 """Quiet-Sun and active-region experts, and ways to choose or weight them (round 8, 2026-12-21).
 
+Retired as a method in round 10: no chooser beat one model, and round10.py default (one set of boosted
+trees with the header as features) is the recipe now. The shared helpers here (feats, gb_fit, metrics,
+load_cached, REGION) are still used by round9.py and round10.py.
+
 Every labelled hour is tagged quiet or active (a sunspot or plage in the field). Each held-out DAY is
 scored by models trained on the other days only (leave one day out; hours of one day go together):
 
@@ -292,7 +296,8 @@ REGION = {"2007-02-27": "10944", "2007-03-01": "10944", "2007-03-02": "10944",
           "2007-01-27": "jan27_feb01", "2007-02-01": "jan27_feb01",
           "2006-11-30": "nov30_06", "2006-12-06": "nov30_06",  # the same region at the west limb
           # the 27 Dec field rotates to within ~30" of the 1 Jan quiet field: kept together to be safe
-          "2006-12-27": "dec27_jan01", "2007-01-01": "dec27_jan01"}  # days that share a sunspot region
+          "2006-12-27": "dec27_jan01", "2007-01-01": "dec27_jan01",
+          "2007-03-04": "10944", "2007-01-06": "jan06_09", "2007-01-09": "jan06_09"}  # days that share a sunspot region
 
 
 def load_cached(nm):
