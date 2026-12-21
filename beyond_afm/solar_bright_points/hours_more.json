@@ -44,22 +44,6 @@
   "line": "Fe I 6302",
   "note": "near disc centre"
  },
- "ar_may15": {
-  "day": "2007/05/15",
-  "hour": 4,
-  "kind": "FGSIV",
-  "sun": "active",
-  "n": 8,
-  "window": [
-   0,
-   0
-  ],
-  "xcen": 683.3,
-  "ycen": -129.5,
-  "line": "Fe I 6302",
-  "note": "west, (683, -130)",
-  "skip": "shutterless FGSIV file has an empty Stokes I plane and V covers half the frame; BFI-NFI registration failed (z 3), no labels"
- },
  "ar_feb24": {
   "day": "2007/02/24",
   "hour": 11,
@@ -74,5 +58,246 @@
   "ycen": -78.7,
   "line": "Fe I 6302",
   "note": "west, (500, -79); one V frame, weak registration (z 4.9)"
+ },
+ "r9_jan06": {
+  "day": "2007/01/06",
+  "hour": 5,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 113.9,
+  "ycen": -8.5,
+  "line": "Fe I 6302",
+  "note": "(114, -9), sunspot in the field"
+ },
+ "r9_nov30_11": {
+  "day": "2011/11/30",
+  "hour": 13,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -8.0,
+  "ycen": 301.6,
+  "line": "Na I 5896",
+  "note": "(-8, 302), Na D V"
+ },
+ "r9_jan06_11": {
+  "day": "2011/01/06",
+  "hour": 16,
+  "kind": "FGMG",
+  "sun": "quiet",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 106.7,
+  "ycen": 572.2,
+  "line": "Na I 5896",
+  "note": "(107, 572), Na D V/I magnetogram",
+  "skip": "BFI-NFI registration failed (z 3.7, offset at the search edge)"
+ },
+ "r9_nov30": {
+  "day": "2006/11/30",
+  "hour": 15,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -98.7,
+  "ycen": -165.6,
+  "line": "Fe I 6302",
+  "note": "(-99, -166), full-res V"
+ },
+ "r9_nov18": {
+  "day": "2006/11/18",
+  "hour": 14,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 804.7,
+  "ycen": -108.3,
+  "line": "Fe I 6302",
+  "note": "NOAA 10923 near the west limb (805, -108)",
+  "skip": "limb; BFI-NFI registration failed (z 1.7)"
+ },
+ "r9_jan27": {
+  "day": "2007/01/27",
+  "hour": 22,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -845.8,
+  "ycen": -30.7,
+  "line": "Fe I 6302",
+  "note": "east limb (-846, -31)"
+ },
+ "r9_mar23": {
+  "day": "2007/03/23",
+  "hour": 19,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -679.7,
+  "ycen": 124.4,
+  "line": "Fe I 6302",
+  "note": "(-680, 124), east limb",
+  "skip": "one V frame; BFI-NFI registration failed (z 3.4), no magnetic labels"
+ },
+ "r9_apr16": {
+  "day": "2007/04/16",
+  "hour": 9,
+  "kind": "FGIV",
+  "sun": "quiet",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -212.6,
+  "ycen": -126.8,
+  "line": "Fe I 6302",
+  "note": "(-213, -127); quiet Sun with enhanced network (|V|>5 on 4 %, no pores)"
+ },
+ "r9_apr19": {
+  "day": "2007/04/19",
+  "hour": 6,
+  "kind": "FGIV",
+  "sun": "quiet",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 337.3,
+  "ycen": 5.9,
+  "line": "Fe I 6302",
+  "note": "(337, 6)"
+ },
+ "r9_feb08": {
+  "day": "2007/02/08",
+  "hour": 10,
+  "kind": "FGIV",
+  "sun": "quiet",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 6.1,
+  "ycen": 3.0,
+  "line": "Fe I 6302",
+  "note": "disc centre, 512 px G band"
+ },
+ "ar_may15": {
+  "day": "2007/05/15",
+  "hour": 4,
+  "kind": "FGSIV",
+  "sun": "active",
+  "n": 8,
+  "note": "west, (683, -130)",
+  "skip": "shutterless FGSIV file has an empty Stokes I plane and V covers half the frame; BFI-NFI registration failed (z 3), no labels"
+ },
+ "r9_nov06": {
+  "day": "2006/11/06",
+  "hour": 2,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "note": "west (559, -166), 4 days before 10923 came round",
+  "skip": "the G-band field (x 532-587) and the V map (x 437-517) do not overlap"
+ },
+ "r9_mar26": {
+  "day": "2007/03/26",
+  "hour": 15,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "note": "(-120, 157), seen at the east limb on 23 Mar",
+  "skip": "only 3 G-band frames at least 45 s apart in the hour"
+ },
+ "r9_dec06": {
+  "day": "2006/12/06",
+  "hour": 3,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 852.6,
+  "ycen": -164.0,
+  "line": "Fe I 6302",
+  "note": "the 30 Nov 2006 region at the west limb (853, -164)"
+ },
+ "r9_dec27": {
+  "day": "2006/12/27",
+  "hour": 12,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -542.8,
+  "ycen": -90.5,
+  "line": "Fe I 6302",
+  "note": "(-543, -91)"
+ },
+ "r9_may22": {
+  "day": "2007/05/22",
+  "hour": 15,
+  "kind": "FGSIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 636.3,
+  "ycen": 59.7,
+  "line": "Fe I 6302",
+  "note": "(636, 60), shutterless V strip",
+  "skip": "shutterless V strip: registration weak (z 5.2) and no candidate labelled magnetic"
+ },
+ "r9_sep30": {
+  "day": "2007/09/30",
+  "hour": 5,
+  "kind": "FGIV",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   512,
+   0
+  ],
+  "xcen": 158.1,
+  "ycen": -75.6,
+  "line": "Na I 5896",
+  "note": "(158, -76), Na D V; pores and plage (46 % of the field above 5 sigma)"
  }
 }

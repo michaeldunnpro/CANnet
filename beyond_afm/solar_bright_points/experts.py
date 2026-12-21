@@ -287,7 +287,12 @@ def summarise(R):
 
 
 REGION = {"2007-02-27": "10944", "2007-03-01": "10944", "2007-03-02": "10944",
-          "2006-11-10": "10923", "2006-11-16": "10923"}  # days that share a sunspot region
+          "2006-11-10": "10923", "2006-11-16": "10923",
+          # 27 Jan (east limb) would rotate to within about 6 degrees of the 1 Feb field: kept together
+          "2007-01-27": "jan27_feb01", "2007-02-01": "jan27_feb01",
+          "2006-11-30": "nov30_06", "2006-12-06": "nov30_06",  # the same region at the west limb
+          # the 27 Dec field rotates to within ~30" of the 1 Jan quiet field: kept together to be safe
+          "2006-12-27": "dec27_jan01", "2007-01-01": "dec27_jan01"}  # days that share a sunspot region
 
 
 def load_cached(nm):

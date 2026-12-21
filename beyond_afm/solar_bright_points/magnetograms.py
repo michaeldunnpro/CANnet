@@ -70,9 +70,12 @@ def _v_sigma(f):
     level (scattered sunspot light, the unipolar moat field), over the smoothed pixel noise."""
     from astropy.io import fits
     d = fits.getdata(f).astype(np.float32)
-    I, V = d[0], d[1]
-    if np.mean(I > 0.5 * np.median(I[I > 0])) > 0.9:  # shuttered I and V: use V / I
-        V = V / np.maximum(I, 0.5 * np.median(I))
+    if d.ndim == 2:  # FGMG magnetogram: already V / I
+        V = d
+    else:
+        I, V = d[0], d[1]
+        if np.mean(I > 0.5 * np.median(I[I > 0])) > 0.9:  # shuttered I and V: use V / I
+            V = V / np.maximum(I, 0.5 * np.median(I))
     hp = V - ndimage.median_filter(V, 5)
     noise = 1.4826 * np.median(np.abs(hp - np.median(hp)))
     small = ndimage.zoom(V, 0.25, order=1)
