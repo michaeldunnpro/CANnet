@@ -103,7 +103,47 @@ def labels_one(nm):
     return nm, same
 
 
+def labels_nobg(nm):
+    """Round 11 check: the base label from V with ONE zero level per map (magnetograms._v_sigma with
+    subtract_large=False) instead of minus the local large-scale level, which can eat one-signed plage field."""
+    from astropy.io import fits
+    from real_backgrounds import DATA, load_set
+    import magnetograms as MG
+    role = MR.SETS[nm][0]
+    z = np.load(MR.OUT / f"{nm}.npz")
+    pts, fr = z["pts"], z["frame"]
+    keep = np.zeros(len(fr), bool)
+    for t in np.unique(fr):
+        i = np.nonzero(fr == t)[0]
+        keep[i[np.argsort(-pts[i, 2])[:EX.TOP]]] = True
+    pts, fr = pts[keep], fr[keep]
+    vz = np.load(DATA / role / "v_on_g.npz")
+    off = tuple(vz["off_arcsec"])
+    G, CA, qm, times, shifts = load_set(role, with_shifts=True)
+    gs = sorted((DATA / role / "g").glob("*.fits"))
+    vs = sorted((DATA / role / "v").glob("*.fits"))
+    disc = np.hypot(*np.mgrid[-2:3, -2:3]) <= 2
+    vm = np.zeros(len(fr), np.float32)
+    for t in np.unique(fr):
+        v = min(vs, key=lambda v: abs(MG.tsec(v.name) - MG.tsec(gs[t].name)))
+        V = np.abs(MG.v_on_g(gs[t], v, G[0].shape, shifts[t], off, subtract_large=False))
+        i = np.nonzero(fr == t)[0]
+        vm[i] = ndimage.grey_dilation(np.nan_to_num(V), footprint=disc)[pts[i, 0].astype(int), pts[i, 1].astype(int)]
+    pos, neg = thresholds(nm, 1.0, False)
+    y = np.where(vm >= pos, 1, np.where(vm < neg, 0, -1)).astype(np.int8)
+    LAB.mkdir(parents=True, exist_ok=True)
+    np.save(LAB / f"nobg_{nm}.npy", y)
+    base = np.load(LAB / f"base_{nm}.npy")
+    print(f"{nm}: magnetic share base {np.mean(base == 1):.2f} -> nobg {np.mean(y == 1):.2f}; "
+          f"base 'not' turned magnetic {np.mean(y[base == 0] == 1):.3f}, base magnetic turned not {np.mean(y[base == 1] == 0):.3f}", flush=True)
+
+
 def cmd_labels(a):
+    if a.nobg:
+        from multiprocessing import Pool
+        with Pool(a.jobs) as p:
+            p.map(labels_nobg, [s for s in R9.sets_all() if not s.startswith("sp_")])
+        return
     sets = R9.sets_all()
     from multiprocessing import Pool
     with Pool(a.jobs) as p:
@@ -379,12 +419,13 @@ def main(argv=None):
     p.add_argument("--cnn", default="")
     p.add_argument("--hour")
     p.add_argument("--full", default="cnnfull", help="score: tag of the all-hours CNN for hours the trees did not see")
-    p.add_argument("--labels", default="base", choices=VARIANTS)
+    p.add_argument("--labels", default="base", choices=VARIANTS + ("nobg",))
     p.add_argument("--extra", nargs="*", default=[])
     p.add_argument("--exclude", nargs="*", default=[])
     p.add_argument("--tag", default="r10")
     p.add_argument("--log", default="/tmp/checki2.log")
     p.add_argument("--jobs", type=int, default=3)
+    p.add_argument("--nobg", action="store_true", help="labels: the one-zero-level variant (round 11 check)")
     a = p.parse_args(argv)
     {"labels": cmd_labels, "offsets": cmd_offsets, "trees": cmd_trees, "nested": cmd_nested,
      "default": cmd_default, "score": cmd_score, "figdata": cmd_figdata, "daytable": cmd_daytable,

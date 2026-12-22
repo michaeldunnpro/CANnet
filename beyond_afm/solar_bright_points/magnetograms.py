@@ -65,7 +65,7 @@ def cmd_fetch(a):
               f"time gap median {np.median(gaps):.0f} s, max {max(gaps):.0f} s", flush=True)
 
 
-def _v_sigma(f):
+def _v_sigma(f, subtract_large=True):
     """Stokes V of one NFI file as a signal-to-noise map: V smoothed over 1 NFI px, minus its large-scale
     level (scattered sunspot light, the unipolar moat field), over the smoothed pixel noise."""
     from astropy.io import fits
@@ -86,7 +86,19 @@ def _v_sigma(f):
     large = ndimage.zoom(ndimage.median_filter(small, 11), np.array(V.shape) / small.shape, order=1)
     hp = V - ndimage.median_filter(V, 5)
     noise = 1.4826 * np.median(np.abs(hp - np.median(hp)))
+    if not subtract_large:  # round 11 check: one zero level for the map instead of the local large-scale level
+        Vs = ndimage.gaussian_filter(V, 1.0)
+        return (Vs - zero_level(Vs)) / (0.282 * noise)
     return (ndimage.gaussian_filter(V, 1.0) - large) / (0.282 * noise)  # 0.282: white noise after the 1-px smoothing
+
+
+def zero_level(p):
+    """Most common value: the middle of the narrowest interval that holds a fifth of the pixels (from the
+    magnetogram thread's pairs.py: in one-signed plage the median is not zero, the mode of the quiet part is)."""
+    q = np.sort(p[np.isfinite(p)].ravel())[::7]
+    k = len(q) // 5
+    i = int(np.argmin(q[k:] - q[:-k]))
+    return float(np.median(q[i:i + k]))
 
 
 def _pix_map(hg, hv, shape, off=(0.0, 0.0)):
@@ -98,14 +110,14 @@ def _pix_map(hg, hv, shape, off=(0.0, 0.0)):
             hv["CRPIX1"] - 1 + (x - hv["CRVAL1"]) / hv["CDELT1"])
 
 
-def v_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0)):
+def v_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0), subtract_large=True):
     """V/sigma on the CO-ALIGNED G-band grid of this frame (aligned = raw shifted by `shift`), NaN outside."""
     from astropy.io import fits
     hg, hv = fits.getheader(gfile), fits.getheader(vfile)
     rv, cv = _pix_map(hg, hv, shape, off)
     rv = ndimage.shift(rv, shift, order=1, mode="nearest")  # aligned(p) = raw(p - shift)
     cv = ndimage.shift(cv, shift, order=1, mode="nearest")
-    return ndimage.map_coordinates(_v_sigma(vfile), [rv, cv], order=1, mode="constant", cval=np.nan)
+    return ndimage.map_coordinates(_v_sigma(vfile, subtract_large), [rv, cv], order=1, mode="constant", cval=np.nan)
 
 
 def i_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0)):
