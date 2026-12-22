@@ -360,5 +360,125 @@
   "ycen": 435.1,
   "line": "Fe I 6302",
   "note": "north-west (708, 435); quiet Sun near the limb: |V| > 5 sigma on 0.1 % of the field"
+ },
+ "sp_dec07": {
+  "day": "2007/12/07",
+  "hour": 21,
+  "kind": "SP",
+  "sun": "active",
+  "n": 6,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -781.8,
+  "ycen": -139.8,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/12/07/SP3D/20071207_210105/20071207_210105.fits",
+  "slit_gap_s": [
+   95,
+   34,
+   25,
+   86,
+   145,
+   204
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20071207_210105;"
+ },
+ "sp_jan27": {
+  "day": "2007/01/27",
+  "hour": 19,
+  "kind": "SP",
+  "sun": "active",
+  "n": 6,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -854.9,
+  "ycen": -32.3,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/01/27/SP3D/20070127_194006/20070127_194006.fits",
+  "slit_gap_s": [
+   86,
+   32,
+   31,
+   87,
+   151,
+   205
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070127_194006;"
+ },
+ "sp_may15": {
+  "day": "2007/05/15",
+  "hour": 17,
+  "kind": "SP",
+  "sun": "active",
+  "n": 6,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 757.7,
+  "ycen": -144.4,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/05/15/SP3D/20070515_170140/20070515_170140.fits",
+  "slit_gap_s": [
+   143,
+   84,
+   23,
+   35,
+   96,
+   155
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070515_170140;"
+ },
+ "sp_dec26": {
+  "day": "2006/12/26",
+  "hour": 13,
+  "kind": "SP",
+  "sun": "active",
+  "n": 6,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -685.8,
+  "ycen": -95.1,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/12/26/SP3D/20061226_130005/20061226_130005.fits",
+  "slit_gap_s": [
+   130,
+   71,
+   10,
+   48,
+   109,
+   169
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061226_130005;"
+ },
+ "sp_dec17": {
+  "day": "2006/12/17",
+  "hour": 0,
+  "kind": "SP",
+  "sun": "active",
+  "n": 6,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 942.6,
+  "ycen": -121.9,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/12/17/SP3D/20061217_002528/20061217_002528.fits",
+  "slit_gap_s": [
+   623,
+   444,
+   264,
+   83,
+   96,
+   275
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061217_002528; east... west limb, mu 0.37"
  }
 }

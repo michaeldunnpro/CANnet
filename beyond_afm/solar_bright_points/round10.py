@@ -103,7 +103,47 @@ def labels_one(nm):
     return nm, same
 
 
+def labels_nobg(nm):
+    """Round 11 check: the base label from V with ONE zero level per map (magnetograms._v_sigma with
+    subtract_large=False) instead of minus the local large-scale level, which can eat one-signed plage field."""
+    from astropy.io import fits
+    from real_backgrounds import DATA, load_set
+    import magnetograms as MG
+    role = MR.SETS[nm][0]
+    z = np.load(MR.OUT / f"{nm}.npz")
+    pts, fr = z["pts"], z["frame"]
+    keep = np.zeros(len(fr), bool)
+    for t in np.unique(fr):
+        i = np.nonzero(fr == t)[0]
+        keep[i[np.argsort(-pts[i, 2])[:EX.TOP]]] = True
+    pts, fr = pts[keep], fr[keep]
+    vz = np.load(DATA / role / "v_on_g.npz")
+    off = tuple(vz["off_arcsec"])
+    G, CA, qm, times, shifts = load_set(role, with_shifts=True)
+    gs = sorted((DATA / role / "g").glob("*.fits"))
+    vs = sorted((DATA / role / "v").glob("*.fits"))
+    disc = np.hypot(*np.mgrid[-2:3, -2:3]) <= 2
+    vm = np.zeros(len(fr), np.float32)
+    for t in np.unique(fr):
+        v = min(vs, key=lambda v: abs(MG.tsec(v.name) - MG.tsec(gs[t].name)))
+        V = np.abs(MG.v_on_g(gs[t], v, G[0].shape, shifts[t], off, subtract_large=False))
+        i = np.nonzero(fr == t)[0]
+        vm[i] = ndimage.grey_dilation(np.nan_to_num(V), footprint=disc)[pts[i, 0].astype(int), pts[i, 1].astype(int)]
+    pos, neg = thresholds(nm, 1.0, False)
+    y = np.where(vm >= pos, 1, np.where(vm < neg, 0, -1)).astype(np.int8)
+    LAB.mkdir(parents=True, exist_ok=True)
+    np.save(LAB / f"nobg_{nm}.npy", y)
+    base = np.load(LAB / f"base_{nm}.npy")
+    print(f"{nm}: magnetic share base {np.mean(base == 1):.2f} -> nobg {np.mean(y == 1):.2f}; "
+          f"base 'not' turned magnetic {np.mean(y[base == 0] == 1):.3f}, base magnetic turned not {np.mean(y[base == 1] == 0):.3f}", flush=True)
+
+
 def cmd_labels(a):
+    if a.nobg:
+        from multiprocessing import Pool
+        with Pool(a.jobs) as p:
+            p.map(labels_nobg, [s for s in R9.sets_all() if not s.startswith("sp_")])
+        return
     sets = R9.sets_all()
     from multiprocessing import Pool
     with Pool(a.jobs) as p:
@@ -142,12 +182,20 @@ FOLDS_JSON = EX.OUT / "r9" / "folds_big.json"
 NEST = OUT / "nest"
 
 
+def nest_dir(seed):
+    return NEST if seed == 0 else OUT / f"nest_s{seed}"
+
+
+NESTED = {"nest": (0,), "nest_s1": (1,), "nest01": (0, 1)}  # nested CNN features: seeds averaged
+
+
 def cmd_nested(a):
     """Nested CNN feature: for outer fold o, candidates of o get the outer net's score (trained without o);
     candidates of every other fold get the score of the inner net that held out o AND that fold's pair."""
     import glob
     folds = json.loads(FOLDS_JSON.read_text())
-    NEST.mkdir(parents=True, exist_ok=True)
+    dst = nest_dir(a.seed)
+    dst.mkdir(parents=True, exist_ok=True)
     nets = EX.OUT / "r9" / "nets"
     for o in range(len(folds)):
         acc = {}
@@ -169,7 +217,7 @@ def cmd_nested(a):
                 assert (idx[j, 1].astype(int) == F.frame.values).all()
                 acc[nm] = S["S"]["U"][j].astype(np.float32)
         for nm, v in acc.items():
-            np.save(NEST / f"o{o}_{nm}.npy", v)
+            np.save(dst / f"o{o}_{nm}.npy", v)
         print(f"outer fold {o}: nested scores for {len(acc)} hours", flush=True)
 
 
@@ -182,7 +230,7 @@ def outer_fold(g, A):
 
 
 def load_all(extra=(), labels="base", exclude=()):
-    A = R9.load_all([t for t in extra if t != "nest"])
+    A = R9.load_all([t for t in extra if t not in NESTED])
     A = A[~A.set.map(lambda s: any(s.startswith(p) for p in exclude))].reset_index(drop=True)
     A["y_old"] = A.y.values
     if labels != "base":
@@ -198,13 +246,13 @@ def load_all(extra=(), labels="base", exclude=()):
 def tree_one(args):
     g, extra, labels, exclude, tag = args
     A = load_all(extra, labels, exclude)
-    if "nest" in extra:
+    for t in [t for t in extra if t in NESTED]:
         o = outer_fold(g, A)
-        A["nest"] = np.nan
+        A[t] = np.nan
         for nm, i in A.groupby("set").indices.items():
-            f = NEST / f"o{o}_{nm}.npy"
-            if f.exists():
-                A.loc[A.index[i], "nest"] = np.load(f)
+            fs = [nest_dir(sd) / f"o{o}_{nm}.npy" for sd in NESTED[t]]
+            if all(f.exists() for f in fs):
+                A.loc[A.index[i], t] = np.mean([np.load(f) for f in fs], 0)
     base = EX.feats("hand+ctx", A)
     D, Tr = A[A.group == g].copy(), A[A.group != g].copy()
     Tr["y"] = Tr.y_new.values
@@ -276,7 +324,12 @@ def cmd_score(a):
     m = json.loads(R9.META.read_text())[a.hour]
     F["mu"], F["vpix"] = m["mu"], m["vpix"]
     if M["cnn"]:
-        F[M["cnn"]] = np.load(EX.OUT / "r9" / f"{M['cnn']}_{a.hour}.npy")
+        if a.hour in M["hours"] and a.hour not in M.get("full_scored", ()):  # a training hour: its out-of-fold score
+            F[M["cnn"]] = np.load(EX.OUT / "r9" / f"{M['cnn']}_{a.hour}.npy")
+        else:  # a new hour: the all-hours CNN (trunk_heads.py run --full), mean over its seeds
+            fs = sorted((EX.OUT / "r9").glob(f"{a.full}_s*_{a.hour}.npy"))
+            assert fs, f"no {a.full} score for {a.hour}: run trunk_heads.py run --full first"
+            F[M["cnn"]] = np.mean([np.load(f) for f in fs], 0)
     s = EX.gb_pred(M["models"], F[M["cols"]].values)
     np.save(OUT / f"default_{a.tag}_{a.hour}.npy", s.astype(np.float32))
     seen = " (an hour the model was trained on)" if a.hour in M["hours"] else ""
@@ -365,12 +418,14 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--cnn", default="")
     p.add_argument("--hour")
-    p.add_argument("--labels", default="base", choices=VARIANTS)
+    p.add_argument("--full", default="cnnfull", help="score: tag of the all-hours CNN for hours the trees did not see")
+    p.add_argument("--labels", default="base", choices=VARIANTS + ("nobg",))
     p.add_argument("--extra", nargs="*", default=[])
     p.add_argument("--exclude", nargs="*", default=[])
     p.add_argument("--tag", default="r10")
     p.add_argument("--log", default="/tmp/checki2.log")
     p.add_argument("--jobs", type=int, default=3)
+    p.add_argument("--nobg", action="store_true", help="labels: the one-zero-level variant (round 11 check)")
     a = p.parse_args(argv)
     {"labels": cmd_labels, "offsets": cmd_offsets, "trees": cmd_trees, "nested": cmd_nested,
      "default": cmd_default, "score": cmd_score, "figdata": cmd_figdata, "daytable": cmd_daytable,

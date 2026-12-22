@@ -442,3 +442,38 @@ the header model. 24 days: header +0.042 over the plain trees.
     python beyond_afm/solar_bright_points/round10.py default --tag hdr
     python beyond_afm/solar_bright_points/round10.py daytable --tag final --cnn cnnr_s01 --exclude r10_
     python beyond_afm/solar_bright_points/round10.py figdata --tag final --cnn cnnr_s01 --exclude r10_
+
+## Round 11: the CNN joins the default, limb hours from the Spectro-Polarimeter (2026-12-22)
+
+- `trunk_heads.py run --full --seed-list 0 1 --tag cnnfull`: one CNN on the 22 training hours, weights kept
+  (`experts/r9/nets/full_cnnfull_seed*.pt`); `--score-only` scores hours added later. `--exclude` (default
+  `r10_ sp_`) now keeps test hours out of fold and inner nets as well.
+- `sp_hours.py scan|width|fetch|remap`: Hinode SP level-2 (HAO) maps as label sources for limb hours. The V file
+  holds [continuum, V amplitude] resampled from the per-pixel coordinates, header NOISE = whole-map MAD.
+  `magnetograms.py register` registers SP hours by cross-correlating the continuum with the G band over +-40"
+  (SP pointing is off by 1 to 20"). Hours: sp_jan27, sp_dec07, sp_may15, sp_dec26, sp_dec17 (mu 0.22 to 0.71).
+- `round11.py unseen`: LoG, the all-hours CNN, and the round-10 defaults on the 7 hours no model saw.
+  `limbloo`: each new hour held out, trees trained on the 22 hours plus the other new hours.
+  `final`: THE DEFAULT, `r10/default_cnn29.pkl` (trees + header + CNN score, 29 hours).
+- `round10.py nested --seed 1` and `trees --extra nest nest_s1 nest01`: the nested CNN feature over two seeds.
+
+Result (p30). Unseen 7 hours: LoG 0.414, CNN alone 0.608, trees + header 0.652, + CNN 0.675 (+0.023, CI over
+hours -0.002 to +0.048, 5 of 7). New hours in training: +0.000 / +0.006. Nested two-seed CNN feature +0.013 over
+the header model (0.007 to 0.019), nested minus plain +0.002 (CI includes 0).
+
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/trunk_heads.py run --full --seed-list 0 1 --tag cnnfull
+    python beyond_afm/solar_bright_points/sp_hours.py scan 2006-11-01 2007-12-31 && python beyond_afm/solar_bright_points/sp_hours.py width
+    python beyond_afm/solar_bright_points/sp_hours.py fetch --role sp_jan27 --url <SP3D map url from sp_scan.csv>
+    python beyond_afm/solar_bright_points/magnetograms.py register --only sp_jan27
+    python beyond_afm/solar_bright_points/magnetic_rescore.py build --only sp_jan27
+    python beyond_afm/solar_bright_points/decide_more.py feats --only sp_jan27 && python beyond_afm/solar_bright_points/round9.py meta
+    python beyond_afm/solar_bright_points/trunk_heads.py run --full --score-only --seed-list 0 1 --tag cnnfull
+    python beyond_afm/solar_bright_points/round10.py default --exclude r10_ sp_ --tag hdr22
+    python beyond_afm/solar_bright_points/round10.py default --exclude r10_ sp_ --cnn cnnr_s01 --tag cnn22
+    python beyond_afm/solar_bright_points/round11.py unseen && python beyond_afm/solar_bright_points/round11.py limbloo
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/trunk_heads.py run --inner --jobs 4 --seed-list 1 --tag r9nest \
+        --folds-json out/beyond_afm/solar_real/experts/r9/folds_big.json
+    python beyond_afm/solar_bright_points/round10.py nested --src r9big --inner r9nest --seed 1
+    OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round10.py trees --extra cnnr_s0 cnnr_s1 cnnr_s01 nest nest_s1 nest01 \
+        --exclude r10_ sp_ --tag nest_s01 --jobs 4
+    python beyond_afm/solar_bright_points/round11.py final

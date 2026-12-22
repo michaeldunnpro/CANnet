@@ -105,10 +105,13 @@ def run_fold(args):
     import torch
     k, held, seed, tag, nets = args[:5]
     score_days = args[5] if len(args) > 5 else None  # inner jobs: score only the inner pair, not the outer fold
+    exclude = args[6] if len(args) > 6 else ()  # hour-name prefixes left out of training and scoring
     torch.set_num_threads(1)
     meta = json.loads(R9.META.read_text())
     TR, CTR, TE, CTE = [], [], [], []
     for nm in EN.sets_all():
+        if any(nm.startswith(p) for p in exclude):
+            continue
         F, C = EN.load_set(nm)
         F["mu"], F["vpix"] = meta[nm]["mu"], meta[nm]["vpix"]
         if F.day.iloc[0] in held:
@@ -193,12 +196,70 @@ def inner_jobs(folds, seed, tag):
     return jobs
 
 
+def run_full(args):
+    """Round 11: ONE single net trained on every hour (minus --exclude prefixes), weights kept, then every hour
+    scored with it. For deployment: the trees train on the out-of-fold scores; a new hour gets this net's score."""
+    import torch
+    seed, exclude, tag = args
+    torch.set_num_threads(1)
+    TR, CTR, used = [], [], []
+    for nm in EN.sets_all():
+        if any(nm.startswith(p) for p in exclude):
+            continue
+        F, C = EN.load_set(nm)
+        r = EN.train_rows(F)
+        TR.append(F[r])
+        CTR.append(C[r].astype(np.float32))
+        used.append(nm)
+    Tr, Ctr = pd.concat(TR, ignore_index=True), np.concatenate(CTR)
+    del CTR
+    net = EN.fit_net(Ctr, Tr.y.values, EX.day_weights(Tr.day.values), seed)
+    del Ctr
+    OUT.mkdir(parents=True, exist_ok=True)
+    torch.save(dict(state=net.state_dict(), hours=used, seed=seed, width=16), OUT / f"full_{tag}_seed{seed}.pt")
+    for nm in EN.sets_all():
+        F, C = EN.load_set(nm)
+        np.save(EX.OUT / "r9" / f"{tag}_s{seed}_{nm}.npy", EN.score16(net, C).astype(np.float32))
+    print(f"full net seed {seed}: trained on {len(used)} hours, scored {len(EN.sets_all())}", flush=True)
+    return seed
+
+
+def load_full(tag, seed):
+    """The saved all-hours net, ready for EN.score16."""
+    import torch
+    from cascade import SpotClassifier
+    d = torch.load(OUT / f"full_{tag}_seed{seed}.pt")
+    net = SpotClassifier(3, d["width"])
+    net.load_state_dict(d["state"])
+    return net.eval()
+
+
+def score_full(tag, seeds):
+    """Score every hour that has no score yet with the saved all-hours nets (new hours after training)."""
+    for seed in seeds:
+        net, n = load_full(tag, seed), 0
+        for nm in EN.sets_all():
+            f = EX.OUT / "r9" / f"{tag}_s{seed}_{nm}.npy"
+            if not f.exists():
+                np.save(f, EN.score16(net, EN.load_set(nm)[1]).astype(np.float32))
+                n += 1
+        print(f"full net {tag} seed {seed}: scored {n} new hours", flush=True)
+
+
 def cmd_run(a):
+    if a.full and a.score_only:
+        return score_full(a.tag, a.seed_list)
+    if a.full:
+        from multiprocessing import get_context
+        with get_context("spawn").Pool(len(a.seed_list)) as p:
+            p.map(run_full, [(s, tuple(a.exclude), a.tag) for s in a.seed_list])
+        return
     folds = json.loads(Path(a.folds_json).read_text()) if a.folds_json else EN.FOLDS
     if a.inner:
         jobs = sum((inner_jobs(folds, s, a.tag) for s in a.seed_list), [])
     else:
         jobs = [(k, folds[k], s, a.tag, tuple(a.nets)) for s in a.seed_list for k in (a.folds or range(len(folds)))]
+    jobs = [tuple(j[:5]) + ((j[5] if len(j) > 5 else None), tuple(a.exclude)) for j in jobs]
     if a.jobs > 1:
         from multiprocessing import get_context
         with get_context("spawn").Pool(a.jobs) as p:
@@ -225,6 +286,10 @@ def main(argv=None):
     p.add_argument("--tag", default="r9")
     p.add_argument("--nets", nargs="*", default=["U", "heads", "heads2", "umeta"])
     p.add_argument("--inner", action="store_true")
+    p.add_argument("--full", action="store_true", help="one net on every hour, weights saved (round 11)")
+    p.add_argument("--exclude", nargs="*", default=["r10_", "sp_"],
+                   help="hour-name prefixes kept out of every net (round-10 hours and SP limb hours are test hours)")
+    p.add_argument("--score-only", action="store_true", help="with --full: only score hours not yet scored")
     a = p.parse_args(argv)
     if a.cmd == "run":
         cmd_run(a)
