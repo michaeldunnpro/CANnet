@@ -17,6 +17,7 @@ region with all its days, or one quiet day), and six folds hold out whole groups
   settings).
 - `sp_scale.py scan | fetch | fit | shutterless | factors`: the scale in use, one factor per hour (`scale.json`), from
   SP and NFI maps of the same place within 200 s of each other. `common.load` applies it.
+- `calcium.py fetch | build`: Ca II H images on the same grid. `region_net.py`: the nets that use them, and tiled prediction.
 - `error_split.py`: how much of the strength error is one factor per hour, and how much is local.
 - `extra_hours.py fetch | register`: training-only hours (`hours_extra.json`) whose target is an SP map: near-limb,
   plage and sunspot regions. Never used in a fold that holds out the same region.
@@ -143,7 +144,7 @@ Typical factor off, strongest 5 %, as above:
   the SP targets about 20 % too weak. Not changed, because it was noticed after seeing the test scores.
 - Dropped: 13 and 15 Nov 2006 (sunspot fills the frame) and six hours with G frames minutes apart or off the SP map.
 
-## Scale that follows the date (2026-12-22, `unet_scale_s0`, the current version)
+## Scale that follows the date (2026-12-22, `unet_scale_s0`)
 
 The filter magnetograph (NFI) is not steady. Compared with SP maps whose slit crossed within 200 s of the NFI frame
 (`sp_scale.py`, 37 rasters at the usual setting), the same field gave about half the V in May 2007 that it gave in early
@@ -183,6 +184,39 @@ of the measured strength. With each hour's one best factor given, 69 % are; a se
 the largest part is one missing factor per region, and the rest is spread over single places. Simple frame-wide
 brightness statistics (contrast, sharpness, spot cover, mu) follow that factor only weakly (rank correlation at most
 0.26 over 22 hours). Whether the G band holds it at all is open.
+
+## Whole-frame factor, tiles, and the Ca II H line (2026-12-22, `calcium_s0/s1`, the current version)
+
+All on the date-corrected scale, 22 unseen test hours; "two runs" is the mean of two trainings' maps:
+
+| | strength, typical factor off | hours within 1.5x | mean abs. error (hours) | correlation at 1 arcsec (hours) |
+|---|---|---|---|---|
+| `unet_scale_s0`, as above | 1.38 | 18 | 0.218 | 0.802 |
+| the same net predicting in tiles, run 1 / run 2 / two runs | 1.32 / 1.39 / 1.33 | 19 / 18 / 18 | 0.197 / 0.193 / 0.192 | 0.804 / 0.801 / 0.810 |
+| `region`: one factor read from the whole frame, run 1 | 1.32 | 18 | 0.197 | 0.807 |
+| **`calcium`: G band + Ca II H, run 1 / run 2 / two runs** | 1.26 / 1.24 / 1.25 | 20 / 20 / 20 | 0.179 / 0.183 / 0.179 | 0.823 / 0.818 / 0.825 |
+| second magnetogram | 1.12 | 22 | 0.090 | 0.883 |
+
+- **Tiles.** GroupNorm normalizes over whatever the net is shown: 14 arcsec in training, the whole frame in prediction.
+  Predicting in overlapping training-sized tiles needs no retraining (`region_net.py tiled`).
+- **Whole-frame factor: no consistent gain.** It settles within about 20 % of 1 on every unseen hour, also where 1.6x is missing.
+  Run 1 equals the plain net; run 2 (14 hours, folds 0, 3, 4, 5) is 1.30x against 1.46x, mostly from nearly field-free hours.
+- **Ca II H helps.** `calcium.py` fetches the frame nearest in time (20 of 22 test hours, 13 of 14 extra hours) and lines it
+  up with the G band; the offset is (-6, -2) pixels within 2 for nearly every hour. Two runs against two runs, both in tiles, regions resampled:
+  correlation +0.013 (0.006 to 0.022), average precision +0.028 (0.015 to 0.040), mean absolute error -0.011
+  (-0.022 to -0.001), squared log strength error -0.025 (-0.047 to -0.006). Each run alone gains in correlation too.
+- Plage: 27 Dec 2006 0.60 to 0.69 (0.51 before tiles), 1 Feb 2007 0.64 to 0.73 (0.55), 30 Nov 2006 0.80 to 0.93 (0.70).
+  Still low: sunspot surroundings on 6 Jan 2007 (0.58).
+- Places within 1.5x of the measured strength (`error_split.py`, median hour): 40 % to 57 %; second magnetogram 94 %.
+- **The 7 extra hours agree only in part**: correlation 0.844 to 0.853, strength 1.25x to 1.28x (no gain).
+- Inside dark umbrae the calcium net can leave false weak patches (6 Jan 2007). Spots are outside every score here.
+- `calcium` also has a milder contrast jitter and a summed-strength loss. `region` has both too and did not gain, so the gain is
+  from the calcium image. A net trained with those two and nothing else was not run.
+
+    python $S/calcium.py fetch && python $S/calcium.py build
+    python $S/region_net.py train --arm calcium --folds 0 1 2 3 4 5 --seed 0      # and --seed 1; about 23 min a fold
+    python $S/region_net.py tiled --tag _scale --folds 0 1 2 3 4 5 --seed 0
+    python $S/evaluate.py score --tag _v5 --arms unet_scale_tiled_mean region_s0 calcium_s0 calcium_s1 calcium_mean
 
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
