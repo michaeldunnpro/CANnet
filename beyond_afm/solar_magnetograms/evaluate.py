@@ -1,0 +1,160 @@
+"""Score predicted |V| maps on regions no model saw in training.
+
+    python beyond_afm/solar_magnetograms/evaluate.py bright            # the brightness-only baseline maps
+    python beyond_afm/solar_magnetograms/evaluate.py score             # -> out/.../scores.csv and summary.csv
+
+Every score is taken per frame outside sunspots, averaged per hour, then per region; the intervals resample
+regions (a bootstrap over the independent groups). Rows besides the predictors:
+
+  repeat   the magnetogram of another frame of the same hour, as if it were a prediction: what a second
+           measurement a few minutes later would score. Not a strict ceiling (the field moves), but a scale.
+  turned   the best net's map turned by 180 degrees: what the right texture in the wrong place scores.
+"""
+import argparse
+import sys
+from multiprocessing import Pool
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import ndimage
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import common as C  # noqa: E402
+
+BLURS = (3.0, 6.5, 9.0, 13.0, 18.0, 25.0)
+
+
+def bright(g):
+    """Bright-point-scale brightness of the middle frame on the map grid (as magnetograms.small_scale)."""
+    b = np.clip(ndimage.gaussian_filter(g, 1.5) - ndimage.gaussian_filter(g, 6.0), 0, None)
+    h, w = b.shape
+    return b.reshape(h // 2, 2, w // 2, 2).mean((1, 3))
+
+
+def _bright_hour(h):
+    d = C.load(h)
+    B = np.stack([bright(g[1]) for g in d["g"]])
+    M = d["ok"] & ~d["spot"]
+    rng = np.random.default_rng(0)
+    i = rng.choice(np.flatnonzero(M), 20000)
+    y = C.to_y(np.abs(d["v"])).ravel()[i]
+    return h, B, {s: np.stack([ndimage.gaussian_filter(b, s) for b in B]).ravel()[i] for s in BLURS}, y
+
+
+def cmd_bright(a):
+    """Isotonic fit of asinh|V| on the blurred small-scale brightness, blur chosen on the training folds."""
+    from sklearn.isotonic import IsotonicRegression
+    with Pool(a.jobs) as p:
+        R = {r[0]: r[1:] for r in p.map(_bright_hour, C.hours(), chunksize=1)}
+    F = C.folds()
+    (C.OUT / "bright").mkdir(parents=True, exist_ok=True)
+    for o, held in enumerate(F):
+        tr = [h for j, f in enumerate(F) if j != o for h in f]
+        s = max(BLURS, key=lambda s: np.mean([C.corr(R[h][1][s], R[h][2]) for h in tr]))
+        m = IsotonicRegression(out_of_bounds="clip").fit(np.concatenate([R[h][1][s] for h in tr]),
+                                                         np.concatenate([R[h][2] for h in tr]))
+        for h in held:
+            p = np.stack([m.predict(ndimage.gaussian_filter(b, s).ravel()).reshape(b.shape) for b in R[h][0]])
+            np.savez(C.OUT / "bright" / f"{h}.npz", p=C.from_y(p).astype(np.float16))
+        print(f"fold {o}: blur {s}", flush=True)
+
+
+def maps(arm, h, o):
+    """The |V| map (and polarity) of one arm for a held-out hour; None if it has not been made."""
+    if arm == "spots":
+        f = C.OUT / "spots" / f"outer{o}" / f"{h}.npy"
+        return (np.load(f).astype(np.float32), None) if f.exists() else None
+    if arm.endswith("_mean"):  # seeds averaged
+        P = [maps(f.name, h, o) for f in sorted(C.OUT.glob(arm[:-5] + "_s[0-9]"))]
+        P = [q for q in P if q]
+        return (C.from_y(np.mean([C.to_y(q[0]) for q in P], 0)), P[0][1]) if len(P) > 1 else None
+    f = C.OUT / arm / f"{h}.npz"
+    if not f.exists():
+        return None
+    z = np.load(f)
+    return z["p"].astype(np.float32), (z["pol"].astype(np.float32) if "pol" in z.files else None)
+
+
+def polarity(p, pol, v, m):
+    """Field-weighted share of strong-field pixels with the right sign, given the best single sign flip per
+    frame: the net's polarity map, and calling the whole frame one polarity."""
+    k = m & (np.abs(v) >= C.STRONG)
+    if k.sum() < 200:
+        return {}
+    w, s = np.abs(v[k]), np.sign(v[k])
+    share = lambda q: 0.5 + 0.5 * abs(float((w * s * np.sign(q)).sum() / w.sum()))  # noqa: E731
+    q = pol[k]
+    signed = p * pol
+    e = np.sign((v[m] * signed[m]).sum())
+    return dict(pol_net=share(q), pol_one=share(np.ones_like(q)), r_signed=C.corr(e * C.to_y(signed[m]), C.to_y(v[m])))
+
+
+def one(args):
+    h, o, arms = args
+    d = C.load(h)
+    rows = []
+    n = len(d["v"])
+    for i in range(n):
+        ok, spot, v = d["ok"][i], d["spot"], d["v"][i]
+        base = dict(hour=h, group=d["meta"]["group"], fold=o, frame=int(d["frames"][i]), mu=d["meta"]["mu"], nad=d["meta"]["nad"])
+        if n > 1:
+            j = i + 1 if i + 1 < n else i - 1
+            rows.append(dict(base, arm="repeat", **C.score_frame(np.abs(d["v"][j]), v, ok & d["ok"][j], spot)))
+        for arm in arms:
+            M = maps(arm, h, o)
+            if M is None:
+                continue
+            r = C.score_frame(M[0][i], v, ok, spot)
+            if M[1] is not None:
+                r.update(polarity(M[0][i], M[1][i], v, ok & ~spot))
+            rows.append(dict(base, arm=arm, **r))
+            if arm == arms[-1]:
+                rows.append(dict(base, arm="turned", **C.score_frame(M[0][i][::-1, ::-1].copy(), v, ok, spot)))
+    return rows
+
+
+def ci(x, n=4000):
+    x = np.asarray(x, float)
+    x = x[np.isfinite(x)]
+    b = np.random.default_rng(0).choice(x, (n, len(x))).mean(1)
+    return x.mean(), *np.percentile(b, [2.5, 97.5])
+
+
+def cmd_score(a):
+    F = C.folds()
+    with Pool(a.jobs) as p:
+        R = p.map(one, [(h, o, a.arms) for o, f in enumerate(F) for h in f], chunksize=1)
+    T = pd.DataFrame([r for q in R for r in q])
+    T.to_csv(C.OUT / "scores.csv", index=False)
+    num = [c for c in T.columns if c not in ("hour", "group", "fold", "frame", "arm")]
+    H = T.groupby(["arm", "group", "hour"])[num].mean().reset_index()
+    H.to_csv(C.OUT / "scores_hour.csv", index=False)
+    G = H.groupby(["arm", "group"])[num].mean().reset_index()
+    show = ["r_px", "r_05", "r_1", "r_3", "ap", "dice", "top", "flux_ratio", "false_strong", "strong", "r_px_all", "pol_net", "pol_one", "r_signed"]
+    S = pd.DataFrame([dict(arm=arm, groups=len(g), **{c: "%.3f [%.3f, %.3f]" % ci(g[c]) for c in show if c in g and g[c].notna().any()})
+                      for arm, g in G.groupby("arm")]).set_index("arm").reindex([*a.arms, "turned", "repeat"])
+    S.to_csv(C.OUT / "summary.csv")
+    pd.set_option("display.width", 250, "display.max_columns", 30)
+    print(S.T.to_string())
+    print("\nr_1 (1 arcsec) per hour")
+    print(H.pivot_table(index=["group", "hour"], columns="arm", values="r_1").round(2).to_string())
+    P = G.pivot(index="group", columns="arm")
+    for x, y in (("unet_s0", "bright"), ("unet_s0", "spots"), ("hybrid_s0", "unet_s0")):
+        for c in ("r_px", "r_1", "ap", "top"):
+            if (c, x) in P and (c, y) in P:
+                print(f"{x} - {y}, {c}: %.3f [%.3f, %.3f]" % ci(P[c][x] - P[c][y]))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("cmd", choices=["bright", "score"])
+    p.add_argument("--arms", nargs="+", default=["bright", "spots", "unet_s0", "hybrid_s0"])
+    p.add_argument("--jobs", type=int, default=3)
+    a = p.parse_args()
+    {"bright": cmd_bright, "score": cmd_score}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()
