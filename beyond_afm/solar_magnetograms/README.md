@@ -185,7 +185,7 @@ the largest part is one missing factor per region, and the rest is spread over s
 brightness statistics (contrast, sharpness, spot cover, mu) follow that factor only weakly (rank correlation at most
 0.26 over 22 hours). Whether the G band holds it at all is open.
 
-## Whole-frame factor, tiles, and the Ca II H line (2026-12-22, `calcium_s0/s1`, the current version)
+## Whole-frame factor, tiles, and the Ca II H line (2026-12-22, `calcium_s0/s1/s2`, the current version)
 
 All on the date-corrected scale, 22 unseen test hours; "two runs" is the mean of two trainings' maps:
 
@@ -217,6 +217,22 @@ All on the date-corrected scale, 22 unseen test hours; "two runs" is the mean of
     python $S/region_net.py train --arm calcium --folds 0 1 2 3 4 5 --seed 0      # and --seed 1; about 23 min a fold
     python $S/region_net.py tiled --tag _scale --folds 0 1 2 3 4 5 --seed 0
     python $S/evaluate.py score --tag _v5 --arms unet_scale_tiled_mean region_s0 calcium_s0 calcium_s1 calcium_mean
+
+## Several Ca II H images instead of one (2026-12-22, `calmean`; not adopted)
+
+`calcium.py more` adds up to four Ca II H frames within 3 minutes of each G frame (none on 23 Apr 2007), `average` lines them
+up and takes the mean. By itself the mean follows |V| better than one frame in all 19 test hours that have more frames
+(correlation at 1 arcsec, e.g. 1 Feb 2007 0.84 to 0.88, 10 Sep 2007 0.47 to 0.65). As an extra input the U-Net gains nothing:
+
+| 22 test hours | strength, typical factor off | mean abs. error | correlation at 1 arcsec |
+|---|---|---|---|
+| `calcium` runs 1, 2, 3 | 1.26, 1.24, 1.22 | 0.179, 0.183, 0.173 | 0.823, 0.818, 0.822 |
+| `calmean` runs 1, 2 | 1.26, 1.25 | 0.183, 0.181 | 0.820, 0.820 |
+| `calcium`, mean of three runs (**the current version**) | 1.22, 21 hours within 1.5x | 0.175 | 0.829 |
+
+- The third `calcium` run confirms the gain over G band alone (1.32, 1.39). The 7 extra hours still show none in strength (1.28x).
+- Three quiet hours are already at the level of a second magnetogram (1 Jan 0.910 against 0.911, 8 Feb, 16 Apr 2007); what is left
+  is in plage and around sunspots (27 Dec 2006 0.70, 6 Jan 2007 0.61, 1 Feb 2007 0.74, 27 Feb 2007 1.29).
 
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007

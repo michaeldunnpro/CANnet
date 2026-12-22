@@ -159,7 +159,7 @@ def cmd_score(a):
                  ("unet_scale_s0", "unet_more_s0"), ("unet_scale_s0:mean", "unet_scale_s0"), ("unet_scale_s0+gain", "unet_scale_s0"),
                  ("unet_scale_s0+gain", "unet_more_s0+gain"), ("unet_scale_s1", "unet_more_s1"),
                  *((f"{x}_s{k}", f"{y}_s{k}") for k in (0, 1) for x, y in (("unet_scale_tiled", "unet_scale"), ("region", "unet_scale_tiled"), ("calcium", "unet_scale_tiled"), ("calcium", "region"))),
-                 ("unet_scale_tiled_mean", "unet_scale_mean"), ("region_mean", "unet_scale_tiled_mean"), ("calcium_mean", "unet_scale_tiled_mean"), ("calcium_mean", "region_mean")):
+                 ("unet_scale_tiled_mean", "unet_scale_mean"), ("region_mean", "unet_scale_tiled_mean"), ("calcium_mean", "unet_scale_tiled_mean"), ("calcium_mean", "region_mean"), ("calmean_s0", "calcium_s0"), ("calmean_s1", "calcium_s1"), ("calmean_mean", "calcium_mean")):
         for c in ("r_px", "r_1", "ap", "top", "dice", "mae"):
             if (c, x) in P and (c, y) in P:
                 print(f"{x} - {y}, {c}: %.3f [%.3f, %.3f]" % ci(P[c][x] - P[c][y]))
