@@ -141,11 +141,11 @@ def cmd_score(a):
     print(S.T.to_string())
     print("\nr_1 (1 arcsec) per hour")
     print(H.pivot_table(index=["group", "hour"], columns="arm", values="r_1").round(2).to_string())
-    print("\nstrength: predicted / measured per region, geometric mean, typical factor off (exp of the rms log), and share within a factor 1.5")
+    print("\nstrength: predicted / measured per HOUR (averaging a region's hours would let a high and a low one cancel), geometric mean, typical factor off (exp of the rms log), and hours within a factor 1.5")
     for c in ("flux_ratio", "strong_ratio"):
-        for arm, g in G.groupby("arm"):
+        for arm, g in H.groupby("arm"):
             q = np.log(g[c].dropna())
-            print(f"  {c:13s} {arm:22s} mean {np.exp(q.mean()):.2f}  off by {np.exp(np.sqrt((q ** 2).mean())):.2f}x  range {np.exp(q.min()):.2f}-{np.exp(q.max()):.2f}  within 1.5x {(abs(q) < np.log(1.5)).mean():.2f}")
+            print(f"  {c:13s} {arm:22s} mean {np.exp(q.mean()):.2f}  off by {np.exp(np.sqrt((q ** 2).mean())):.2f}x  range {np.exp(q.min()):.2f}-{np.exp(q.max()):.2f}  within 1.5x {(abs(q) < np.log(1.5)).sum()} of {len(q)}")
     print(H.pivot_table(index=["group", "hour"], columns="arm", values="strong_ratio").round(2).to_string())
     P = G.pivot(index="group", columns="arm")
     for x, y in (("unet_s0", "bright"), ("unet_s0", "spots"), ("hybrid_s0", "unet_s0"), ("unet_cal_s0", "unet_s0"),
