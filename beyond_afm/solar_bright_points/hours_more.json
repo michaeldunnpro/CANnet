@@ -346,21 +346,6 @@
   "note": "NOAA 10923 a day after 10 Nov (-607, -111)",
   "skip": "the G-band field and the V map do not overlap (V covers under 10 % of every frame)"
  },
- "r10_apr23": {
-  "day": "2007/04/23",
-  "hour": 14,
-  "kind": "FGIV",
-  "sun": "quiet",
-  "n": 8,
-  "window": [
-   1024,
-   1024
-  ],
-  "xcen": 707.6,
-  "ycen": 435.1,
-  "line": "Fe I 6302",
-  "note": "north-west (708, 435); quiet Sun near the limb: |V| > 5 sigma on 0.1 % of the field"
- },
  "sp_dec07": {
   "day": "2007/12/07",
   "hour": 21,
@@ -480,5 +465,29 @@
    275
   ],
   "note": "SP level-2 V amplitude as the label, raster 20061217_002528; east... west limb, mu 0.37"
+ },
+ "sp_dec06": {
+  "day": "2007/12/06",
+  "hour": 18,
+  "kind": "SP",
+  "sun": "active",
+  "n": 6,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": -879.2,
+  "ycen": -126.1,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/12/06/SP3D/20071206_184505/20071206_184505.fits",
+  "slit_gap_s": [
+   131,
+   70,
+   9,
+   50,
+   109,
+   168
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20071206_184505; east limb, mu 0.37"
  }
 }

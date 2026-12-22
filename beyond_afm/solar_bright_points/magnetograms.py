@@ -65,7 +65,7 @@ def cmd_fetch(a):
               f"time gap median {np.median(gaps):.0f} s, max {max(gaps):.0f} s", flush=True)
 
 
-def _v_sigma(f, subtract_large=True):
+def _v_sigma(f, subtract_large=True, sp_like=False):
     """Stokes V of one NFI file as a signal-to-noise map: V smoothed over 1 NFI px, minus its large-scale
     level (scattered sunspot light, the unipolar moat field), over the smoothed pixel noise."""
     from astropy.io import fits
@@ -82,6 +82,16 @@ def _v_sigma(f, subtract_large=True):
         I, V = d[0], d[1]
         if np.mean(I > 0.5 * np.median(I[I > 0])) > 0.9:  # shuttered I and V: use V / I
             V = V / np.maximum(I, 0.5 * np.median(I))
+    if sp_like:  # round 12 check: the NFI label at the SP's pixel size (2x2 bins, ~0.32"), same pipeline
+        ny, nx = (V.shape[0] // 2) * 2, (V.shape[1] // 2) * 2
+        Vb = V[:ny, :nx].reshape(ny // 2, 2, nx // 2, 2).mean((1, 3))
+        small = ndimage.zoom(Vb, 0.25, order=1)
+        large = ndimage.zoom(ndimage.median_filter(small, 11), np.array(Vb.shape) / small.shape, order=1)
+        hp = Vb - ndimage.median_filter(Vb, 5)
+        noise = 1.4826 * np.median(np.abs(hp - np.median(hp)))
+        out = np.full(V.shape, np.nan, np.float32)
+        out[:ny, :nx] = ndimage.zoom((ndimage.gaussian_filter(Vb, 1.0) - large) / (0.282 * noise), 2, order=1)[:ny, :nx]
+        return out
     small = ndimage.zoom(V, 0.25, order=1)
     large = ndimage.zoom(ndimage.median_filter(small, 11), np.array(V.shape) / small.shape, order=1)
     hp = V - ndimage.median_filter(V, 5)
@@ -90,6 +100,17 @@ def _v_sigma(f, subtract_large=True):
         Vs = ndimage.gaussian_filter(V, 1.0)
         return (Vs - zero_level(Vs)) / (0.282 * noise)
     return (ndimage.gaussian_filter(V, 1.0) - large) / (0.282 * noise)  # 0.282: white noise after the 1-px smoothing
+
+
+def clipped_noise(x, k=3.0, n=10):
+    """Noise of a map with strong field in part of it: the MAD, re-estimated on the pixels within k of it.
+    A plain whole-map MAD is inflated wherever much of the map is magnetic (plage, sunspots)."""
+    x = x[np.isfinite(x)]
+    m, sg = np.median(x), 1.4826 * np.median(np.abs(x - np.median(x)))
+    for _ in range(n):
+        q = x[np.abs(x - m) < k * sg]
+        m, sg = np.median(q), 1.4826 * np.median(np.abs(q - np.median(q)))
+    return float(sg)
 
 
 def zero_level(p):
@@ -110,14 +131,14 @@ def _pix_map(hg, hv, shape, off=(0.0, 0.0)):
             hv["CRPIX1"] - 1 + (x - hv["CRVAL1"]) / hv["CDELT1"])
 
 
-def v_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0), subtract_large=True):
+def v_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0), subtract_large=True, sp_like=False):
     """V/sigma on the CO-ALIGNED G-band grid of this frame (aligned = raw shifted by `shift`), NaN outside."""
     from astropy.io import fits
     hg, hv = fits.getheader(gfile), fits.getheader(vfile)
     rv, cv = _pix_map(hg, hv, shape, off)
     rv = ndimage.shift(rv, shift, order=1, mode="nearest")  # aligned(p) = raw(p - shift)
     cv = ndimage.shift(cv, shift, order=1, mode="nearest")
-    return ndimage.map_coordinates(_v_sigma(vfile, subtract_large), [rv, cv], order=1, mode="constant", cval=np.nan)
+    return ndimage.map_coordinates(_v_sigma(vfile, subtract_large, sp_like), [rv, cv], order=1, mode="constant", cval=np.nan)
 
 
 def i_on_g(gfile, vfile, shape, shift, off=(0.0, 0.0)):

@@ -33,7 +33,7 @@ import round9 as R9  # noqa: E402
 
 R10 = EX.OUT / "r10"
 OUT = EX.OUT / "r11"
-UNSEEN = ["r10_mar04", "r10_jan09", "sp_jan27", "sp_dec07", "sp_may15", "sp_dec26", "sp_dec17"]
+UNSEEN = ["r10_mar04", "r10_jan09", "sp_jan27", "sp_dec07", "sp_may15", "sp_dec26", "sp_dec17", "sp_dec06"]
 
 
 def score_hour(nm, tags, full="cnnfull"):
@@ -79,11 +79,12 @@ def cmd_unseen(a):
 
 
 def _loo_one(args):
-    h, cnn, hours, full = args
+    h, cnn, hours, full, pool = args
     import round10 as R10m
     A = all_hours(cnn, hours, full)  # unseen hours carry the all-hours net's score
     g = A.group[A.set == h].iloc[0]
-    D, Tr = A[A.set == h], A[A.group != g]
+    add = [x for x in hours if pool == "all" or (pool == "nfi" and not x.startswith("sp_"))]
+    D, Tr = A[A.set == h], A[(A.group != g) & (~A.set.isin(hours) | A.set.isin(add))]
     out = {}
     for arm, extra in (("hdr", []), ("cnn", [cnn])):
         cols = R10m.default_cols(A, extra[0] if extra else None)
@@ -117,21 +118,21 @@ def cmd_limbloo(a):
     from multiprocessing import get_context
     OUT.mkdir(parents=True, exist_ok=True)
     with get_context("spawn").Pool(a.jobs) as p:
-        res = p.map(_loo_one, [(h, a.cnn, tuple(a.hours), a.full) for h in a.hours])
+        res = p.map(_loo_one, [(h, a.cnn, tuple(a.hours), a.full, a.pool) for h in a.hours])
     rows = []
     for h, out, tr in res:
         F, S, m = score_hour(h, a.tags)
         for arm, s in out.items():
-            rows.append(dict(hour=h, mu=m["mu"], model=f"{arm}+unseen", n_train_hours=len(tr), **EX.metrics(F, s)))
+            rows.append(dict(hour=h, mu=m["mu"], model=f"{arm}+{a.pool}", n_train_hours=len(tr), **EX.metrics(F, s)))
         for k in a.tags:
             rows.append(dict(hour=h, mu=m["mu"], model=k, n_train_hours=22, **EX.metrics(F, S[k])))
     T = pd.DataFrame(rows)
-    T.to_csv(OUT / "limbloo.csv", index=False)
+    T.to_csv(OUT / f"limbloo_{a.pool}.csv", index=False)
     W = T.pivot(index="hour", columns="model", values="p30").loc[a.hours]
     print(W.round(3).to_string())
     print("mean p30:", W.mean().round(3).to_dict())
     rng = np.random.default_rng(0)
-    for k, base in (("hdr+unseen", a.tags[0]), ("cnn+unseen", a.tags[1]), ("cnn+unseen", "hdr+unseen")):
+    for k, base in ((f"hdr+{a.pool}", a.tags[0]), (f"cnn+{a.pool}", a.tags[1]), (f"cnn+{a.pool}", f"hdr+{a.pool}")):
         d = (W[k] - W[base]).values
         bs = [d[rng.integers(0, len(d), len(d))].mean() for _ in range(5000)]
         print(f"{k} - {base}: mean {d.mean():+.3f} (95% CI over hours {np.percentile(bs, 2.5):+.3f}..{np.percentile(bs, 97.5):+.3f}), "
@@ -150,6 +151,7 @@ def main(argv=None):
     q.add_argument("--cnn", default="cnnr_s01")
     q.add_argument("--full", default="cnnfull")
     q.add_argument("--jobs", type=int, default=2)
+    q.add_argument("--pool", default="all", choices=["all", "nfi"], help="which other unseen hours join training")
     q = sp.add_parser("final")
     q.add_argument("--hours", nargs="*", default=UNSEEN)
     q.add_argument("--cnn", default="cnnr_s01")

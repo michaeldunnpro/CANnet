@@ -477,3 +477,18 @@ the header model (0.007 to 0.019), nested minus plain +0.002 (CI includes 0).
     OMP_NUM_THREADS=1 python beyond_afm/solar_bright_points/round10.py trees --extra cnnr_s0 cnnr_s1 cnnr_s01 nest nest_s1 nest01 \
         --exclude r10_ sp_ --tag nest_s01 --jobs 4
     python beyond_afm/solar_bright_points/round11.py final
+
+## Round 12: train on NFI hours only, label resolution, one more limb hour (2026-12-22)
+
+- r10_apr23 (field-free) deleted with its derived files. New SP hour sp_dec06 (6 Dec 2007, mu 0.41), grouped with
+  sp_dec07 (`experts.REGION`). Two south-polar SP maps (23 Nov, 19 Dec 2007) had one G frame each and were dropped.
+- `round10.py labels --nobg --alt sp`: the NFI label after 2x2 binning (0.32", the SP pixel); `--alt agree`: the
+  base label only where it equals the one-zero-level label. `trees --labels agree` trains on it (no gain).
+- `round11.py limbloo --pool all|nfi`: held-out new hours with all other new hours, or only NFI ones, in training.
+- `trunk_heads.py run --full --tag cnnfull29 --exclude r10_apr23`: the all-hours net on 29 hours (kept as an option).
+- THE DEFAULT is now `r10/default_cnn24.pkl` (`round11.py final --hours r10_mar04 r10_jan09 --tag cnn24`): 24 NFI
+  hours; SP hours are test hours only.
+
+Result (p30, 8 new hours held out in turn): 22 hours 0.649 / 0.669 (header / + CNN); + all new hours 0.648 / 0.653;
++ NFI new hours only 0.645 / 0.678 (CNN over header +0.033, 0.018 to 0.051). At 0.32" labels every model gains 0.06
+to 0.13 and the header and CNN gains shrink to +0.008 and +0.005.
