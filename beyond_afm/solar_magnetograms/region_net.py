@@ -7,13 +7,14 @@ strength of a tile's strongest 5 % is right.
 
     --arm region   the factor comes from 6 tiles anywhere in the frame (training), from the whole frame (prediction)
     --arm calcium  no factor; the U-Net also gets the Ca II H image of calcium.py (hours without one: an empty channel)
+    --arm calmean  as calcium, plus the mean of up to five Ca II H images within 3 minutes (calcium.py more, average)
     --arm local    the twin: same network, same losses, but the factor comes from the tile itself
 
     python beyond_afm/solar_magnetograms/region_net.py train --arm region --folds 0 1 2 3 4 5 --seed 0
     python beyond_afm/solar_magnetograms/region_net.py tiled --tag _scale --folds 0 1 2 3 4 5 --seed 0    # nets.py's nets, same tiled prediction
 
 All predict in overlapping tiles of the training size: GroupNorm over a whole frame is not what the nets were trained with.
-Output: out/beyond_afm/solar_magnetograms/{region,local,calcium}_s<seed>/, and unet_scale_tiled_s<seed>/ for `tiled`.
+Output: out/beyond_afm/solar_magnetograms/{region,local,calcium,calmean}_s<seed>/, and unet_scale_tiled_s<seed>/ for `tiled`.
 """
 import argparse
 import sys
@@ -36,6 +37,7 @@ CAP = 0.8         # factors of 0.45 to 2.2, a bit more than the hours are off by
 PULL = 0.05       # pulls the log factor to 0, or it runs to the cap while the map makes up for it
 STRENGTH_W = 0.1  # weight of the summed-strength loss
 JITTER = 0.05     # contrast changes shared by all tiles of a frame; nets.py uses 0.85 to 1.2, which would hide the scene's contrast
+CALCIUM = ("calcium", "calmean")
 
 
 class RegionNet(nn.Module):
@@ -63,7 +65,7 @@ class RegionNet(nn.Module):
 def frames(h, o, arm):
     """load_hour; for `calcium` two more channels: log of the Ca II H brightness, and where there is one."""
     x, d = load_hour(h, "unet", o)
-    if arm != "calcium":
+    if arm not in CALCIUM:
         return x, d
     c, k = np.zeros((2, len(x), 1, *x.shape[2:]), np.float16)
     f = HERE.parent / "data" / "calcium" / f"{h}.npz"
@@ -71,7 +73,14 @@ def frames(h, o, arm):
         z = np.load(f)
         k[:, 0] = z["ok"]
         c[:, 0] = np.where(z["ok"], 2 * np.log(np.clip(z["ca"].astype(np.float32), 0.2, 10)), 0)
-    return np.concatenate([x, c, k], 1), d
+    if arm == "calcium":
+        return np.concatenate([x, c, k], 1), d
+    m = c.copy()  # one image only: that one
+    f = f.with_name(f"{h}_mean.npz")
+    if f.exists():
+        z = np.load(f)
+        m[:, 0] = np.where(z["ok"], 2 * np.log(np.clip(z["ca"].astype(np.float32), 0.2, 10)), 0)
+    return np.concatenate([x, c, k, m], 1), d
 
 
 def scaled(z, g):
@@ -107,7 +116,7 @@ def train(a, o):
                 f = next(q for q in range(len(x)) if len(pos[q]))
             r, c = pos[f][rng.integers(len(pos[f]))]
             k = rng.uniform(1 - JITTER, 1 + JITTER)
-            blind = a.arm == "calcium" and rng.random() < 0.15  # must also work without Ca II H
+            blind = a.arm in CALCIUM and rng.random() < 0.15  # must also work without Ca II H
 
             def cut(r, c):
                 q = x[f][:, r:r + TILE, c:c + TILE].astype(np.float32)
@@ -205,7 +214,7 @@ def tiled(a, o):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=["train", "tiled"])
-    p.add_argument("--arm", choices=["region", "local", "none", "calcium"], default="region")
+    p.add_argument("--arm", choices=["region", "local", "none", *CALCIUM], default="region")
     p.add_argument("--folds", type=int, nargs="+", required=True)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps", type=int, default=2000)
