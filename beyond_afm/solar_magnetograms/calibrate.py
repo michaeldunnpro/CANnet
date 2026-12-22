@@ -52,7 +52,7 @@ def _ls(url):
 
 
 def hours():
-    return sorted(q.parent.name for q in DATA.glob("*/v_on_g.npz"))
+    return sorted(q.parent.name for q in DATA.glob("*/v_on_g.npz") if not q.parent.name.startswith("sp_"))
 
 
 def cmd_fetch(a):
@@ -91,13 +91,15 @@ def one_pass(x, t0, t1, t):
     return slice(a, b), tm
 
 
-def regular(z, cols, box):
+def regular(z, cols, box, vamp=None):
     """SP flux density and continuum on a regular grid covering box (x0, x1, y0, y1). -> (B, continuum)"""
     from scipy.interpolate import LinearNDInterpolator
     L = {k: z[k][:, cols] for k in LAYERS}
     x, y = L["X_Coordinate"], L["Y_Coordinate"]
     # despite its name the layer is the MAGNETIC share of the light: 0.99 in sunspots, 0.36 in weak field (nov16)
     B = L["Field_Strength"] * np.cos(np.radians(L["Field_Inclination"])) * L["Stray_Light_Fill_Factor"]
+    if vamp is not None:
+        B = vamp[:, cols]
     c = L["Continuum_Intensity"]
     good = np.isfinite(B) & (x != 0) & (c > 0)
     c = c / np.percentile(c[good], 70)
@@ -130,7 +132,8 @@ def ncc(A, Ma, B, Mb, ky, kx, min_n):
     return r[np.ix_(ky, kx)]
 
 
-def fit_one(f):
+def fit_one(f, amp=False):
+    """k for one SP map: gauss per percent; with amp, StokesV_Magnitude (SP's own V, signed) units per percent."""
     from astropy.io import fits
     h = f.stem.split("__")[0]
     z = np.load(f)
@@ -153,7 +156,7 @@ def fit_one(f):
     pad = 30.0
     x0, y0 = (hv[f"CRVAL{q}"] + (1 - hv[f"CRPIX{q}"]) * hv[f"CDELT{q}"] for q in (1, 2))
     box = (x0 + rot - pad, x0 + rot + hv["NAXIS1"] * hv["CDELT1"] + pad, y0 - pad, y0 + hv["NAXIS2"] * hv["CDELT2"] + pad)
-    S = regular(z, cols, box)
+    S = regular(z, cols, box, np.load(f.parent / f"vamp_{out['sp']}.npy") if amp else None)
     if S is None:
         return dict(out, why="no overlap")
     b, cont = S
@@ -181,10 +184,33 @@ def fit_one(f):
     B, V2 = B - np.median(B[m]), V2 - np.median(V2[m])
     kk = B[m].std() / V2[m].std()
     for _ in range(8):  # strong in either map, on the common scale
-        q = m & (np.maximum(np.abs(B), kk * np.abs(V2)) > min(STRONG_G, np.percentile(np.abs(B[m]), 97)))
+        q = m & (np.maximum(np.abs(B), kk * np.abs(V2)) > min(np.inf if amp else STRONG_G, np.percentile(np.abs(B[m]), 97)))
         kk = float(np.sqrt((B[q] ** 2).sum() / (V2[q] ** 2).sum()))
     lo = float((B[q] * V2[q]).sum() / (V2[q] ** 2).sum())  # regression of B on V: too small by the noise and mismatch in V
-    return dict(out, r=round(c, 3), k=round(kk, 1), k_reg=round(lo, 1), n_strong=int(q.sum()))
+    return dict(out, r=round(c, 3), k=round(kk, 3 if amp else 1), k_reg=round(lo, 3 if amp else 1), n_strong=int(q.sum()))
+
+
+def cmd_amp(a):
+    """SP hours (sp_hours.py) carry SP's own V amplitude as the label: its size per percent of NFI V/I, from the
+    maps that also have a shuttered Fe I NFI frame."""
+    from multiprocessing import Pool
+    F = [f for f in sorted(SP.glob("*__*.npz")) if (SP / f"vamp_{f.stem.split('__')[1]}.npy").exists()]
+    with Pool(a.jobs) as p:
+        R = [r for r in p.starmap(fit_one, [(f, True) for f in F], chunksize=1)]
+    for r in R:
+        print(r, flush=True)
+    c = [r for r in R if r["r"] >= MIN_R and program(r["hour"]) == REF]
+    H = {}
+    for h in sorted({r["hour"] for r in c}):
+        q = [r for r in c if r["hour"] == h]
+        w = np.array([min(r["r"] ** 2 / (1 - r["r"] ** 2), W_MAX) for r in q])
+        H[h] = (float((w * np.log([r["k"] for r in q])).sum() / w.sum()), float(w.max()))
+    lk, w = np.array(list(H.values())).T
+    m = (w * lk).sum() / w.sum()
+    d = json.loads(OUT.read_text())
+    d["sp_amplitude"] = dict(units_per_percent=round(float(np.exp(m)), 4), hours=len(lk), scatter=round(float(np.exp(np.sqrt((w * (lk - m) ** 2).sum() / w.sum()))), 2), fits=R)
+    OUT.write_text(json.dumps(d, indent=1))
+    print({k: v for k, v in d["sp_amplitude"].items() if k != "fits"}, {h: round(float(np.exp(v[0])), 3) for h, v in H.items()})
 
 
 def program(h):
@@ -197,7 +223,7 @@ def program(h):
 def cmd_fit(a):
     from multiprocessing import Pool
     with Pool(a.jobs) as p:
-        R = p.map(fit_one, sorted(SP.glob("*.npz")), chunksize=1)
+        R = p.map(fit_one, sorted(SP.glob("*__*.npz")), chunksize=1)
     for r in R:
         r["program"] = program(r["hour"])
         print(r, flush=True)
@@ -226,12 +252,12 @@ def cmd_fit(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["fetch", "fit"])
+    p.add_argument("cmd", choices=["fetch", "fit", "amp"])
     p.add_argument("--only", nargs="*")
     p.add_argument("--n", type=int, default=2, help="fetch: maps per hour, nearest in time first")
     p.add_argument("--jobs", type=int, default=4)
     a = p.parse_args()
-    {"fetch": cmd_fetch, "fit": cmd_fit}[a.cmd](a)
+    {"fetch": cmd_fetch, "fit": cmd_fit, "amp": cmd_amp}[a.cmd](a)
 
 
 if __name__ == "__main__":

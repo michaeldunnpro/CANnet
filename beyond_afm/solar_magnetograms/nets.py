@@ -85,7 +85,7 @@ def tta(net, x, torch):
     return out / 4, pol, mean / 4
 
 
-def run(arm, o, steps, batch, base, seed, threads, tag=""):
+def run(arm, o, steps, batch, base, seed, threads, tag="", extra=False):
     import torch
     import torch.nn.functional as TF
     from model import UNet
@@ -94,6 +94,11 @@ def run(arm, o, steps, batch, base, seed, threads, tag=""):
     rng = np.random.default_rng(seed)
     F = C.folds()
     tr = [h for j, f in enumerate(F) if j != o for h in f]
+    if extra:  # training-only hours, never of a region that this fold holds out
+        out_g = {C.meta(h)["group"] for h in F[o]}
+        add = [h for h in C.extra_hours() if C.meta(h)["group"] not in out_g]
+        print(f"fold {o}: {len(tr)} + {len(add)} extra training hours: {add}", flush=True)
+        tr = tr + add
     grp = [C.meta(h)["group"] for h in tr]
     # every region weighs the same, and so do the hours inside it; tiles need 60 % of V coverage
     w = np.array([1 / (len(set(grp)) * grp.count(g)) for g in grp])
@@ -102,7 +107,7 @@ def run(arm, o, steps, batch, base, seed, threads, tag=""):
         x, d = load_hour(h, arm, o)
         cum = [np.pad(ok.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for ok in d["ok"]]
         cov = [c[TILE:, TILE:] - c[:-TILE, TILE:] - c[TILE:, :-TILE] + c[:-TILE, :-TILE] for c in cum]
-        data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE) for c in cov]))
+        data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE).astype(np.int16) for c in cov]))
     net = UNet(in_ch=data[0][0].shape[1], out_ch=3, base=base, depth=4, seed=seed).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(net.parameters(), 1e-3, weight_decay=1e-3)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps, pct_start=0.15)
@@ -172,9 +177,10 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--threads", type=int, default=1)
     p.add_argument("--tag", default="", help="added to the output folder name, e.g. _cal")
+    p.add_argument("--extra", action="store_true", help="also train on the hours of extra_hours.py")
     a = p.parse_args()
     for o in a.folds:
-        run(a.arm, o, a.steps, a.batch, a.base, a.seed, a.threads, a.tag)
+        run(a.arm, o, a.steps, a.batch, a.base, a.seed, a.threads, a.tag, a.extra)
 
 
 if __name__ == "__main__":

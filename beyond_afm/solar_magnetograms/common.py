@@ -23,7 +23,17 @@ def from_y(y):
 
 
 def hours():
-    return sorted(q.stem for q in PAIRS.glob("*.npz"))
+    """The 22 hours of the test."""
+    return sorted(h for f in folds() for h in f) if (OUT / "folds.json").exists() else sorted(
+        q.stem for q in PAIRS.glob("*.npz") if not q.stem.startswith(("sp_", "r10_mar04", "r10_jan09")))
+
+
+def extra_hours():
+    """Training-only hours that have been built (extra_hours.py)."""
+    f = HERE / "hours_extra.json"
+    reg = json.loads(f.read_text()) if f.exists() else {}
+    names = [h for h, c in reg.items() if not c.get("skip")] + ["r10_mar04", "r10_jan09"]
+    return sorted(h for h in names if (PAIRS / f"{h}.npz").exists())
 
 
 def meta(h):
@@ -33,6 +43,8 @@ def meta(h):
 
 def cal_factor(h):
     """What the hour's V is multiplied by to be on the scale of the usual setting, shuttered Fe I 6302 (calibrate.py)."""
+    if h.startswith("sp_"):  # pairs.py has already put these on that scale
+        return 1.0
     return json.loads((HERE / "calibration.json").read_text())["hours"][h]["factor"]
 
 

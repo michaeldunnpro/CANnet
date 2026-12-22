@@ -1,0 +1,137 @@
+"""More training hours for the magnetogram predictor: plage and near-limb regions (2026-12-22).
+
+The filter magnetograms (NFI) near the limb are few, but the spectro-polarimeter (SP) mapped many regions while the
+G band ran. ../solar_bright_points/sp_hours.py turns such a map into an hour (G-band frames taken while the slit
+crossed the window, SP's own V amplitude as the measured V); calibrate.py amp puts that V on the scale of the others.
+
+HOURS lists them: SP map -> role and group. A group is one region of the Sun, so hours that share a group with a
+held-out hour never train the net that is tested on it. The new hours are training data only: folds.json, and so the
+test, stays as it was (22 hours, 15 groups).
+
+They are kept in their own registry (hours_extra.json), so that the bright-point scripts do not pick them up.
+
+    python beyond_afm/solar_magnetograms/extra_hours.py fetch [--only sp_apr22 ...]
+    python beyond_afm/solar_magnetograms/extra_hours.py register [--only ...]
+    python beyond_afm/solar_magnetograms/pairs.py build --only sp_apr22 ...
+"""
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "solar_bright_points"))
+import more_hours as MH  # noqa: E402
+
+REG = HERE / "hours_extra.json"
+# role: (SP raster, group)
+HOURS = {
+    # near the limb
+    "sp_dec07": ("20071207_210105", "10978"), "sp_dec08": ("20071208_163910", "10978"), "sp_dec06": ("20071206_184505", "10978"),
+    "sp_may15": ("20070515_170140", "may15"), "sp_may14": ("20070514_180751", "may15"), "sp_apr06": ("20070406_151605", "apr06"),
+    "sp_dec26": ("20061226_130005", "dec27_jan01"), "sp_jan27": ("20070127_194006", "jan27_feb01"),
+    # nearer disc centre: plage and spots on days without a usable filter magnetogram
+    "sp_dec27": ("20061227_013506", "dec27_jan01"), "sp_dec28": ("20061228_111537", "dec27_jan01"),
+    "sp_nov13": ("20061113_100005", "10923"), "sp_nov15": ("20061115_111006", "10923"),
+    "sp_mar03": ("20070303_000905", "10944"), "sp_dec06c": ("20071206_160505", "2007-12-06"),
+}
+# Looked at and left out: 28 Apr 2007 (two maps), 22 and 23 Apr 2007 and 17 Dec 2006 have a G frame only every 3 to
+# 7 minutes (the net gets three frames a minute apart); 2 Dec 2006 has its G frames outside the SP map.
+
+# filter magnetograms left out of the test because V is minutes away from the G frame; good enough to train on
+SLOW_V = {"r10_mar04": 300.0, "r10_jan09": 300.0}  # role: largest gap allowed, s
+
+_base = MH.registry
+
+
+def registry():
+    """The bright-point hours plus these."""
+    d = _base()
+    if REG.exists():
+        d.update({r: c for r, c in json.loads(REG.read_text()).items() if not c.get("skip")})
+    return d
+
+
+def install():
+    """Call before importing real_backgrounds, magnetograms or experts: they read the registry when imported."""
+    MH.registry = registry
+
+
+def group(role):
+    return HOURS[role][1] if role in HOURS else None
+
+
+def patient(MH):
+    """DARTS answers "Too Many Requests" now and then: wait and ask again, one request at a time."""
+    import io
+    import subprocess
+    import time
+
+    def get(url, *opt):
+        for k in range(8):
+            b = subprocess.run(["curl", "-s", "-m", "600", *opt, url], capture_output=True).stdout
+            if b and not b.lstrip().startswith(b"Too Many"):
+                return b
+            time.sleep(5 * (k + 1))
+        raise RuntimeError(f"no answer from {url}")
+
+    def hdr(url):
+        from astropy.io import fits
+        b = get(url, "-r", "0-28799").decode("latin1")
+        return fits.Header.fromstring(b.split("END" + " " * 77)[0] + "END" + " " * 77)
+
+    def whole(url):
+        from astropy.io import fits
+        return fits.open(io.BytesIO(get(url)))
+    MH._ls, MH._hdr, MH._get = (lambda u: get(u + "/").decode()), hdr, whole
+    return get
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("cmd", choices=["fetch", "register"])
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--n", type=int, default=30, help="G frames a minute apart: a slow raster needs half an hour to cross the window")
+    a = p.parse_args()
+    roles = a.only or list(HOURS)
+    if a.cmd == "fetch":
+        import sp_hours
+        have = json.loads(REG.read_text()) if REG.exists() else {}
+        MH.REG = REG
+        tempfile.tempdir = tempfile.mkdtemp()  # sp_hours uses a fixed name in the temp folder: two fetches must not share it
+        get = patient(MH)
+        plain = sp_hours.sp_map
+        for r in roles:
+            if r in have:
+                continue
+            s = HOURS[r][0]
+            url = f"{sp_hours.L2}/{s[:4]}/{s[4:6]}/{s[6:8]}/SP3D/{s}/{s}.fits"
+            local = Path(tempfile.mkdtemp()) / f"{s}.fits"
+
+            def keep_time(path, r=r):  # also save when the slit was at each column
+                out = plain(path)
+                (MH.DATA / r).mkdir(parents=True, exist_ok=True)
+                np.save(MH.DATA / r / "slit_time.npy", out[6] * (out[5] - out[4]).total_seconds())
+                return out
+            sp_hours.sp_map = keep_time
+            try:
+                local.write_bytes(get(url))
+                sp_hours.main(["fetch", "--url", f"file://{local}", "--role", r, "--n", str(a.n)])
+                d = json.loads(REG.read_text())
+                d[r]["sp_map"] = url
+                REG.write_text(json.dumps(d, indent=1))
+            except (Exception, SystemExit) as e:
+                print(f"{r}: FAILED, {e}", flush=True)
+            finally:
+                local.unlink(missing_ok=True)
+    else:
+        install()
+        import magnetograms
+        magnetograms.main(["register", "--only", *roles])
+
+
+if __name__ == "__main__":
+    main()

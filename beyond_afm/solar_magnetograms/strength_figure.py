@@ -1,8 +1,10 @@
-"""Predicted / measured field strength of every held-out hour, before and after the strength fix.
+"""Predicted / measured field strength of every held-out hour, before and after a change.
 
     python beyond_afm/solar_magnetograms/evaluate.py score --arms unet_s0 --raw --tag _raw     # the first pass
     python beyond_afm/solar_magnetograms/evaluate.py score --arms ... unet_cal_s0         # after calibrate.py
     python beyond_afm/solar_magnetograms/strength_figure.py --out strength.png
+    python beyond_afm/solar_magnetograms/strength_figure.py --before scores_hour.csv:unet_cal_s0 --arm unet_more_s0 \
+        --labels "before" "with 14 more training hours" --out strength_more.png
 """
 import argparse
 import sys
@@ -19,6 +21,8 @@ import common as C  # noqa: E402
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--arm", default="unet_cal_s0")
+    p.add_argument("--before", default="scores_hour_raw.csv:unet_s0", help="score file:arm")
+    p.add_argument("--labels", nargs=2, default=["first version", "after the fix"])
     p.add_argument("--helpers")
     p.add_argument("--out", required=True)
     a = p.parse_args()
@@ -30,7 +34,7 @@ def main():
         exec(open(a.helpers).read(), ns)
         ns["apply_figure_style"]()
     g = lambda f, arm: pd.read_csv(C.OUT / f).query("arm == @arm").set_index("hour")[["strong_ratio", "strong"]]  # noqa: E731
-    old, new = g("scores_hour_raw.csv", "unet_s0"), g("scores_hour.csv", a.arm)
+    old, new = g(*a.before.split(":", 1)), g("scores_hour.csv", a.arm)
     P = pd.DataFrame(dict(old=old.strong_ratio, new=new.strong_ratio, strong=new.strong)).sort_values("strong")
     print(P.round(3).to_string())
     y = np.arange(len(P))
@@ -38,8 +42,8 @@ def main():
     ax.axvspan(1 / 1.5, 1.5, color="#eef3ee", zorder=0, lw=0)
     ax.axvline(1, color="#6B6B6B", lw=0.8, zorder=1)
     ax.hlines(y, P.old, P.new, color="#c8c8c8", lw=1.2, zorder=2)
-    ax.scatter(P.old, y, facecolors="white", edgecolors="#6B6B6B", marker="s", s=28, linewidths=1.1, label="first version", zorder=3)
-    ax.scatter(P.new, y, c="#d95f02", marker="D", s=30, label="after the fix", zorder=4, linewidths=0)
+    ax.scatter(P.old, y, facecolors="white", edgecolors="#6B6B6B", marker="s", s=28, linewidths=1.1, label=a.labels[0], zorder=3)
+    ax.scatter(P.new, y, c="#d95f02", marker="D", s=30, label=a.labels[1], zorder=4, linewidths=0)
     ax.set_xscale("log")
     t = [0.25, 0.5, 1, 2, 4, 8]
     ax.set_xticks(t, [f"{q:g}x" for q in t])

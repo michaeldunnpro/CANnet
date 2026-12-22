@@ -14,6 +14,9 @@ One file per Hinode hour, data/magnetogram_pairs/<hour>.npz, up to MAX_FRAMES fr
   spot   (H/2, W/2)        sunspots and pores (real_hinode.quiet_mask inverted, no margin)
   mu     cosine of the angle from disc centre; nad = 1 for the Na D line; vpix = V pixel size (arcsec)
 
+SP hours (extra_hours.py): the slit crosses the window in 10 to 40 minutes, so each G frame is paired only with
+the strip that was measured within SP_DT seconds of it (ok is False elsewhere).
+
 GROUP says which hours show the same region of the Sun. Folds hold out whole groups.
 """
 import argparse
@@ -27,6 +30,8 @@ from scipy import ndimage
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path[:0] = [str(HERE.parent / "solar_bright_points")]
+import extra_hours  # noqa: E402
+extra_hours.install()
 from real_backgrounds import DATA, load_set  # noqa: E402
 from magnetograms import KIND, tsec  # noqa: E402
 from experts import HOURS, REGION  # noqa: E402
@@ -34,9 +39,12 @@ from experts import HOURS, REGION  # noqa: E402
 OUT = REPO / "beyond_afm" / "data" / "magnetogram_pairs"
 MAX_FRAMES = 8
 DT = 60.0
+SP_DT = 200.0
 
 
 def group(hour):
+    if extra_hours.group(hour):
+        return extra_hours.group(hour)
     day = HOURS[hour][0] if hour in HOURS else {"clf": "2007-09-10"}[hour]
     return REGION.get(day, day)
 
@@ -74,6 +82,10 @@ def v_percent(f, shuttered):
     (which goes as sqrt(I)), scaled from the shuttered Fe I hours: 8.4 counts of noise at I = 2480."""
     from astropy.io import fits
     I, V = fits.getdata(f).astype(np.float32)
+    sp = "SP" in str(fits.getheader(f).get("WAVE"))
+    if sp:  # SP's own V amplitude, on the NFI scale (calibrate.py amp)
+        V = V / json.loads((HERE / "calibration.json").read_text())["sp_amplitude"]["units_per_percent"]
+        I, shuttered = np.full_like(V, 100.0), True
     px = float(fits.getheader(f)["CDELT1"])
     hp = V - ndimage.median_filter(V, 5)
     s = 1.4826 * np.median(np.abs(hp - np.median(hp)))
@@ -84,6 +96,8 @@ def v_percent(f, shuttered):
         med = 2480 * (s / 8.4) ** 2
         p = 100 * V / med
     p = ndimage.gaussian_filter(p, 0.158 / px)
+    if sp:  # an inversion's V has its true zero already
+        return p, 100 * s / med
     return p - zero_level(p), 100 * s / med
 
 
@@ -94,6 +108,19 @@ def v_on_grid(gf, vf, shape, shift, off, shuttered):
     rv, cv = (ndimage.shift(q, shift, order=1, mode="nearest") for q in (rv, cv))
     p, s = v_percent(vf, shuttered)
     return ndimage.map_coordinates(p, [rv, cv], order=1, mode="constant", cval=np.nan), s
+
+
+def slit_dt(gf, vf, shape, shift, off, t):
+    """|time the slit measured this pixel - time of the G frame|, s, on the raw G grid of the frame."""
+    import datetime as dt
+    from astropy.io import fits
+    from magnetograms import _pix_map
+    hv = fits.getheader(vf)
+    sl = np.load(vf.parent.parent / "slit_time.npy")  # s since the raster began, per column of the V map
+    cv = ndimage.shift(_pix_map(fits.getheader(gf), hv, shape, off)[1], shift, order=1, mode="nearest")
+    a = dt.datetime.fromisoformat(hv["TSTART"][:19])
+    s0 = a.hour * 3600 + a.minute * 60 + a.second
+    return np.abs(s0 + np.interp(cv, np.arange(len(sl)), sl, left=1e9, right=1e9) - t)
 
 
 def spot_mask(g):
@@ -113,19 +140,26 @@ def build(hour):
     cand = np.arange(k, len(G) - k) if len(G) > 2 * k else np.arange(len(G))
     # one G frame per V frame (the closest in time), then up to MAX_FRAMES spread over the hour
     vt = np.round(times + z["dt"], 1)
-    best = [min((i for i in cand if vt[i] == t), key=lambda i: dt[i]) for t in np.unique(vt[cand])]
-    best = [i for i in best if dt[i] <= 90 and np.isfinite(V[i]).mean() > 0.1]
+    gf, vf = (sorted((DATA / hour / q).glob("*.fits")) for q in "gv")
+    sp = KIND[hour] == "SP"
+    if sp:
+        D = {i: slit_dt(gf[i], vf[0], G[0].shape, shifts[i], z["off_arcsec"], times[i]) for i in cand}
+        best = [i for i in cand if ((D[i] <= SP_DT) & np.isfinite(V[i])).mean() > 0.1]
+    else:
+        best = [min((i for i in cand if vt[i] == t), key=lambda i: dt[i]) for t in np.unique(vt[cand])]
+        best = [i for i in best if dt[i] <= extra_hours.SLOW_V.get(hour, 90) and np.isfinite(V[i]).mean() > 0.1]
     best = sorted(np.array(best)[np.unique(np.linspace(0, len(best) - 1, min(MAX_FRAMES, len(best))).round().astype(int))])
     H, W = G[0].shape[0] // 32 * 32, G[0].shape[1] // 32 * 32
     ok_g = np.zeros((H, W), bool)
     m = 8 + int(np.ceil(np.abs(shifts).max()))
     ok_g[m:H - m, m:W - m] = True
     g = np.stack([[G[max(i - k, 0)][:H, :W], G[i][:H, :W], G[min(i + k, len(G) - 1)][:H, :W]] for i in best]) / 1000
-    gf, vf = (sorted((DATA / hour / q).glob("*.fits")) for q in "gv")
     near = [min(vf, key=lambda q: abs(tsec(q.name) - times[i])) for i in best]
     R = [v_on_grid(gf[i], f, G[0].shape, shifts[i], z["off_arcsec"], KIND[hour] == "FGIV") for i, f in zip(best, near)]
     v = np.stack([bin2(r[0][:H, :W]) for r in R])
     ok = np.isfinite(v) & (bin2(ok_g.astype(np.float32)) == 1)
+    if sp:
+        ok &= np.stack([bin2(D[i][:H, :W]) <= SP_DT for i in best])
     ok = np.stack([ndimage.binary_erosion(o, iterations=2) for o in ok])
     spot = bin2(spot_mask(G[best[0]][:H, :W]).astype(np.float32)) > 0.5
     hd = header(hour)

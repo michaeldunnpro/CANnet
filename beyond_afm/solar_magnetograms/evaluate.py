@@ -149,10 +149,14 @@ def cmd_score(a):
     print(H.pivot_table(index=["group", "hour"], columns="arm", values="strong_ratio").round(2).to_string())
     P = G.pivot(index="group", columns="arm")
     for x, y in (("unet_s0", "bright"), ("unet_s0", "spots"), ("hybrid_s0", "unet_s0"), ("unet_cal_s0", "unet_s0"),
-                 ("unet_cal_s0:mean", "unet_s0"), ("unet_cal_s0:mean", "unet_cal_s0")):
+                 ("unet_cal_s0:mean", "unet_s0"), ("unet_cal_s0:mean", "unet_cal_s0"),
+                 ("unet_more_s0", "unet_cal_s0"), ("unet_more_s0:mean", "unet_more_s0")):
         for c in ("r_px", "r_1", "ap", "top", "dice", "mae"):
             if (c, x) in P and (c, y) in P:
                 print(f"{x} - {y}, {c}: %.3f [%.3f, %.3f]" % ci(P[c][x] - P[c][y]))
+        E = np.log(H.pivot(index=["group", "hour"], columns="arm", values="strong_ratio")) ** 2
+        if x in E and y in E:  # negative: x is nearer the measured strength; regions resampled
+            print(f"{x} - {y}, squared log strength error: %.3f [%.3f, %.3f]" % ci((E[x] - E[y]).groupby("group").mean()))
 
 
 def main():
