@@ -6,13 +6,14 @@ averages what it finds, and gives ONE number g: the |V| map is multiplied by exp
 strength of a tile's strongest 5 % is right.
 
     --arm region   the factor comes from 6 tiles anywhere in the frame (training), from the whole frame (prediction)
+    --arm calcium  no factor; the U-Net also gets the Ca II H image of calcium.py (hours without one: an empty channel)
     --arm local    the twin: same network, same losses, but the factor comes from the tile itself
 
     python beyond_afm/solar_magnetograms/region_net.py train --arm region --folds 0 1 2 3 4 5 --seed 0
     python beyond_afm/solar_magnetograms/region_net.py tiled --tag _scale --folds 0 1 2 3 4 5 --seed 0    # nets.py's nets, same tiled prediction
 
 All predict in overlapping tiles of the training size: GroupNorm over a whole frame is not what the nets were trained with.
-Output: out/beyond_afm/solar_magnetograms/{region,local}_s<seed>/, and unet_scale_tiled_s<seed>/ for `tiled`.
+Output: out/beyond_afm/solar_magnetograms/{region,local,calcium}_s<seed>/, and unet_scale_tiled_s<seed>/ for `tiled`.
 """
 import argparse
 import sys
@@ -59,6 +60,20 @@ class RegionNet(nn.Module):
         return CAP * torch.tanh(g / CAP)
 
 
+def frames(h, o, arm):
+    """load_hour; for `calcium` two more channels: log of the Ca II H brightness, and where there is one."""
+    x, d = load_hour(h, "unet", o)
+    if arm != "calcium":
+        return x, d
+    c, k = np.zeros((2, len(x), 1, *x.shape[2:]), np.float16)
+    f = HERE.parent / "data" / "calcium" / f"{h}.npz"
+    if f.exists():
+        z = np.load(f)
+        k[:, 0] = z["ok"]
+        c[:, 0] = np.where(z["ok"], 2 * np.log(np.clip(z["ca"].astype(np.float32), 0.2, 10)), 0)
+    return np.concatenate([x, c, k], 1), d
+
+
 def scaled(z, g):
     return torch.asinh(torch.sinh(z.clamp(-1, 7)) * torch.exp(g)[:, None, None])
 
@@ -74,7 +89,7 @@ def train(a, o):
     w = np.array([1 / (len(set(grp)) * grp.count(g)) for g in grp])
     data = []
     for h in tr:
-        x, d = load_hour(h, "unet", o)
+        x, d = frames(h, o, a.arm)
         cum = [np.pad(ok.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for ok in d["ok"]]
         cov = [c[TILE:, TILE:] - c[:-TILE, TILE:] - c[TILE:, :-TILE] + c[:-TILE, :-TILE] for c in cum]
         data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE).astype(np.int16) for c in cov], d["spot"]))
@@ -92,10 +107,13 @@ def train(a, o):
                 f = next(q for q in range(len(x)) if len(pos[q]))
             r, c = pos[f][rng.integers(len(pos[f]))]
             k = rng.uniform(1 - JITTER, 1 + JITTER)
+            blind = a.arm == "calcium" and rng.random() < 0.15  # must also work without Ca II H
 
             def cut(r, c):
                 q = x[f][:, r:r + TILE, c:c + TILE].astype(np.float32)
                 q[:12] *= k
+                if blind:
+                    q[14:] = 0
                 return q
             sl = (slice(r, r + TILE), slice(c, c + TILE))
             X.append(cut(r, c)), V.append(v[f][sl].astype(np.float32)), M.append(ok[f][sl]), S.append(~spot[sl])
@@ -105,9 +123,9 @@ def train(a, o):
         X, V, M, S = turn(X.contiguous(memory_format=torch.channels_last), q, torch), turn_map(V, q).float(), turn_map(M, q).float(), turn_map(S, q).float()
         Y = turn(torch.from_numpy(np.stack(Y)), q, torch) if n_view else X
         with torch.autocast("cpu", dtype=torch.bfloat16):
-            z, s = net.unet(X), net.pooled(Y)
+            z, s = net.unet(X), net.pooled(Y) if a.arm in ("region", "local") else torch.zeros(len(X), 96)
         z = z.float()
-        g = net.factor(s.view(a.batch, -1, 96).mean(1)) * (a.arm != "none")
+        g = net.factor(s.view(a.batch, -1, 96).mean(1)) * (a.arm in ("region", "local"))
         y = torch.asinh(V.abs() / C.SCALE)
         p = scaled(z[:, 0], g)
         l_abs = (TF.smooth_l1_loss(p, y, reduction="none", beta=0.3) * M).sum() / M.sum()
@@ -147,7 +165,7 @@ def train(a, o):
 def predict(net, h, o, out, arm):
     """Overlapping tiles of the training size, blended; for `region` one factor per frame, else one per tile (or none)."""
     net.eval()
-    x, _ = load_hour(h, "unet", o)
+    x, _ = frames(h, o, arm)
     n, _, H, W = x.shape
     b = np.hanning(TILE + 2)[1:-1] + 1e-3
     b = torch.from_numpy(np.outer(b, b).astype(np.float32))
@@ -187,7 +205,7 @@ def tiled(a, o):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=["train", "tiled"])
-    p.add_argument("--arm", choices=["region", "local", "none"], default="region")
+    p.add_argument("--arm", choices=["region", "local", "none", "calcium"], default="region")
     p.add_argument("--folds", type=int, nargs="+", required=True)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps", type=int, default=2000)
