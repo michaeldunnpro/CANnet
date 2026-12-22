@@ -67,8 +67,8 @@ def maps(arm, h, o):
     if arm == "spots":
         f = C.OUT / "spots" / f"outer{o}" / f"{h}.npy"
         return (np.load(f).astype(np.float32), None) if f.exists() else None
-    if arm.endswith("_mean"):  # seeds averaged
-        P = [maps(f.name, h, o) for f in sorted(C.OUT.glob(arm[:-5] + "_s[0-9]"))]
+    if arm.endswith("_mean"):  # seeds averaged; "a&b_mean": the seeds of both
+        P = [maps(f.name, h, o) for k in arm[:-5].split("&") for f in sorted(C.OUT.glob(k + "_s[0-9]"))]
         P = [q for q in P if q]
         return (C.from_y(np.mean([C.to_y(q[0]) for q in P], 0)), P[0][1]) if len(P) > 1 else None
     if arm.endswith("+gain"):  # one multiplier, learned on the other regions (cmd_gain)
@@ -160,7 +160,8 @@ def cmd_score(a):
                  ("unet_scale_s0+gain", "unet_more_s0+gain"), ("unet_scale_s1", "unet_more_s1"),
                  *((f"{x}_s{k}", f"{y}_s{k}") for k in (0, 1) for x, y in (("unet_scale_tiled", "unet_scale"), ("region", "unet_scale_tiled"), ("calcium", "unet_scale_tiled"), ("calcium", "region"))),
                  ("unet_scale_tiled_mean", "unet_scale_mean"), ("region_mean", "unet_scale_tiled_mean"), ("calcium_mean", "unet_scale_tiled_mean"), ("calcium_mean", "region_mean"), ("calmean_s0", "calcium_s0"), ("calmean_s1", "calcium_s1"), ("calmean_mean", "calcium_mean"),
-                 *((f"calcium_ar_{k}", f"calcium_{k}") for k in ("s0", "s1", "s2", "mean"))):
+                 *((f"calcium_ar_{k}", f"calcium_{k}") for k in ("s0", "s1", "s2", "mean")),
+                 ("calcium&calcium_ar_mean", "calcium_mean"), ("calcium&calcium_ar_mean", "calcium_ar_mean")):
         for c in ("r_px", "r_1", "ap", "top", "dice", "mae"):
             if (c, x) in P and (c, y) in P:
                 print(f"{x} - {y}, {c}: %.3f [%.3f, %.3f]" % ci(P[c][x] - P[c][y]))

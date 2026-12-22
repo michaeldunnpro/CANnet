@@ -21,6 +21,7 @@ region with all its days, or one quiet day), and six folds hold out whole groups
 - `error_split.py`: how much of the strength error is one factor per hour, and how much is local.
 - `extra_hours.py fetch | register`: training-only hours (`hours_extra.json`) whose target is an SP map: near-limb,
   plage and sunspot regions. Never used in a fold that holds out the same region.
+- `active_hours.py fetch | check`: training-only windows of big sunspot regions, from binned G-band frames.
 - `nets.py --arm unet | hybrid`: a U-Net from the frames to |V|; `hybrid` also gets the painted spot map.
   A second output is asked for the relative polarity, with a loss that ignores a global sign flip.
 - `evaluate.py bright | score`: the brightness-only baseline, and all scores (`scores_hour.csv`, `summary.csv`).
@@ -233,6 +234,40 @@ up and takes the mean. By itself the mean follows |V| better than one frame in a
 - The third `calcium` run confirms the gain over G band alone (1.32, 1.39). The 7 extra hours still show none in strength (1.28x).
 - Three quiet hours are already at the level of a second magnetogram (1 Jan 0.910 against 0.911, 8 Feb, 16 Apr 2007); what is left
   is in plage and around sunspots (27 Dec 2006 0.70, 6 Jan 2007 0.61, 1 Feb 2007 0.74, 27 Feb 2007 1.29).
+
+## Fifty more hours of big sunspot regions (2026-12-22, `calcium_ar`)
+
+The error left was strong plage, so `active_hours.py` adds training hours from NOAA 10930, 10953, 10956, 10960, 10961, 10963
+(new) and 10978, 10940: 30 SP maps, 54 windows of 55 arcsec with the strongest field outside spots, all with Ca II H. Four are
+left out because the G band is out of focus. The test hours, the folds and `calcium_s0/s1/s2` did not change. NOAA 10940 is in
+the test, so its two new hours never train the net tested there and are two more unseen hours.
+
+- These regions were recorded with the G band binned 2 x 2 (0.107 arcsec). `unbin` brings that to the usual pixels. The 22 test
+  hours, binned on purpose and brought back, give the same scores (1.26x, 0.179, 0.823 for run 1; `active_hours.py check`).
+- Scale: quick and normal SP maps of one region hours apart agree to 1 to 16 % (5 comparisons).
+- NOAA 10930 is probably 10923 one solar rotation later; they are kept as two groups, 27 days apart.
+
+| | current (`calcium`, 3 runs) | with 50 hours (`calcium_ar`, 3 runs) | all six runs | second magnetogram |
+|---|---|---|---|---|
+| 22 test hours: strength, typical factor off | 1.222 | 1.220 | 1.203 | 1.12 |
+| mean absolute error, percent | 0.175 | 0.174 | 0.171 | 0.090 |
+| correlation at 1 arcsec | 0.829 | 0.823 | 0.828 | 0.883 |
+| places measured at 4 to 8 %: predicted / measured | 0.56 | 0.65 | 0.60 | |
+| 22 active hours (13 test, 9 extra): factor off | 1.32 | 1.23 | 1.27 | |
+| 9 quiet test hours: factor off | 1.15 | 1.20 | 1.14 | |
+
+- **Strong places are less underestimated**, in all 8 regions that have them: +0.12 in the ratio (0.05 to 0.20, regions resampled).
+- **Overall precision did not change.** Single runs are 1.22, 1.24, 1.32 against 1.26, 1.24, 1.22; the intervals of every other
+  difference between the two three-run means include 0, for the active hours too (squared log error -0.024, -0.058 to 0.005).
+- What is lost: nearly field-free 23 Apr 2007 (1.0 to 1.65), and 1 Mar, 6 Dec and 16 Nov are now 1.16 to 1.24 too strong.
+- All six runs averaged beat the current three in absolute error by 0.004 (0.001 to 0.008); part of that is just more runs.
+- "Active" means measured |V| above 1 % on at least 5 % of the area, a split made after the training.
+- The measured scale itself is known to about 1.17x where it comes from the date curve, so 1.2x is not far above what can be tested.
+
+    python $S/active_hours.py fetch; python $S/extra_hours.py register --only ...; python $S/pairs.py build --only ...
+    python $S/calcium.py fetch --only ... && python $S/calcium.py build --only ...
+    python $S/region_net.py train --arm calcium --tag _ar --folds 0 1 2 3 4 5 --seed 0      # and 1, 2; about 21 min a fold
+    python $S/evaluate.py score --tag _v7 --arms calcium_mean calcium_ar_mean "calcium&calcium_ar_mean"      # and --extra
 
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
