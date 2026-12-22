@@ -17,6 +17,7 @@ All predict in overlapping tiles of the training size: GroupNorm over a whole fr
 Output: out/beyond_afm/solar_magnetograms/{region,local,calcium,calmean}_s<seed>/, and unet_scale_tiled_s<seed>/ for `tiled`.
 """
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -83,6 +84,23 @@ def frames(h, o, arm):
     return np.concatenate([x, c, k, m], 1), d
 
 
+def frames_shared(h, o, arm):
+    """`frames`, with the network's input kept in a file that all trainings map into memory: with 80 hours, four at a time would not fit otherwise."""
+    if arm not in CALCIUM:
+        return frames(h, o, arm)
+    f = HERE.parent / "data" / "net_inputs" / arm / f"{h}.npy"
+    src = [C.PAIRS / f"{h}.npz", HERE.parent / "data" / "calcium" / f"{h}.npz", HERE.parent / "data" / "calcium" / f"{h}_mean.npz"]
+    if not f.exists() or any(q.exists() and q.stat().st_mtime > f.stat().st_mtime for q in src):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        t = f.with_name(f"{h}.{os.getpid()}.tmp")
+        with open(t, "wb") as q:
+            np.save(q, np.ascontiguousarray(frames(h, o, arm)[0]))
+        t.replace(f)
+    d = C.load(h)
+    d.pop("g")
+    return np.load(f, mmap_mode="r"), d
+
+
 def scaled(z, g):
     return torch.asinh(torch.sinh(z.clamp(-1, 7)) * torch.exp(g)[:, None, None])
 
@@ -98,7 +116,7 @@ def train(a, o):
     w = np.array([1 / (len(set(grp)) * grp.count(g)) for g in grp])
     data = []
     for h in tr:
-        x, d = frames(h, o, a.arm)
+        x, d = frames_shared(h, o, a.arm)
         cum = [np.pad(ok.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for ok in d["ok"]]
         cov = [c[TILE:, TILE:] - c[:-TILE, TILE:] - c[TILE:, :-TILE] + c[:-TILE, :-TILE] for c in cum]
         data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE).astype(np.int16) for c in cov], d["spot"]))
