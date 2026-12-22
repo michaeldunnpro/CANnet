@@ -1,6 +1,6 @@
 """The demo picture: G band in, predicted magnetogram out, measured magnetogram beside it, unseen regions.
 
-    python beyond_afm/solar_magnetograms/demo_figure.py --hours r9_nov30 quiet3 ... --arm hybrid_s0 --out fig.png
+    python beyond_afm/solar_magnetograms/demo_figure.py --hours r9_nov30 quiet3 ... --arm unet_s0 --out fig.png
 """
 import argparse
 import sys
@@ -57,7 +57,8 @@ def draw(a):
         ax[r, 2].imshow(np.ma.array(np.abs(d["v"][i][sl]), mask=gap), cmap="inferno", vmin=0, vmax=4, **kw)
         im2 = ax[r, 3].imshow(np.ma.array(d["v"][i][sl], mask=gap), cmap="gray", vmin=-4, vmax=4, **kw)
         ax[r, 0].set_ylabel(labels.get(h, h), fontsize=8)
-        ax[r, 1].text(0.03, 0.04, f"r = {rr:.2f}", transform=ax[r, 1].transAxes, color="w", fontsize=8, va="bottom")
+        ax[r, 1].text(0.03, 0.04, f"r = {rr:.2f}", transform=ax[r, 1].transAxes, color="w", fontsize=8, va="bottom",
+                      bbox=dict(facecolor="k", alpha=0.55, lw=0, pad=1.5))
         for q in ax[r]:
             q.set_xticks([]), q.set_yticks([])
         if r == 0:
@@ -82,7 +83,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--hours", nargs="+", required=True)
     p.add_argument("--labels", nargs="*", default=[], help="hour=row label")
-    p.add_argument("--arm", default="hybrid_s0")
+    p.add_argument("--arm", default="unet_s0")
     p.add_argument("--size", type=int, default=320, help="window, map px (0.107 arcsec)")
     p.add_argument("--helpers", help="optional figure-style helper file")
     p.add_argument("--out", required=True)

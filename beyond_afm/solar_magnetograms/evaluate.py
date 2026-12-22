@@ -8,7 +8,7 @@ regions (a bootstrap over the independent groups). Rows besides the predictors:
 
   repeat   the magnetogram of another frame of the same hour, as if it were a prediction: what a second
            measurement a few minutes later would score. Not a strict ceiling (the field moves), but a scale.
-  turned   the best net's map turned by 180 degrees: what the right texture in the wrong place scores.
+  turned   the last arm's map (the U-Net by default) turned by 180 degrees: what the right texture in the wrong place scores.
 """
 import argparse
 import sys
@@ -150,7 +150,7 @@ def cmd_score(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=["bright", "score"])
-    p.add_argument("--arms", nargs="+", default=["bright", "spots", "unet_s0", "hybrid_s0"])
+    p.add_argument("--arms", nargs="+", default=["bright", "spots", "hybrid_s0", "unet_s0"])
     p.add_argument("--jobs", type=int, default=3)
     a = p.parse_args()
     {"bright": cmd_bright, "score": cmd_score}[a.cmd](a)

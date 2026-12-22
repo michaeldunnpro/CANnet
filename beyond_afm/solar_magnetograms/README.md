@@ -1,0 +1,56 @@
+# Predicted magnetograms (2026-12-21)
+
+Can the G-band image alone say what the magnetogram looks like? The input is three Hinode G-band frames a
+minute apart; the target is the measured Stokes V map of the same patch of Sun (Hinode NFI, Fe I 6302 or Na D).
+
+Every score is on a region of the Sun that the scored model never saw: 22 hours fall into 15 groups (a sunspot
+region with all its days, or one quiet day), and six folds hold out whole groups.
+
+- `pairs.py build`: image / magnetogram pairs. V is in percent of the intensity, with ONE zero level per frame.
+  (The older bright-point labels subtract the local background, which carves holes of false opposite
+  polarity into plage and sunspots; `pairs.py` does not.)
+- `spot_maps.py feats | run`: the spot pipeline as a map maker. Same LoG candidates, footprint and neighbour
+  features and boosted trees as `../solar_bright_points`, but the trees predict the field strength under each
+  candidate, and each candidate is painted as a round blob of that strength.
+- `nets.py --arm unet | hybrid`: a U-Net from the frames to |V|; `hybrid` also gets the painted spot map.
+  A second output is asked for the relative polarity, with a loss that ignores a global sign flip.
+- `evaluate.py bright | score`: the brightness-only baseline, and all scores (`scores_hour.csv`, `summary.csv`).
+- `demo_figure.py`, `scores_figure.py`: the figures.
+
+Run order, from the repo root, after `more_hours.py fetch` / `real_backgrounds.py fetch` / `magnetograms.py fetch`
+and `magnetograms.py register` (see `../solar_bright_points/README.md`):
+
+    S=beyond_afm/solar_magnetograms
+    python $S/pairs.py build
+    python $S/spot_maps.py feats && python $S/spot_maps.py run
+    python $S/evaluate.py bright
+    python $S/nets.py --arm unet --folds 0 1 2 3 4 5      # about 20 min a fold on one core
+    python $S/nets.py --arm hybrid --folds 0 1 2 3 4 5
+    python $S/evaluate.py score
+
+Left out: 24 Feb 2007, 4 Mar 2007 and 9 Jan 2007 (the only V map is more than 90 s from every usable G frame).
+
+## Result (one seed per net; mean over 15 held-out regions, 95 % interval from resampling regions)
+
+Outside sunspots, against the measured |V|:
+
+| map | correlation at 1 arcsec | of the N strongest-field pixels, share found among the N highest predicted |
+|---|---|---|
+| brightness, blurred | 0.39 (0.30 to 0.48) | 0.34 |
+| spot pipeline, painted | 0.65 (0.57 to 0.72) | 0.60 |
+| U-Net + painted spot map | 0.73 (0.65 to 0.80) | 0.66 |
+| U-Net | 0.78 (0.71 to 0.84) | 0.69 |
+| a second real magnetogram, minutes away | 0.86 (0.77 to 0.93) | 0.83 |
+
+- The painted spot map does not help the U-Net: -0.05 (-0.11 to -0.01), almost half of it from the quiet Na D day.
+- The sign is not recovered. Both nets give exactly the score of calling the whole frame one polarity
+  (0.80 of the strong field has the frame's main sign).
+- The strength scale is not reliable: the U-Net's mean |V| is 0.28 to 6.5 times the measured one, worst on the
+  Na D days (the line of only three groups). The pattern is right, the calibration is not.
+- Weak spots: near the limb (27 Jan 2007, mu 0.50: 0.46; 6 Dec 2006, mu 0.45: 0.67) and fields with almost no flux.
+- The global BFI-NFI shift of each hour is fitted on its own |V|, test hours included (two numbers per hour).
+
+Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
+background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
+0.29, 6 Dec 2006 0.19, 2 Mar 2007 0.16, 27 Feb 2007 0.12). Part of that may be scattered sunspot light, which is
+why the background was subtracted.

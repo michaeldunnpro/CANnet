@@ -20,7 +20,7 @@ NAME = {"10944": "NOAA 10944, Feb-Mar 2007", "10923": "NOAA 10923, Nov 2006", "n
         "2007-09-10": "Quiet, 10 Sep 2007 (Na D)", "2007-09-30": "Region of 30 Sep 2007 (Na D)",
         "2011-11-30": "Region of 30 Nov 2011 (Na D)"}
 ARMS = [("bright", "blurred brightness", "#8a8a8a", "s"), ("spots", "spot pipeline", "#1f77b4", "o"),
-        ("hybrid_s0", "U-Net + spot map", "#d95f02", "D"), ("repeat", "second real magnetogram", "#222222", "|")]
+        ("unet_s0", "U-Net", "#d95f02", "D"), ("repeat", "second real magnetogram", "#222222", "|")]
 
 
 def main():
@@ -42,7 +42,7 @@ def main():
     P["strong"] = G[G.arm == "spots"].set_index("group").strong
     P = P.sort_values("strong")
     y = np.arange(len(P))
-    fig, ax = plt.subplots(figsize=(7.2, 4.6))
+    fig, ax = plt.subplots(figsize=(6.6, 4.4))
     ax.hlines(y, 0, 1, color="#e6e6e6", lw=0.8, zorder=0)
     for arm, lab, col, m in ARMS:
         ax.scatter(P[arm], y, c=col, marker=m, s=70 if m == "|" else 30, label=lab, zorder=3, linewidths=1.6 if m == "|" else 0)
@@ -50,7 +50,7 @@ def main():
     ax.set_xlim(-0.02, 1.03)
     ax.set_xlabel("Correlation with the measured |V|, 1 arcsec resolution, outside sunspots")
     ax.set_title("Held-out regions (share of the field with |V| above 1% in brackets)")
-    ax.legend(loc="lower center", bbox_to_anchor=(0.3, -0.3), ncol=4, columnspacing=1.2, handletextpad=0.3)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.3, -0.25), ncol=4, columnspacing=1.2, handletextpad=0.3)
     fig.savefig(a.out, dpi=300)
     if a.helpers:
         ns["check_figure"](fig, a.out, final_width_in=7.2, min_pt=7)
