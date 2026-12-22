@@ -48,15 +48,15 @@ def meta(h):
 
 
 def cal_factor(h):
-    """What the hour's V is multiplied by to be on the scale of the usual setting, shuttered Fe I 6302 (calibrate.py)."""
+    """What the hour's V is multiplied by to be on the common scale, that of the spectro-polarimeter (sp_scale.py)."""
     if h.startswith("sp_"):  # pairs.py has already put these on that scale
         return 1.0
-    return json.loads((HERE / "calibration.json").read_text())["hours"][h]["factor"]
+    return json.loads((HERE / "scale.json").read_text())["hours"][h]["factor"]
 
 
 def gauss():
     """Mx/cm2 of line-of-sight flux density per percent of V/I on that common scale."""
-    return json.loads((HERE / "calibration.json").read_text())["gauss_per_percent"]
+    return json.loads((HERE / "scale.json").read_text())["gauss_per_percent"]
 
 
 def load(h, cal=True):

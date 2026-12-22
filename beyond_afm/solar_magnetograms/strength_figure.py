@@ -22,6 +22,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--arm", default="unet_cal_s0")
     p.add_argument("--before", default="scores_hour_raw.csv:unet_s0", help="score file:arm")
+    p.add_argument("--scores", default="scores_hour.csv", help="score file of --arm")
     p.add_argument("--labels", nargs=2, default=["first version", "after the fix"])
     p.add_argument("--helpers")
     p.add_argument("--out", required=True)
@@ -34,7 +35,7 @@ def main():
         exec(open(a.helpers).read(), ns)
         ns["apply_figure_style"]()
     g = lambda f, arm: pd.read_csv(C.OUT / f).query("arm == @arm").set_index("hour")[["strong_ratio", "strong"]]  # noqa: E731
-    old, new = g(*a.before.split(":", 1)), g("scores_hour.csv", a.arm)
+    old, new = g(*a.before.split(":", 1)), g(a.scores, a.arm)
     P = pd.DataFrame(dict(old=old.strong_ratio, new=new.strong_ratio, strong=new.strong)).sort_values("strong")
     print(P.round(3).to_string())
     y = np.arange(len(P))

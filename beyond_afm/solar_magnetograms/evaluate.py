@@ -11,6 +11,7 @@ regions (a bootstrap over the independent groups). Rows besides the predictors:
   turned   the last arm's map (the U-Net by default) turned by 180 degrees: what the right texture in the wrong place scores.
 """
 import argparse
+import json
 import sys
 from multiprocessing import Pool
 from pathlib import Path
@@ -70,6 +71,9 @@ def maps(arm, h, o):
         P = [maps(f.name, h, o) for f in sorted(C.OUT.glob(arm[:-5] + "_s[0-9]"))]
         P = [q for q in P if q]
         return (C.from_y(np.mean([C.to_y(q[0]) for q in P], 0)), P[0][1]) if len(P) > 1 else None
+    if arm.endswith("+gain"):  # one multiplier, learned on the other regions (cmd_gain)
+        M = maps(arm[:-5], h, o)
+        return M and (M[0] * json.loads((C.OUT / f"{arm[:-5]}_gain.json").read_text())[C.meta(h)["group"]], M[1])
     arm, _, key = arm.partition(":")  # "unet_cal_s0:mean" is the net's expected |V| instead of its typical |V|
     f = C.OUT / arm / f"{h}.npz"
     if not f.exists():
@@ -145,30 +149,48 @@ def cmd_score(a):
     for c in ("flux_ratio", "strong_ratio"):
         for arm, g in H.groupby("arm"):
             q = np.log(g[c].dropna())
-            print(f"  {c:13s} {arm:22s} mean {np.exp(q.mean()):.2f}  off by {np.exp(np.sqrt((q ** 2).mean())):.2f}x  range {np.exp(q.min()):.2f}-{np.exp(q.max()):.2f}  within 1.5x {(abs(q) < np.log(1.5)).sum()} of {len(q)}")
+            print(f"  {c:13s} {arm:22s} mean {np.exp(q.mean()):.2f}  off by {np.exp(np.sqrt((q ** 2).mean())):.2f}x  range {np.exp(q.min()):.2f}-{np.exp(q.max()):.2f}  within 1.5x {(abs(q) < np.log(1.5)).sum()} of {len(q)}",
+                  f" with that mean taken out: off by {np.exp(q.std(ddof=0)):.2f}x, within 1.5x {(abs(q - q.mean()) < np.log(1.5)).sum()}")
     print(H.pivot_table(index=["group", "hour"], columns="arm", values="strong_ratio").round(2).to_string())
     P = G.pivot(index="group", columns="arm")
     for x, y in (("unet_s0", "bright"), ("unet_s0", "spots"), ("hybrid_s0", "unet_s0"), ("unet_cal_s0", "unet_s0"),
                  ("unet_cal_s0:mean", "unet_s0"), ("unet_cal_s0:mean", "unet_cal_s0"),
-                 ("unet_more_s0", "unet_cal_s0"), ("unet_more_s0:mean", "unet_more_s0")):
+                 ("unet_more_s0", "unet_cal_s0"), ("unet_more_s0:mean", "unet_more_s0"),
+                 ("unet_scale_s0", "unet_more_s0"), ("unet_scale_s0:mean", "unet_scale_s0"), ("unet_scale_s0+gain", "unet_scale_s0"),
+                 ("unet_scale_s0+gain", "unet_more_s0+gain"), ("unet_scale_s1", "unet_more_s1")):
         for c in ("r_px", "r_1", "ap", "top", "dice", "mae"):
             if (c, x) in P and (c, y) in P:
                 print(f"{x} - {y}, {c}: %.3f [%.3f, %.3f]" % ci(P[c][x] - P[c][y]))
         E = np.log(H.pivot(index=["group", "hour"], columns="arm", values="strong_ratio")) ** 2
         if x in E and y in E:  # negative: x is nearer the measured strength; regions resampled
             print(f"{x} - {y}, squared log strength error: %.3f [%.3f, %.3f]" % ci((E[x] - E[y]).groupby("group").mean()))
+            L = np.log(H.pivot(index=["group", "hour"], columns="arm", values="strong_ratio"))  # nets taught on another unit differ by one factor
+            print(f"  the same with each net's own mean factor taken out: %.3f [%.3f, %.3f]" % ci(((L[x] - L[x].mean()) ** 2 - (L[y] - L[y].mean()) ** 2).groupby("group").mean()))
+
+
+def cmd_gain(a):
+    """The nets aim at the TYPICAL |V|, so they are low where the field is strong. One multiplier per net mends the mean of
+    that: 1 / geometric mean of predicted / measured (strongest 5 %) over held-out hours, for each region from the others."""
+    H = pd.read_csv(C.OUT / f"scores_hour{a.tag}.csv")
+    for arm in a.arms:
+        q = np.log(H[H.arm == arm].set_index("hour").strong_ratio)
+        g = q.groupby([C.meta(h)["group"] for h in q.index]).mean()
+        gain = {k: float(np.exp(-g.drop(k).mean())) for k in g.index}
+        gain["new region"] = float(np.exp(-g.mean()))
+        (C.OUT / f"{arm}_gain.json").write_text(json.dumps(gain, indent=1))
+        print(arm, {k: round(v, 3) for k, v in gain.items()})
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["bright", "score"])
+    p.add_argument("cmd", choices=["bright", "score", "gain"])
     p.add_argument("--arms", nargs="+", default=["bright", "spots", "hybrid_s0", "unet_s0"])
     p.add_argument("--jobs", type=int, default=3)
     p.add_argument("--raw", action="store_true", help="score against V as read from the files, before calibrate.py (the first pass)")
     p.add_argument("--extra", action="store_true", help="score on the extra hours of held-out regions instead (nets.py --predict-extra)")
     p.add_argument("--tag", default="", help="added to the names of the score files")
     a = p.parse_args()
-    {"bright": cmd_bright, "score": cmd_score}[a.cmd](a)
+    {"bright": cmd_bright, "score": cmd_score, "gain": cmd_gain}[a.cmd](a)
 
 
 if __name__ == "__main__":

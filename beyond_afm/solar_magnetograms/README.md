@@ -13,13 +13,17 @@ region with all its days, or one quiet day), and six folds hold out whole groups
   features and boosted trees as `../solar_bright_points`, but the trees predict the field strength under each
   candidate, and each candidate is painted as a round blob of that strength.
 - `calibrate.py fetch | fit`: puts the measured V of every filter setting on one scale, using the
-  spectro-polarimeter's maps of the same regions (`calibration.json`, applied when pairs are loaded).
+  spectro-polarimeter's maps of the same regions (`calibration.json`; replaced by `sp_scale.py`, which reads its filter
+  settings).
+- `sp_scale.py scan | fetch | fit | shutterless | factors`: the scale in use, one factor per hour (`scale.json`), from
+  SP and NFI maps of the same place within 200 s of each other. `common.load` applies it.
+- `error_split.py`: how much of the strength error is one factor per hour, and how much is local.
 - `extra_hours.py fetch | register`: training-only hours (`hours_extra.json`) whose target is an SP map: near-limb,
   plage and sunspot regions. Never used in a fold that holds out the same region.
 - `nets.py --arm unet | hybrid`: a U-Net from the frames to |V|; `hybrid` also gets the painted spot map.
   A second output is asked for the relative polarity, with a loss that ignores a global sign flip.
 - `evaluate.py bright | score`: the brightness-only baseline, and all scores (`scores_hour.csv`, `summary.csv`).
-- `demo_figure.py`, `scores_figure.py`, `strength_figure.py`: the figures.
+- `demo_figure.py`, `scores_figure.py`, `strength_figure.py`, `scale_figure.py`: the figures.
 
 Run order, from the repo root, after `more_hours.py fetch` / `real_backgrounds.py fetch` / `magnetograms.py fetch`
 and `magnetograms.py register` (see `../solar_bright_points/README.md`):
@@ -39,6 +43,15 @@ and `magnetograms.py register` (see `../solar_bright_points/README.md`):
     python $S/evaluate.py score --extra --tag _extra --arms unet_cal_s0 unet_more_s0
     python $S/evaluate.py score --arms unet_s0 --raw --tag _raw       # the first pass, as measured
     python $S/evaluate.py score --arms bright spots hybrid_s0 unet_s0 unet_cal_s0 unet_cal_s0:mean unet_more_s0
+
+The scale by date, then the current nets (the tables of the older sections were made before this step, on the older scale):
+
+    python $S/sp_scale.py scan 2006-11-03 2007-05-05 && python $S/sp_scale.py fetch && python $S/sp_scale.py fit
+    python $S/sp_scale.py shutterless && python $S/sp_scale.py factors && python $S/pairs.py build
+    python $S/nets.py --arm unet --tag _scale --extra --folds 0 1 2 3 4 5
+    python $S/nets.py --arm unet --tag _scale --extra --predict-extra --folds 0 3 4
+    python $S/evaluate.py score --tag _v4 --arms unet_cal_s0 unet_more_s0 unet_scale_s0 unet_scale_s0:mean
+    python $S/error_split.py --arm unet_scale_s0
 
 Left out of the test: 24 Feb 2007, 4 Mar 2007 and 9 Jan 2007 (the only V map is more than 90 s from every usable G
 frame; the last two are used for training, with the limit at 300 s).
@@ -99,7 +112,7 @@ factor off = exp(rms of the log):
   0.38), as did 10 Nov 2006 (0.82 to 0.69).
 - `spots` and `hybrid_s0` were not retrained on the new scale.
 
-## More training regions (2026-12-22, `unet_more_s0`, the current version)
+## More training regions (2026-12-22, `unet_more_s0`; on the older scale)
 
 14 training-only hours were added: 12 whose target is a spectro-polarimeter (SP) map, and 4 Mar and 9 Jan 2007.
 Nine are at mu 0.41 to 0.72 (five of them at 0.62 or less). A net never gets an extra hour of a region it is tested on, so each got
@@ -129,6 +142,47 @@ Typical factor off, strongest 5 %, as above:
 - Possible part of it: the two best-matching regions (r > 0.8) put the SP factor near 0.40, not 0.48, which would make
   the SP targets about 20 % too weak. Not changed, because it was noticed after seeing the test scores.
 - Dropped: 13 and 15 Nov 2006 (sunspot fills the frame) and six hours with G frames minutes apart or off the SP map.
+
+## Scale that follows the date (2026-12-22, `unet_scale_s0`, the current version)
+
+The filter magnetograph (NFI) is not steady. Compared with SP maps whose slit crossed within 200 s of the NFI frame
+(`sp_scale.py`, 37 rasters at the usual setting), the same field gave about half the V in May 2007 that it gave in early
+November 2006. SP itself is steady, and the orbital velocity does not explain it. The constant factors above were
+therefore wrong by date. Now `scale.json` holds one factor per hour, and SP targets are V amplitude / local continuum.
+
+- A smooth curve in time predicts rasters more than a day away to 1.17x; one constant gives 1.27x.
+- Shutterless frames (27 Feb, 1 and 2 Mar 2007): 0.895 of the shuttered percent, from NFI frames 1 to 19 minutes apart
+  (7 comparisons with r > 0.9). The older factor 1.87 came with a brightness estimate that jumped by 26 % between frames; now
+  about 1.30 with a constant brightness.
+- Na D and the 2011 setting have one or two rasters each, from the same day as the hour itself.
+- 1 percent is about 147 G. The factors use measured maps only, held-out hours included, and no prediction.
+
+All nets below are compared with the SAME new measured maps, so the numbers differ from the tables above:
+
+| typical factor off, strongest 5 % | `unet_cal_s0` | `unet_more_s0` | `unet_scale_s0` | second magnetogram |
+|---|---|---|---|---|
+| 22 test hours | 1.55 | 1.48 | 1.38 | 1.12 |
+| the same, each net's mean factor taken out | 1.54 | 1.40 | 1.33 | 1.09 |
+| hours within 1.5x | 14 | 14 | 18 | 22 |
+| 7 more unseen hours | 1.56 | 1.48 | 1.36 | 1.08 (5 hours) |
+| mean absolute error at 1 arcsec, percent (15 regions) | 0.225 | 0.223 | 0.202 | 0.088 |
+| correlation at 1 arcsec (15 regions) | 0.783 | 0.782 | 0.789 | 0.854 |
+
+- Against `unet_more_s0`, squared log error -0.047 (-0.077 to -0.019), mean absolute error -0.021 (-0.040 to -0.007).
+  The older nets learned another unit; with each net's mean factor taken out the gain is -0.020 (-0.050 to +0.011).
+- **A second training run does not confirm the gain.** Over the 10 hours of folds 0, 4 and 5, where both versions were trained
+  twice, `unet_more` is 1.48x and 1.33x off and `unet_scale` 1.41x and 1.51x; with the two runs averaged 1.37x and 1.40x
+  (mean absolute error 0.200 and 0.188). One hour's strength moves by 1.21x to 1.27x from run to run, most on
+  nearly field-free hours. So the corrected scale makes the measured maps right, but a gain in precision is not shown.
+- Plage is still too weak: 27 Dec 2006 0.51, 1 Feb 2007 0.55, 30 Nov 2006 0.70, 1 Jan 2007 0.72 (second run 0.60, 0.65, 0.77, 0.90).
+- Neither the expected-V output (1.36x) nor one multiplier learned on the other regions (`evaluate.py gain`, 1.35x)
+  helps much: they lift the weak hours and overshoot others.
+
+Where the rest sits (`error_split.py`, median hour, places with |V| above 1 %, 1 arcsec): 37 % of the places are within 1.5x
+of the measured strength. With each hour's one best factor given, 69 % are; a second magnetogram reaches 92 %. So
+the largest part is one missing factor per region, and the rest is spread over single places. Simple frame-wide
+brightness statistics (contrast, sharpness, spot cover, mu) follow that factor only weakly (rank correlation at most
+0.26 over 22 hours). Whether the G band holds it at all is open.
 
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007

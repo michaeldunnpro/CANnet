@@ -40,6 +40,7 @@ OUT = REPO / "beyond_afm" / "data" / "magnetogram_pairs"
 MAX_FRAMES = 8
 DT = 60.0
 SP_DT = 200.0
+SLESS_I = 4944.0
 
 
 def group(hour):
@@ -78,13 +79,16 @@ def zero_level(p):
 
 def v_percent(f, shuttered):
     """-> V in percent of I, smoothed to a sigma of 0.158 arcsec, zero level removed; and its noise.
-    The shutterless (FGSIV) files have no usable I plane; there I is taken from the photon noise of V
-    (which goes as sqrt(I)), scaled from the shuttered Fe I hours: 8.4 counts of noise at I = 2480."""
+    The shutterless (FGSIV) files have no usable I plane. Its level there is one constant (all our frames have the
+    same exposure settings), SLESS_I counts, scaled once from the photon noise of V (which goes as sqrt(I)) and the
+    shuttered Fe I hours: 8.4 counts of noise at I = 2480. (Until 22 Dec 2026 it was estimated per frame; V is
+    stored in whole counts, so that jumped by 26 % at random between frames.)"""
     from astropy.io import fits
     I, V = fits.getdata(f).astype(np.float32)
     sp = "SP" in str(fits.getheader(f).get("WAVE"))
-    if sp:  # SP's own V amplitude, on the NFI scale (calibrate.py amp)
-        V = V / json.loads((HERE / "calibration.json").read_text())["sp_amplitude"]["units_per_percent"]
+    if sp:  # SP's own V amplitude over the local continuum, in the common percent (sp_scale.py)
+        c = ndimage.gaussian_filter(I, 0.3 / float(fits.getheader(f)["CDELT1"])) / np.percentile(I[I > 0], 70)
+        V = V / np.maximum(c, 0.1) / json.loads((HERE / "scale.json").read_text())["sp_units_per_percent"]
         I, shuttered = np.full_like(V, 100.0), True
     px = float(fits.getheader(f)["CDELT1"])
     hp = V - ndimage.median_filter(V, 5)
@@ -93,7 +97,7 @@ def v_percent(f, shuttered):
         med = np.percentile(I, 75)
         p = 100 * V / np.maximum(I, 0.2 * med)
     else:
-        med = 2480 * (s / 8.4) ** 2
+        med = SLESS_I
         p = 100 * V / med
     p = ndimage.gaussian_filter(p, 0.158 / px)
     if sp:  # an inversion's V has its true zero already
