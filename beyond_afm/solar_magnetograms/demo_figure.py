@@ -1,6 +1,7 @@
 """The demo picture: G band in, predicted magnetogram out, measured magnetogram beside it, unseen regions.
 
     python beyond_afm/solar_magnetograms/demo_figure.py --hours r9_nov30 quiet3 ... --arm unet_s0 --out fig.png
+    python beyond_afm/solar_magnetograms/demo_figure.py --hours r9_jan27 ... --before unet_cal_s0 --arm unet_more_s0 --out fig.png
 """
 import argparse
 import sys
@@ -35,9 +36,11 @@ def draw(a):
         ns = {}
         exec(open(a.helpers).read(), ns)
         ns["apply_figure_style"](frame="boxed")
-    fold = {h: o for o, f in enumerate(C.folds()) for h in f}
+    fold = {h: o for o, f in enumerate(C.folds()) for h in f} | dict(C.extra_tests())
     labels = dict(q.split("=", 1) for q in a.labels)
     cols = ["G band image (input)", "Predicted |V|", "Measured |V|", "Measured V, with sign"]
+    if a.before:  # an earlier net's map instead of the signed one
+        cols = ["G band image (input)", "Predicted |V|, before", "Predicted |V|, now", "Measured |V|"]
     n = len(a.hours)
     fig, ax = plt.subplots(n, 4, figsize=(7.2, 1.78 * n + 0.75), squeeze=False)
     for r, h in enumerate(a.hours):
@@ -53,12 +56,20 @@ def draw(a):
             q.set_facecolor("#5b7a99")
         gap = ~d["ok"][i][sl]
         kw = dict(origin="lower", interpolation="none")
-        im = ax[r, 1].imshow(p[sl], cmap="inferno", vmin=0, vmax=4, **kw)
-        ax[r, 2].imshow(np.ma.array(np.abs(d["v"][i][sl]), mask=gap), cmap="inferno", vmin=0, vmax=4, **kw)
-        im2 = ax[r, 3].imshow(np.ma.array(d["v"][i][sl], mask=gap), cmap="gray", vmin=-4, vmax=4, **kw)
+        now, meas = (ax[r, 2], ax[r, 3]) if a.before else (ax[r, 1], ax[r, 2])
+        im = now.imshow(p[sl], cmap="inferno", vmin=0, vmax=4, **kw)
+        meas.imshow(np.ma.array(np.abs(d["v"][i][sl]), mask=gap), cmap="inferno", vmin=0, vmax=4, **kw)
+        shown = [(now, rr)]
+        if a.before:
+            b = maps(a.before, h, fold[h])[0][i]
+            ax[r, 1].imshow(b[sl], cmap="inferno", vmin=0, vmax=4, **kw)
+            shown.append((ax[r, 1], C.score_frame(b, d["v"][i], d["ok"][i], d["spot"])["r_1"]))
+        else:
+            im2 = ax[r, 3].imshow(np.ma.array(d["v"][i][sl], mask=gap), cmap="gray", vmin=-4, vmax=4, **kw)
         ax[r, 0].set_ylabel(labels.get(h, h), fontsize=8)
-        ax[r, 1].text(0.03, 0.04, f"r = {rr:.2f}", transform=ax[r, 1].transAxes, color="w", fontsize=8, va="bottom",
-                      bbox=dict(facecolor="k", alpha=0.55, lw=0, pad=1.5))
+        for q, t in shown:
+            q.text(0.03, 0.04, f"r = {t:.2f}", transform=q.transAxes, color="w", fontsize=8, va="bottom",
+                   bbox=dict(facecolor="k", alpha=0.55, lw=0, pad=1.5))
         for q in ax[r]:
             q.set_xticks([]), q.set_yticks([])
         if r == 0:
@@ -69,9 +80,9 @@ def draw(a):
             ax[0, 0].text(20 + L / 2, 36, "10 arcsec", color="w", fontsize=8, ha="center", va="bottom")
     fig.subplots_adjust(left=0.05, right=0.99, top=1 - 0.28 / fig.get_figheight(), bottom=0.5 / fig.get_figheight(), wspace=0.03, hspace=0.04)
     y = 0.36 / fig.get_figheight()
-    c1 = fig.colorbar(im, cax=fig.add_axes([0.36, y, 0.3, 0.07 / fig.get_figheight()]), orientation="horizontal", ticks=[0, 1, 2, 3, 4])
-    c2 = fig.colorbar(im2, cax=fig.add_axes([0.77, y, 0.2, 0.07 / fig.get_figheight()]), orientation="horizontal", ticks=[-4, 0, 4])
-    for c, t in ((c1, "|V| (percent of intensity)"), (c2, "V (percent)")):
+    c1 = fig.colorbar(im, cax=fig.add_axes([0.48 if a.before else 0.36, y, 0.3, 0.07 / fig.get_figheight()]), orientation="horizontal", ticks=[0, 1, 2, 3, 4])
+    c2 = None if a.before else fig.colorbar(im2, cax=fig.add_axes([0.77, y, 0.2, 0.07 / fig.get_figheight()]), orientation="horizontal", ticks=[-4, 0, 4])
+    for c, t in ((c1, "|V| (percent of intensity)"), (c2, "V (percent)"))[:1 if a.before else 2]:
         c.set_label(t, fontsize=8, labelpad=1)
         c.ax.tick_params(labelsize=7, pad=1, length=2)
     fig.savefig(a.out, dpi=300)
@@ -84,6 +95,7 @@ def main():
     p.add_argument("--hours", nargs="+", required=True)
     p.add_argument("--labels", nargs="*", default=[], help="hour=row label")
     p.add_argument("--arm", default="unet_s0")
+    p.add_argument("--before", help="an earlier arm, shown beside --arm instead of the signed map")
     p.add_argument("--size", type=int, default=320, help="window, map px (0.107 arcsec)")
     p.add_argument("--helpers", help="optional figure-style helper file")
     p.add_argument("--out", required=True)

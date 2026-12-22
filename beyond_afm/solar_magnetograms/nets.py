@@ -152,19 +152,38 @@ def run(arm, o, steps, batch, base, seed, threads, tag="", extra=False):
     out = C.OUT / f"{arm}{tag}_s{seed}"
     out.mkdir(parents=True, exist_ok=True)
     net.save(out / f"fold{o}.pt", held_out=F[o], arm=arm)
-    net.eval()
-    with torch.no_grad():
-        for h in F[o]:
-            x, _ = load_hour(h, arm, o)
-            P, S, E = [], [], []
-            for f in range(len(x)):
-                xx = torch.from_numpy(x[f:f + 1].astype(np.float32))
-                with amp:
-                    a, s, e = tta(net, xx, torch)
-                P.append(a[0].float().numpy()), S.append(torch.tanh(s[0].float() / 2).numpy()), E.append(e[0].float().numpy() * C.SCALE)
-            np.savez(out / f"{h}.npz", p=np.maximum(C.from_y(np.stack(P)), 0).astype(np.float16), pol=np.stack(S).astype(np.float16),
-                     mean=np.stack(E).astype(np.float16))
+    for h in F[o]:
+        predict(net, h, arm, o, out)
     print(f"{arm} fold {o}: done, held out {F[o]}, {time.time() - t0:.0f} s", flush=True)
+
+
+def predict(net, h, arm, o, out):
+    """Save the net's |V|, polarity and expected |V| for every frame of an hour."""
+    import torch
+    net.eval()
+    x, _ = load_hour(h, arm, o)
+    P, S, E = [], [], []
+    with torch.no_grad():
+        for f in range(len(x)):
+            with torch.autocast("cpu", dtype=torch.bfloat16):
+                a, s, e = tta(net, torch.from_numpy(x[f:f + 1].astype(np.float32)), torch)
+            P.append(a[0].float().numpy()), S.append(torch.tanh(s[0].float() / 2).numpy()), E.append(e[0].float().numpy() * C.SCALE)
+    np.savez(out / f"{h}.npz", p=np.maximum(C.from_y(np.stack(P)), 0).astype(np.float16), pol=np.stack(S).astype(np.float16),
+             mean=np.stack(E).astype(np.float16))
+
+
+def predict_extra(arm, o, seed, tag):
+    """The extra hours of this fold's held-out regions: no net of the fold has seen them either."""
+    import torch
+    from model import UNet
+    torch.set_num_threads(1)
+    out = C.OUT / f"{arm}{tag}_s{seed}"
+    net = None
+    for h, f in C.extra_tests():
+        if f == o:
+            net = net or UNet.load(out / f"fold{o}.pt")[0]
+            predict(net, h, arm, o, out)
+            print(f"{out.name} fold {o}: {h}", flush=True)
 
 
 def main():
@@ -178,8 +197,12 @@ def main():
     p.add_argument("--threads", type=int, default=1)
     p.add_argument("--tag", default="", help="added to the output folder name, e.g. _cal")
     p.add_argument("--extra", action="store_true", help="also train on the hours of extra_hours.py")
+    p.add_argument("--predict-extra", action="store_true", help="no training: saved nets on the extra hours of their held-out regions")
     a = p.parse_args()
     for o in a.folds:
+        if a.predict_extra:
+            predict_extra(a.arm, o, a.seed, a.tag)
+            continue
         run(a.arm, o, a.steps, a.batch, a.base, a.seed, a.threads, a.tag, a.extra)
 
 

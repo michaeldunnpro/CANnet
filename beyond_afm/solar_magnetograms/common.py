@@ -36,6 +36,12 @@ def extra_hours():
     return sorted(h for h in names if (PAIRS / f"{h}.npz").exists())
 
 
+def extra_tests():
+    """(hour, fold) of the extra hours whose region is held out by a fold: unseen by that fold's nets."""
+    fold = {meta(h)["group"]: o for o, f in enumerate(folds()) for h in f}
+    return [(h, fold[meta(h)["group"]]) for h in extra_hours() if meta(h)["group"] in fold]
+
+
 def meta(h):
     with np.load(PAIRS / f"{h}.npz") as z:
         return json.loads(str(z["meta"]))

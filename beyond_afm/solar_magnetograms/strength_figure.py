@@ -4,7 +4,7 @@
     python beyond_afm/solar_magnetograms/evaluate.py score --arms ... unet_cal_s0         # after calibrate.py
     python beyond_afm/solar_magnetograms/strength_figure.py --out strength.png
     python beyond_afm/solar_magnetograms/strength_figure.py --before scores_hour.csv:unet_cal_s0 --arm unet_more_s0 \
-        --labels "before" "with 14 more training hours" --out strength_more.png
+        --labels "before" "with more training regions" --out strength_more.png
 """
 import argparse
 import sys
