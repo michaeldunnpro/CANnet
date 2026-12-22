@@ -142,12 +142,20 @@ FOLDS_JSON = EX.OUT / "r9" / "folds_big.json"
 NEST = OUT / "nest"
 
 
+def nest_dir(seed):
+    return NEST if seed == 0 else OUT / f"nest_s{seed}"
+
+
+NESTED = {"nest": (0,), "nest_s1": (1,), "nest01": (0, 1)}  # nested CNN features: seeds averaged
+
+
 def cmd_nested(a):
     """Nested CNN feature: for outer fold o, candidates of o get the outer net's score (trained without o);
     candidates of every other fold get the score of the inner net that held out o AND that fold's pair."""
     import glob
     folds = json.loads(FOLDS_JSON.read_text())
-    NEST.mkdir(parents=True, exist_ok=True)
+    dst = nest_dir(a.seed)
+    dst.mkdir(parents=True, exist_ok=True)
     nets = EX.OUT / "r9" / "nets"
     for o in range(len(folds)):
         acc = {}
@@ -169,7 +177,7 @@ def cmd_nested(a):
                 assert (idx[j, 1].astype(int) == F.frame.values).all()
                 acc[nm] = S["S"]["U"][j].astype(np.float32)
         for nm, v in acc.items():
-            np.save(NEST / f"o{o}_{nm}.npy", v)
+            np.save(dst / f"o{o}_{nm}.npy", v)
         print(f"outer fold {o}: nested scores for {len(acc)} hours", flush=True)
 
 
@@ -182,7 +190,7 @@ def outer_fold(g, A):
 
 
 def load_all(extra=(), labels="base", exclude=()):
-    A = R9.load_all([t for t in extra if t != "nest"])
+    A = R9.load_all([t for t in extra if t not in NESTED])
     A = A[~A.set.map(lambda s: any(s.startswith(p) for p in exclude))].reset_index(drop=True)
     A["y_old"] = A.y.values
     if labels != "base":
@@ -198,13 +206,13 @@ def load_all(extra=(), labels="base", exclude=()):
 def tree_one(args):
     g, extra, labels, exclude, tag = args
     A = load_all(extra, labels, exclude)
-    if "nest" in extra:
+    for t in [t for t in extra if t in NESTED]:
         o = outer_fold(g, A)
-        A["nest"] = np.nan
+        A[t] = np.nan
         for nm, i in A.groupby("set").indices.items():
-            f = NEST / f"o{o}_{nm}.npy"
-            if f.exists():
-                A.loc[A.index[i], "nest"] = np.load(f)
+            fs = [nest_dir(sd) / f"o{o}_{nm}.npy" for sd in NESTED[t]]
+            if all(f.exists() for f in fs):
+                A.loc[A.index[i], t] = np.mean([np.load(f) for f in fs], 0)
     base = EX.feats("hand+ctx", A)
     D, Tr = A[A.group == g].copy(), A[A.group != g].copy()
     Tr["y"] = Tr.y_new.values
@@ -276,7 +284,12 @@ def cmd_score(a):
     m = json.loads(R9.META.read_text())[a.hour]
     F["mu"], F["vpix"] = m["mu"], m["vpix"]
     if M["cnn"]:
-        F[M["cnn"]] = np.load(EX.OUT / "r9" / f"{M['cnn']}_{a.hour}.npy")
+        if a.hour in M["hours"] and a.hour not in M.get("full_scored", ()):  # a training hour: its out-of-fold score
+            F[M["cnn"]] = np.load(EX.OUT / "r9" / f"{M['cnn']}_{a.hour}.npy")
+        else:  # a new hour: the all-hours CNN (trunk_heads.py run --full), mean over its seeds
+            fs = sorted((EX.OUT / "r9").glob(f"{a.full}_s*_{a.hour}.npy"))
+            assert fs, f"no {a.full} score for {a.hour}: run trunk_heads.py run --full first"
+            F[M["cnn"]] = np.mean([np.load(f) for f in fs], 0)
     s = EX.gb_pred(M["models"], F[M["cols"]].values)
     np.save(OUT / f"default_{a.tag}_{a.hour}.npy", s.astype(np.float32))
     seen = " (an hour the model was trained on)" if a.hour in M["hours"] else ""
@@ -365,6 +378,7 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--cnn", default="")
     p.add_argument("--hour")
+    p.add_argument("--full", default="cnnfull", help="score: tag of the all-hours CNN for hours the trees did not see")
     p.add_argument("--labels", default="base", choices=VARIANTS)
     p.add_argument("--extra", nargs="*", default=[])
     p.add_argument("--exclude", nargs="*", default=[])

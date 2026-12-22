@@ -70,16 +70,22 @@ def _v_sigma(f):
     level (scattered sunspot light, the unipolar moat field), over the smoothed pixel noise."""
     from astropy.io import fits
     d = fits.getdata(f).astype(np.float32)
+    noise = fits.getheader(f).get("NOISE")
+    if noise is not None:  # SP map (sp_hours.py): [continuum I,] V amplitude, noise set by its maker
+        V = d[-1]
+        small = ndimage.zoom(V, 0.25, order=1)
+        large = ndimage.zoom(ndimage.median_filter(small, 11), np.array(V.shape) / small.shape, order=1)
+        return (V - large) / float(noise)
     if d.ndim == 2:  # FGMG magnetogram: already V / I
         V = d
     else:
         I, V = d[0], d[1]
         if np.mean(I > 0.5 * np.median(I[I > 0])) > 0.9:  # shuttered I and V: use V / I
             V = V / np.maximum(I, 0.5 * np.median(I))
-    hp = V - ndimage.median_filter(V, 5)
-    noise = 1.4826 * np.median(np.abs(hp - np.median(hp)))
     small = ndimage.zoom(V, 0.25, order=1)
     large = ndimage.zoom(ndimage.median_filter(small, 11), np.array(V.shape) / small.shape, order=1)
+    hp = V - ndimage.median_filter(V, 5)
+    noise = 1.4826 * np.median(np.abs(hp - np.median(hp)))
     return (ndimage.gaussian_filter(V, 1.0) - large) / (0.282 * noise)  # 0.282: white noise after the 1-px smoothing
 
 
@@ -180,6 +186,45 @@ def fit_offset(G, Vs, mask, near=None, radius=12):
     return np.array([iy - SEARCH, ix - SEARCH], float), float(z)
 
 
+def fit_offset_wide(gfile, vfile, pad=40.0, plane=0):
+    """(dy, dx) arcsec to add to the G-band solar position to land on the same feature in an SP map, from
+    the cross-correlation of the band-passed G band (degraded to the SP pixel) with the SP plane (0 =
+    continuum) over +-pad arcsec, with a parabolic sub-pixel peak; and the peak's z score. SP pointing can
+    be off by 20 arcsec, far past SEARCH."""
+    from astropy.io import fits
+    from scipy.signal import fftconvolve
+    hg, hv = fits.getheader(gfile), fits.getheader(vfile)
+    G = fits.getdata(gfile).astype(np.float32)
+    src = fits.getdata(vfile).astype(np.float32)[plane]
+    s = float(hv["CDELT1"])
+    x0 = hg["CRVAL1"] + (1 - hg["CRPIX1"]) * hg["CDELT1"]
+    y0 = hg["CRVAL2"] + (1 - hg["CRPIX2"]) * hg["CDELT2"]
+    nx, ny = int(G.shape[1] * hg["CDELT1"] / s), int(G.shape[0] * hg["CDELT2"] / s)
+    Gd = ndimage.zoom(ndimage.gaussian_filter(G, s / hg["CDELT1"] / 2), (ny / G.shape[0], nx / G.shape[1]), order=1)
+    P = int(pad / s)
+    rr = (y0 + np.arange(-P, ny + P) * s - hv["CRVAL2"]) / hv["CDELT2"] + hv["CRPIX2"] - 1
+    cc = (x0 + np.arange(-P, nx + P) * s - hv["CRVAL1"]) / hv["CDELT1"] + hv["CRPIX1"] - 1
+    R, C = np.meshgrid(rr, cc, indexing="ij")
+    S = ndimage.map_coordinates(src, [R, C], order=1, cval=np.nan)
+    ok = np.isfinite(S)
+    S = np.where(ok, S, np.nanmedian(S))
+
+    def bp(x):
+        return ndimage.gaussian_filter(x, 1) - ndimage.gaussian_filter(x, 8)
+    a = bp(Gd)
+    a = (a - a.mean()) / a.std()
+    xc = fftconvolve(np.where(ok, bp(S), 0), a[::-1, ::-1], mode="valid")
+    iy, ix = np.unravel_index(np.argmax(xc), xc.shape)
+
+    def sub(m, p, q):
+        d = m - 2 * p + q
+        return 0.0 if d == 0 else 0.5 * (m - q) / d
+    fy = sub(xc[iy - 1, ix], xc[iy, ix], xc[iy + 1, ix]) if 0 < iy < xc.shape[0] - 1 else 0.0
+    fx = sub(xc[iy, ix - 1], xc[iy, ix], xc[iy, ix + 1]) if 0 < ix < xc.shape[1] - 1 else 0.0
+    z = float((xc.max() - xc.mean()) / xc.std())
+    return np.array([(iy + fy - P) * s, (ix + fx - P) * s]), z, bool(min(iy, ix) == 0 or iy == xc.shape[0] - 1 or ix == xc.shape[1] - 1)
+
+
 def cmd_register(a):
     from astropy.io import fits
     for role in a.only or KIND:
@@ -193,7 +238,15 @@ def cmd_register(a):
         # pixel shift of the V map on the G grid -> arcsec offset of the solar position (opposite sign)
         sel = list(range(0, len(G), max(1, len(G) // 8)))
         pix, z = fit_offset([G[i] for i in sel], [V0[i] for i in sel], qm)
-        if a.by_i or a.check_i:
+        if "NOISE" in fits.getheader(pick[0]):  # SP map: wide continuum search, one offset for the hour
+            fits_ = [fit_offset_wide(gs[i], pick[i]) for i in sel]
+            offs = np.array([f[0] for f in fits_])
+            off = tuple(np.median(offs, 0))
+            z = float(np.median([f[1] for f in fits_]))
+            pix = -np.array(off) / cd
+            print(f"{role}: SP continuum offset per frame (arcsec) {offs.round(2).tolist()}, z {[round(f[1], 1) for f in fits_]}"
+                  f"{'; PEAK AT SEARCH EDGE' if any(f[2] for f in fits_) else ''}", flush=True)
+        elif a.by_i or a.check_i:
             I0 = [i_on_g(gs[i], pick[i], shape, shifts[i]) for i in sel]
             if any(x is None for x in I0):
                 print(f"{role}: no usable Stokes I plane; keeping the |V| offset", flush=True)
@@ -206,7 +259,8 @@ def cmd_register(a):
                     continue
                 pix, z = fit_offset([G[i] for i in sel], [V0[i] for i in sel], qm, near=pi)
                 print(f"{role}: |V| searched within 12 px of the I offset: {pix} (z {z:.1f})", flush=True)
-        off = (-pix[0] * cd, -pix[1] * cd)
+        if "NOISE" not in fits.getheader(pick[0]):
+            off = (-pix[0] * cd, -pix[1] * cd)
         V = np.stack([v_on_g(g, v, shape, s, off) for g, v, s in zip(gs, pick, shifts)]).clip(-999, 999).astype(np.float16)
         cov = np.isfinite(V[0].astype(np.float32)) & qm
         np.savez_compressed(DATA / role / "v_on_g.npz", v=V, off_arcsec=np.array(off), z=z,
