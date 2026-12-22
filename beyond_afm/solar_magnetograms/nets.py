@@ -10,7 +10,10 @@ Arms:
 
 Output 0 is asinh(|V| / 0.3 %), trained with a Huber loss. Output 1 is the polarity. Brightness cannot say
 which pole is which, so its loss is the better of the two global signs of each tile: the net is only asked
-which patches share a polarity.
+which patches share a polarity. Output 2 is the log of the EXPECTED |V| / 0.3 % (quasi-Poisson loss, whose
+optimum is the mean). Output 0 aims at the typical value of a pixel, and where the exact place of a flux patch
+is uncertain the typical value is weak, so maps made from it add up to too little field. Output 2 does not have
+that bias, and is what the strength scale is read from (key "mean" in the saved files).
 
 Fixed schedule, no validation stopping: nothing about the held-out regions is looked at in training.
 """
@@ -26,6 +29,8 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1] / "unet")]
 import common as C  # noqa: E402
 
 TILE = 128
+MEAN_W = 0.1
+LOG_MAX = 5.0  # cap of the log output: 0.3 % x e^5 = 45 % of I, above any field
 
 
 def inputs(d, spots=None):
@@ -69,17 +74,18 @@ def turn_map(V, q):
 
 
 def tta(net, x, torch):
-    """Mean over the 4 flips of the |V| output; polarity from the unflipped pass."""
-    out = 0
+    """Mean over the 4 flips of the |V| output and of the expected |V|; polarity from the unflipped pass."""
+    out = mean = 0
     for q in range(4):
         z = net(turn(x, q, torch)).float()
         if q == 0:
             pol = z[:, 1]
         out = out + turn_map(z[:, 0], q)  # a flip undoes itself
-    return out / 4, pol
+        mean = mean + turn_map(z[:, 2].clamp(max=LOG_MAX).exp(), q)
+    return out / 4, pol, mean / 4
 
 
-def run(arm, o, steps, batch, base, seed, threads):
+def run(arm, o, steps, batch, base, seed, threads, tag=""):
     import torch
     import torch.nn.functional as TF
     from model import UNet
@@ -97,7 +103,7 @@ def run(arm, o, steps, batch, base, seed, threads):
         cum = [np.pad(ok.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for ok in d["ok"]]
         cov = [c[TILE:, TILE:] - c[:-TILE, TILE:] - c[TILE:, :-TILE] + c[:-TILE, :-TILE] for c in cum]
         data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE) for c in cov]))
-    net = UNet(in_ch=data[0][0].shape[1], out_ch=2, base=base, depth=4, seed=seed).to(memory_format=torch.channels_last)
+    net = UNet(in_ch=data[0][0].shape[1], out_ch=3, base=base, depth=4, seed=seed).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(net.parameters(), 1e-3, weight_decay=1e-3)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps, pct_start=0.15)
     amp = torch.autocast("cpu", dtype=torch.bfloat16)
@@ -127,29 +133,32 @@ def run(arm, o, steps, batch, base, seed, threads):
         s = torch.sign(V)
         lp = [(wp * TF.softplus(-e * s * z[:, 1])).sum((1, 2)) / (wp.sum((1, 2)) + 50) for e in (1, -1)]
         l_pol = torch.minimum(*lp).mean()
-        loss = l_abs + 0.2 * l_pol
+        lm = z[:, 2].clamp(max=LOG_MAX)
+        l_mean = ((lm.exp() - V.abs() / C.SCALE * lm) * M).sum() / M.sum()
+        loss = l_abs + 0.2 * l_pol + MEAN_W * l_mean
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         opt.step(), sch.step()
-        run_l.append((l_abs.item(), l_pol.item()))
+        run_l.append((l_abs.item(), l_pol.item(), l_mean.item()))
         if (it + 1) % 250 == 0:
             m = np.mean(run_l[-250:], 0)
-            print(f"{arm} fold {o} step {it + 1}: |V| loss {m[0]:.4f}, polarity {m[1]:.3f}, {time.time() - t0:.0f} s", flush=True)
-    out = C.OUT / f"{arm}_s{seed}"
+            print(f"{arm} fold {o} step {it + 1}: |V| loss {m[0]:.4f}, polarity {m[1]:.3f}, mean {m[2]:.3f}, {time.time() - t0:.0f} s", flush=True)
+    out = C.OUT / f"{arm}{tag}_s{seed}"
     out.mkdir(parents=True, exist_ok=True)
     net.save(out / f"fold{o}.pt", held_out=F[o], arm=arm)
     net.eval()
     with torch.no_grad():
         for h in F[o]:
             x, _ = load_hour(h, arm, o)
-            P, S = [], []
+            P, S, E = [], [], []
             for f in range(len(x)):
                 xx = torch.from_numpy(x[f:f + 1].astype(np.float32))
                 with amp:
-                    a, s = tta(net, xx, torch)
-                P.append(a[0].float().numpy()), S.append(torch.tanh(s[0].float() / 2).numpy())
-            np.savez(out / f"{h}.npz", p=np.maximum(C.from_y(np.stack(P)), 0).astype(np.float16), pol=np.stack(S).astype(np.float16))
+                    a, s, e = tta(net, xx, torch)
+                P.append(a[0].float().numpy()), S.append(torch.tanh(s[0].float() / 2).numpy()), E.append(e[0].float().numpy() * C.SCALE)
+            np.savez(out / f"{h}.npz", p=np.maximum(C.from_y(np.stack(P)), 0).astype(np.float16), pol=np.stack(S).astype(np.float16),
+                     mean=np.stack(E).astype(np.float16))
     print(f"{arm} fold {o}: done, held out {F[o]}, {time.time() - t0:.0f} s", flush=True)
 
 
@@ -162,9 +171,10 @@ def main():
     p.add_argument("--base", type=int, default=16)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--threads", type=int, default=1)
+    p.add_argument("--tag", default="", help="added to the output folder name, e.g. _cal")
     a = p.parse_args()
     for o in a.folds:
-        run(a.arm, o, a.steps, a.batch, a.base, a.seed, a.threads)
+        run(a.arm, o, a.steps, a.batch, a.base, a.seed, a.threads, a.tag)
 
 
 if __name__ == "__main__":

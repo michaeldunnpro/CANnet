@@ -31,11 +31,22 @@ def meta(h):
         return json.loads(str(z["meta"]))
 
 
-def load(h):
+def cal_factor(h):
+    """What the hour's V is multiplied by to be on the scale of the usual setting, shuttered Fe I 6302 (calibrate.py)."""
+    return json.loads((HERE / "calibration.json").read_text())["hours"][h]["factor"]
+
+
+def gauss():
+    """Mx/cm2 of line-of-sight flux density per percent of V/I on that common scale."""
+    return json.loads((HERE / "calibration.json").read_text())["gauss_per_percent"]
+
+
+def load(h, cal=True):
+    """One hour's pairs; V on the common scale unless cal is False (as it was in the first pass)."""
     with np.load(PAIRS / f"{h}.npz") as z:
         d = {k: z[k] for k in z.files}
     d["meta"] = json.loads(str(d["meta"]))
-    d["g"], d["v"] = d["g"].astype(np.float32), d["v"].astype(np.float32)
+    d["g"], d["v"] = d["g"].astype(np.float32), d["v"].astype(np.float32) * (cal_factor(h) if cal else 1)
     return d
 
 
@@ -93,4 +104,8 @@ def score_frame(p, v, ok, spot, vnext=None):
         r["dice"] = float(2 * (q & t).sum() / max(1, q.sum() + t.sum()))
         r["top"] = float(t[np.argpartition(-p[m], k - 1)[:k]].mean())
     r["flux_ratio"] = float(p[m].mean() / a[m].mean())
+    ps, vs = (smooth_ok(q, ok, 1.0 / 0.107 / 2.355) for q in (p, a))  # 1 arcsec
+    k = m & (ps >= np.percentile(ps[m], 95))
+    r["strong_ratio"] = float(ps[k].sum() / vs[k].sum())  # predicted / measured where the prediction is strongest
+    r["mae"] = float(np.abs(ps[m] - vs[m]).mean())
     return r

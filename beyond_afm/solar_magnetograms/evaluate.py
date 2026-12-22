@@ -70,11 +70,12 @@ def maps(arm, h, o):
         P = [maps(f.name, h, o) for f in sorted(C.OUT.glob(arm[:-5] + "_s[0-9]"))]
         P = [q for q in P if q]
         return (C.from_y(np.mean([C.to_y(q[0]) for q in P], 0)), P[0][1]) if len(P) > 1 else None
+    arm, _, key = arm.partition(":")  # "unet_cal_s0:mean" is the net's expected |V| instead of its typical |V|
     f = C.OUT / arm / f"{h}.npz"
     if not f.exists():
         return None
     z = np.load(f)
-    return z["p"].astype(np.float32), (z["pol"].astype(np.float32) if "pol" in z.files else None)
+    return z[key or "p"].astype(np.float32), (z["pol"].astype(np.float32) if "pol" in z.files else None)
 
 
 def polarity(p, pol, v, m):
@@ -92,8 +93,8 @@ def polarity(p, pol, v, m):
 
 
 def one(args):
-    h, o, arms = args
-    d = C.load(h)
+    h, o, arms, raw = args
+    d = C.load(h, cal=not raw)
     rows = []
     n = len(d["v"])
     for i in range(n):
@@ -125,24 +126,31 @@ def ci(x, n=4000):
 def cmd_score(a):
     F = C.folds()
     with Pool(a.jobs) as p:
-        R = p.map(one, [(h, o, a.arms) for o, f in enumerate(F) for h in f], chunksize=1)
+        R = p.map(one, [(h, o, a.arms, a.raw) for o, f in enumerate(F) for h in f], chunksize=1)
     T = pd.DataFrame([r for q in R for r in q])
-    T.to_csv(C.OUT / "scores.csv", index=False)
+    T.to_csv(C.OUT / f"scores{a.tag}.csv", index=False)
     num = [c for c in T.columns if c not in ("hour", "group", "fold", "frame", "arm")]
     H = T.groupby(["arm", "group", "hour"])[num].mean().reset_index()
-    H.to_csv(C.OUT / "scores_hour.csv", index=False)
+    H.to_csv(C.OUT / f"scores_hour{a.tag}.csv", index=False)
     G = H.groupby(["arm", "group"])[num].mean().reset_index()
-    show = ["r_px", "r_05", "r_1", "r_3", "ap", "dice", "top", "flux_ratio", "false_strong", "strong", "r_px_all", "pol_net", "pol_one", "r_signed"]
+    show = ["r_px", "r_05", "r_1", "r_3", "ap", "dice", "top", "flux_ratio", "strong_ratio", "mae", "false_strong", "strong", "r_px_all", "pol_net", "pol_one", "r_signed"]
     S = pd.DataFrame([dict(arm=arm, groups=len(g), **{c: "%.3f [%.3f, %.3f]" % ci(g[c]) for c in show if c in g and g[c].notna().any()})
                       for arm, g in G.groupby("arm")]).set_index("arm").reindex([*a.arms, "turned", "repeat"])
-    S.to_csv(C.OUT / "summary.csv")
+    S.to_csv(C.OUT / f"summary{a.tag}.csv")
     pd.set_option("display.width", 250, "display.max_columns", 30)
     print(S.T.to_string())
     print("\nr_1 (1 arcsec) per hour")
     print(H.pivot_table(index=["group", "hour"], columns="arm", values="r_1").round(2).to_string())
+    print("\nstrength: predicted / measured per region, geometric mean, typical factor off (exp of the rms log), and share within a factor 1.5")
+    for c in ("flux_ratio", "strong_ratio"):
+        for arm, g in G.groupby("arm"):
+            q = np.log(g[c].dropna())
+            print(f"  {c:13s} {arm:22s} mean {np.exp(q.mean()):.2f}  off by {np.exp(np.sqrt((q ** 2).mean())):.2f}x  range {np.exp(q.min()):.2f}-{np.exp(q.max()):.2f}  within 1.5x {(abs(q) < np.log(1.5)).mean():.2f}")
+    print(H.pivot_table(index=["group", "hour"], columns="arm", values="strong_ratio").round(2).to_string())
     P = G.pivot(index="group", columns="arm")
-    for x, y in (("unet_s0", "bright"), ("unet_s0", "spots"), ("hybrid_s0", "unet_s0")):
-        for c in ("r_px", "r_1", "ap", "top"):
+    for x, y in (("unet_s0", "bright"), ("unet_s0", "spots"), ("hybrid_s0", "unet_s0"), ("unet_cal_s0", "unet_s0"),
+                 ("unet_cal_s0:mean", "unet_s0"), ("unet_cal_s0:mean", "unet_cal_s0")):
+        for c in ("r_px", "r_1", "ap", "top", "dice", "mae"):
             if (c, x) in P and (c, y) in P:
                 print(f"{x} - {y}, {c}: %.3f [%.3f, %.3f]" % ci(P[c][x] - P[c][y]))
 
@@ -152,6 +160,8 @@ def main():
     p.add_argument("cmd", choices=["bright", "score"])
     p.add_argument("--arms", nargs="+", default=["bright", "spots", "hybrid_s0", "unet_s0"])
     p.add_argument("--jobs", type=int, default=3)
+    p.add_argument("--raw", action="store_true", help="score against V as read from the files, before calibrate.py (the first pass)")
+    p.add_argument("--tag", default="", help="added to the names of the score files")
     a = p.parse_args()
     {"bright": cmd_bright, "score": cmd_score}[a.cmd](a)
 

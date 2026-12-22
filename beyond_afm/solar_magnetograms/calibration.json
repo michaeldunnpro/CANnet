@@ -1,0 +1,1155 @@
+{
+ "reference": "Fe6302 -120 mA, shuttered",
+ "gauss_per_percent": 161.8,
+ "programs": {
+  "Fe6302 -120 mA, shuttered": {
+   "k": 161.8,
+   "hours": 11,
+   "scatter": 1.35
+  },
+  "NaD -188 mA, shuttered": {
+   "k": 114.1,
+   "hours": 2,
+   "scatter": 1.17
+  },
+  "NaD +284 mA, shuttered": {
+   "k": 658.8,
+   "hours": 1,
+   "scatter": 1.0
+  },
+  "NaD -172 mA, shuttered": {
+   "k": 105.2,
+   "hours": 1,
+   "scatter": 1.0
+  },
+  "Fe6302 -120 mA, shutterless": {
+   "k": 301.8,
+   "hours": 2,
+   "scatter": 1.28
+  }
+ },
+ "hours": {
+  "ar_feb01": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 365.6,
+   "best_r": 0.652,
+   "weight": 0.739445047452061,
+   "factor": 1.0
+  },
+  "ar_feb24": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 128.7,
+   "best_r": 0.817,
+   "weight": 2.00741930342154,
+   "factor": 1.0
+  },
+  "ar_nov10": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 2,
+   "k": 107.9,
+   "best_r": 0.822,
+   "weight": 2.0834124742535054,
+   "factor": 1.0
+  },
+  "clf": {
+   "program": "NaD -188 mA, shuttered",
+   "maps": 1,
+   "k": 96.9,
+   "best_r": 0.742,
+   "weight": 1.2250109025534222,
+   "factor": 0.705
+  },
+  "nov16": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 163.3,
+   "best_r": 0.692,
+   "weight": 0.9188848976083017,
+   "factor": 1.0
+  },
+  "plage": {
+   "program": "Fe6302 -120 mA, shutterless",
+   "maps": 0,
+   "factor": 1.865
+  },
+  "quiet2": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 0,
+   "factor": 1.0
+  },
+  "quiet3": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 2,
+   "k": 264.8,
+   "best_r": 0.734,
+   "weight": 1.1680498824916965,
+   "factor": 1.0
+  },
+  "quiet_jan02": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 0,
+   "factor": 1.0
+  },
+  "r10_apr23": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 192.6,
+   "best_r": 0.659,
+   "weight": 0.7676620371597914,
+   "factor": 1.0
+  },
+  "r10_jan09": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 158.3,
+   "best_r": 0.798,
+   "weight": 1.7533342878225533,
+   "factor": 1.0
+  },
+  "r10_mar04": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 155.6,
+   "best_r": 0.696,
+   "weight": 0.93954816285998,
+   "factor": 1.0
+  },
+  "r9_apr16": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 0,
+   "factor": 1.0
+  },
+  "r9_apr19": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 0,
+   "factor": 1.0
+  },
+  "r9_dec06": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 0,
+   "factor": 1.0
+  },
+  "r9_dec27": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 2,
+   "k": 141.9,
+   "best_r": 0.942,
+   "weight": 3.0,
+   "factor": 1.0
+  },
+  "r9_feb08": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 0,
+   "factor": 1.0
+  },
+  "r9_jan06": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 223.5,
+   "best_r": 0.679,
+   "weight": 0.8554287060796835,
+   "factor": 1.0
+  },
+  "r9_jan27": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 1,
+   "k": 188.7,
+   "best_r": 0.734,
+   "weight": 1.1680498824916965,
+   "factor": 1.0
+  },
+  "r9_nov30": {
+   "program": "Fe6302 -120 mA, shuttered",
+   "maps": 0,
+   "factor": 1.0
+  },
+  "r9_nov30_11": {
+   "program": "NaD +284 mA, shuttered",
+   "maps": 1,
+   "k": 658.8,
+   "best_r": 0.777,
+   "weight": 1.5235255670992836,
+   "factor": 4.072
+  },
+  "r9_sep30": {
+   "program": "NaD -172 mA, shuttered",
+   "maps": 4,
+   "k": 105.2,
+   "best_r": 0.724,
+   "weight": 1.1016174047546992,
+   "factor": 0.65
+  },
+  "test": {
+   "program": "Fe6302 -120 mA, shutterless",
+   "maps": 2,
+   "k": 261.0,
+   "best_r": 0.832,
+   "weight": 2.2491162403826155,
+   "factor": 1.865
+  },
+  "test2": {
+   "program": "Fe6302 -120 mA, shutterless",
+   "maps": 1,
+   "k": 462.7,
+   "best_r": 0.658,
+   "weight": 0.7635564584964624,
+   "factor": 1.865
+  },
+  "train": {
+   "program": "NaD -188 mA, shuttered",
+   "maps": 2,
+   "k": 132.9,
+   "best_r": 0.753,
+   "weight": 1.3095168259848355,
+   "factor": 0.705
+  }
+ },
+ "fits": [
+  {
+   "hour": "ar_feb01",
+   "sp": "20070201_011605",
+   "mu": 0.99,
+   "r": 0.564,
+   "gap_h": -2.26,
+   "z": 1.7,
+   "sign": -1,
+   "shift": [
+    -1.9,
+    -9.0
+   ],
+   "area": 807,
+   "k": 157.9,
+   "k_reg": 101.3,
+   "n_strong": 2011,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "ar_feb01",
+   "sp": "20070201_074205",
+   "mu": 0.99,
+   "r": 0.652,
+   "gap_h": 4.08,
+   "z": 1.7,
+   "sign": -1,
+   "shift": [
+    -2.6,
+    -10.2
+   ],
+   "area": 855,
+   "k": 365.6,
+   "k_reg": 262.2,
+   "n_strong": 2158,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "ar_feb24",
+   "sp": "20070224_072040",
+   "mu": 0.85,
+   "r": 0.441,
+   "gap_h": -2.83,
+   "z": 1.5,
+   "sign": -1,
+   "shift": [
+    0.6,
+    -6.4
+   ],
+   "area": 128,
+   "k": 197.5,
+   "k_reg": 99.7,
+   "n_strong": 276,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "ar_feb24",
+   "sp": "20070224_154236",
+   "mu": 0.85,
+   "r": 0.817,
+   "gap_h": 4.36,
+   "z": 1.3,
+   "sign": -1,
+   "shift": [
+    -5.4,
+    -6.1
+   ],
+   "area": 96,
+   "k": 128.7,
+   "k_reg": 105.9,
+   "n_strong": 526,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "ar_nov10",
+   "sp": "20061110_101617",
+   "mu": 0.64,
+   "r": 0.723,
+   "gap_h": -1.91,
+   "z": 7.2,
+   "sign": -1,
+   "shift": [
+    -0.3,
+    -15.0
+   ],
+   "area": 139,
+   "k": 123.5,
+   "k_reg": 89.0,
+   "n_strong": 867,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "ar_nov10",
+   "sp": "20061110_130011",
+   "mu": 0.64,
+   "r": 0.822,
+   "gap_h": 1.12,
+   "z": 1.7,
+   "sign": -1,
+   "shift": [
+    0.6,
+    -13.8
+   ],
+   "area": 109,
+   "k": 100.5,
+   "k_reg": 84.1,
+   "n_strong": 926,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "clf",
+   "sp": "20070910_072005",
+   "mu": 1.0,
+   "r": 0.476,
+   "gap_h": -5.41,
+   "z": 3.7,
+   "sign": 1,
+   "shift": [
+    -1.9,
+    -4.2
+   ],
+   "area": 126,
+   "k": 247.0,
+   "k_reg": 154.8,
+   "n_strong": 79,
+   "program": "NaD -188 mA, shuttered"
+  },
+  {
+   "hour": "clf",
+   "sp": "20070910_080004",
+   "mu": 1.0,
+   "r": 0.334,
+   "gap_h": -4.51,
+   "z": 3.3,
+   "sign": 1,
+   "shift": [
+    -0.3,
+    -5.8
+   ],
+   "area": 92,
+   "k": 289.2,
+   "k_reg": 102.0,
+   "n_strong": 79,
+   "program": "NaD -188 mA, shuttered"
+  },
+  {
+   "hour": "clf",
+   "sp": "20070910_090049",
+   "mu": 1.0,
+   "r": 0.405,
+   "gap_h": -3.32,
+   "z": 3.5,
+   "sign": 1,
+   "shift": [
+    0.6,
+    -4.2
+   ],
+   "area": 70,
+   "k": 376.8,
+   "k_reg": 188.4,
+   "n_strong": 69,
+   "program": "NaD -188 mA, shuttered"
+  },
+  {
+   "hour": "clf",
+   "sp": "20070910_140135",
+   "mu": 1.0,
+   "r": 0.742,
+   "gap_h": 1.33,
+   "z": 5.5,
+   "sign": 1,
+   "shift": [
+    -1.9,
+    -10.2
+   ],
+   "area": 124,
+   "k": 96.9,
+   "k_reg": 84.3,
+   "n_strong": 67,
+   "program": "NaD -188 mA, shuttered"
+  },
+  {
+   "hour": "clf",
+   "sp": "20070910_155641",
+   "mu": 1.0,
+   "r": 0.0,
+   "gap_h": 5.48,
+   "why": "no overlap",
+   "program": "NaD -188 mA, shuttered"
+  },
+  {
+   "hour": "nov16",
+   "sp": "20061116_142005",
+   "mu": 0.83,
+   "r": 0.473,
+   "gap_h": -5.2,
+   "z": 1.0,
+   "sign": -1,
+   "shift": [
+    -1.3,
+    -3.2
+   ],
+   "area": 2289,
+   "k": 167.2,
+   "k_reg": 81.3,
+   "n_strong": 11833,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "nov16",
+   "sp": "20061116_223705",
+   "mu": 0.83,
+   "r": 0.692,
+   "gap_h": 2.44,
+   "z": 1.3,
+   "sign": -1,
+   "shift": [
+    0.6,
+    -6.4
+   ],
+   "area": 2500,
+   "k": 163.3,
+   "k_reg": 116.9,
+   "n_strong": 9753,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "plage",
+   "sp": "20070227_002009",
+   "mu": 0.97,
+   "r": 0.0,
+   "gap_h": -11.68,
+   "why": "no overlap",
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "plage",
+   "sp": "20070227_115110",
+   "mu": 0.97,
+   "r": 0.248,
+   "gap_h": 0.01,
+   "z": 1.7,
+   "sign": -1,
+   "shift": [
+    -1.0,
+    -10.2
+   ],
+   "area": 414,
+   "k": 404.3,
+   "k_reg": 125.3,
+   "n_strong": 468,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "quiet2",
+   "sp": "20070104_113107",
+   "mu": 0.92,
+   "r": 0.0,
+   "gap_h": 7.47,
+   "why": "no overlap",
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "quiet2",
+   "sp": "20070104_184008",
+   "mu": 0.92,
+   "r": 0.0,
+   "gap_h": 13.7,
+   "why": "no overlap",
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "quiet3",
+   "sp": "20070101_001533",
+   "mu": 0.87,
+   "r": 0.676,
+   "gap_h": -4.39,
+   "z": 2.5,
+   "sign": -1,
+   "shift": [
+    1.9,
+    -4.2
+   ],
+   "area": 1379,
+   "k": 279.0,
+   "k_reg": 198.3,
+   "n_strong": 1988,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "quiet3",
+   "sp": "20070101_014504",
+   "mu": 0.87,
+   "r": 0.734,
+   "gap_h": -2.9,
+   "z": 2.5,
+   "sign": -1,
+   "shift": [
+    -1.6,
+    -2.9
+   ],
+   "area": 952,
+   "k": 255.0,
+   "k_reg": 190.8,
+   "n_strong": 2030,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "quiet_jan02",
+   "sp": "20070102_120003",
+   "mu": 1.0,
+   "r": 0.168,
+   "gap_h": 6.6,
+   "z": 2.4,
+   "sign": -1,
+   "shift": [
+    3.5,
+    -14.4
+   ],
+   "area": 409,
+   "k": 174.8,
+   "k_reg": 37.2,
+   "n_strong": 306,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r10_apr23",
+   "sp": "20070423_111406",
+   "mu": 0.49,
+   "r": 0.0,
+   "gap_h": -2.02,
+   "why": "no overlap",
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r10_apr23",
+   "sp": "20070423_133105",
+   "mu": 0.49,
+   "r": 0.659,
+   "gap_h": 0.01,
+   "z": 4.0,
+   "sign": -1,
+   "shift": [
+    -4.5,
+    -4.2
+   ],
+   "area": 102,
+   "k": 192.6,
+   "k_reg": 168.5,
+   "n_strong": 60,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r10_jan09",
+   "sp": "20070109_081505",
+   "mu": 0.66,
+   "r": 0.798,
+   "gap_h": -0.56,
+   "z": 1.2,
+   "sign": -1,
+   "shift": [
+    0.0,
+    -7.0
+   ],
+   "area": 1586,
+   "k": 158.3,
+   "k_reg": 127.7,
+   "n_strong": 8087,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r10_jan09",
+   "sp": "20070109_101615",
+   "mu": 0.66,
+   "r": 0.576,
+   "gap_h": 1.45,
+   "z": 1.2,
+   "sign": -1,
+   "shift": [
+    -2.9,
+    -8.3
+   ],
+   "area": 813,
+   "k": 143.1,
+   "k_reg": 82.5,
+   "n_strong": 4156,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r10_mar04",
+   "sp": "20070304_001405",
+   "mu": 0.69,
+   "r": 0.696,
+   "gap_h": -2.5,
+   "z": 1.6,
+   "sign": -1,
+   "shift": [
+    1.3,
+    -6.4
+   ],
+   "area": 1569,
+   "k": 155.6,
+   "k_reg": 119.0,
+   "n_strong": 2335,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r10_mar04",
+   "sp": "20070304_061432",
+   "mu": 0.69,
+   "r": 0.0,
+   "why": "coarse raster",
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_apr16",
+   "sp": "20070416_002323",
+   "mu": 0.97,
+   "r": 0.0,
+   "gap_h": -7.91,
+   "why": "no overlap",
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_apr19",
+   "sp": "20070419_000135",
+   "mu": 0.94,
+   "r": 0.095,
+   "gap_h": -5.34,
+   "z": 3.7,
+   "sign": -1,
+   "shift": [
+    -3.8,
+    -8.3
+   ],
+   "area": 84,
+   "k": 394.9,
+   "k_reg": 19.9,
+   "n_strong": 188,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_apr19",
+   "sp": "20070419_064036",
+   "mu": 0.94,
+   "r": 0.411,
+   "gap_h": 0.75,
+   "z": 4.0,
+   "sign": -1,
+   "shift": [
+    -4.8,
+    -5.4
+   ],
+   "area": 465,
+   "k": 313.3,
+   "k_reg": 160.3,
+   "n_strong": 780,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_dec06",
+   "sp": "20061206_130026",
+   "mu": 0.45,
+   "r": 0.0,
+   "gap_h": 10.61,
+   "why": "no overlap",
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_dec06",
+   "sp": "20061206_150006",
+   "mu": 0.45,
+   "r": 0.0,
+   "gap_h": 12.6,
+   "why": "no overlap",
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_dec27",
+   "sp": "20061227_112334",
+   "mu": 0.83,
+   "r": 0.942,
+   "gap_h": -0.26,
+   "z": 2.9,
+   "sign": -1,
+   "shift": [
+    -1.0,
+    -7.4
+   ],
+   "area": 497,
+   "k": 150.2,
+   "k_reg": 141.8,
+   "n_strong": 1823,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_dec27",
+   "sp": "20061227_121305",
+   "mu": 0.83,
+   "r": 0.941,
+   "gap_h": 0.46,
+   "z": 2.5,
+   "sign": -1,
+   "shift": [
+    -0.3,
+    -10.2
+   ],
+   "area": 591,
+   "k": 134.1,
+   "k_reg": 127.3,
+   "n_strong": 2125,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_jan06",
+   "sp": "20070106_043006",
+   "mu": 0.99,
+   "r": 0.679,
+   "gap_h": 0.11,
+   "z": 1.6,
+   "sign": -1,
+   "shift": [
+    -0.6,
+    -7.0
+   ],
+   "area": 814,
+   "k": 223.5,
+   "k_reg": 158.8,
+   "n_strong": 2745,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_jan06",
+   "sp": "20070106_101255",
+   "mu": 0.99,
+   "r": 0.432,
+   "gap_h": 5.46,
+   "z": 1.1,
+   "sign": -1,
+   "shift": [
+    0.3,
+    -11.2
+   ],
+   "area": 1277,
+   "k": 142.9,
+   "k_reg": 73.4,
+   "n_strong": 5368,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_jan27",
+   "sp": "20070127_120805",
+   "mu": 0.5,
+   "r": 0.364,
+   "gap_h": -9.63,
+   "z": 6.1,
+   "sign": -1,
+   "shift": [
+    -1.9,
+    1.0
+   ],
+   "area": 1403,
+   "k": 177.2,
+   "k_reg": 76.5,
+   "n_strong": 897,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_jan27",
+   "sp": "20070127_194006",
+   "mu": 0.5,
+   "r": 0.734,
+   "gap_h": -2.1,
+   "z": 0.9,
+   "sign": -1,
+   "shift": [
+    0.6,
+    -1.9
+   ],
+   "area": 1713,
+   "k": 188.7,
+   "k_reg": 148.9,
+   "n_strong": 956,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_nov30_11",
+   "sp": "20111130_133020",
+   "mu": 0.95,
+   "r": 0.777,
+   "gap_h": 0.4,
+   "z": 5.7,
+   "sign": -1,
+   "shift": [
+    -17.3,
+    -8.6
+   ],
+   "area": 1588,
+   "k": 658.8,
+   "k_reg": 509.2,
+   "n_strong": 8497,
+   "program": "NaD +284 mA, shuttered"
+  },
+  {
+   "hour": "r9_nov30_11",
+   "sp": "20111130_143354",
+   "mu": 0.95,
+   "r": 0.0,
+   "gap_h": 1.23,
+   "why": "no overlap",
+   "program": "NaD +284 mA, shuttered"
+  },
+  {
+   "hour": "r9_nov30_11",
+   "sp": "20111130_145835",
+   "mu": 0.95,
+   "r": 0.0,
+   "gap_h": 1.64,
+   "why": "no overlap",
+   "program": "NaD +284 mA, shuttered"
+  },
+  {
+   "hour": "r9_nov30_11",
+   "sp": "20111130_152335",
+   "mu": 0.95,
+   "r": 0.0,
+   "gap_h": 2.06,
+   "why": "no overlap",
+   "program": "NaD +284 mA, shuttered"
+  },
+  {
+   "hour": "r9_nov30_11",
+   "sp": "20111130_162235",
+   "mu": 0.95,
+   "r": 0.0,
+   "gap_h": 3.04,
+   "why": "no overlap",
+   "program": "NaD +284 mA, shuttered"
+  },
+  {
+   "hour": "r9_nov30",
+   "sp": "20061130_225208",
+   "mu": 0.98,
+   "r": 0.372,
+   "gap_h": 8.77,
+   "z": 1.4,
+   "sign": -1,
+   "shift": [
+    -1.3,
+    -8.0
+   ],
+   "area": 474,
+   "k": 86.1,
+   "k_reg": 30.2,
+   "n_strong": 1160,
+   "program": "Fe6302 -120 mA, shuttered"
+  },
+  {
+   "hour": "r9_sep30",
+   "sp": "20070930_080005",
+   "mu": 0.98,
+   "r": 0.724,
+   "gap_h": 3.16,
+   "z": 2.7,
+   "sign": -1,
+   "shift": [
+    7.7,
+    -7.4
+   ],
+   "area": 777,
+   "k": 114.3,
+   "k_reg": 85.6,
+   "n_strong": 3803,
+   "program": "NaD -172 mA, shuttered"
+  },
+  {
+   "hour": "r9_sep30",
+   "sp": "20070930_090505",
+   "mu": 0.98,
+   "r": 0.659,
+   "gap_h": 4.24,
+   "z": 2.6,
+   "sign": -1,
+   "shift": [
+    8.0,
+    -6.7
+   ],
+   "area": 662,
+   "k": 124.6,
+   "k_reg": 86.3,
+   "n_strong": 3082,
+   "program": "NaD -172 mA, shuttered"
+  },
+  {
+   "hour": "r9_sep30",
+   "sp": "20070930_102505",
+   "mu": 0.98,
+   "r": 0.64,
+   "gap_h": 5.57,
+   "z": 2.5,
+   "sign": -1,
+   "shift": [
+    7.4,
+    -6.7
+   ],
+   "area": 530,
+   "k": 102.1,
+   "k_reg": 70.2,
+   "n_strong": 2519,
+   "program": "NaD -172 mA, shuttered"
+  },
+  {
+   "hour": "r9_sep30",
+   "sp": "20070930_112005",
+   "mu": 0.98,
+   "r": 0.551,
+   "gap_h": 6.49,
+   "z": 2.5,
+   "sign": -1,
+   "shift": [
+    9.9,
+    -8.6
+   ],
+   "area": 776,
+   "k": 104.9,
+   "k_reg": 60.9,
+   "n_strong": 3491,
+   "program": "NaD -172 mA, shuttered"
+  },
+  {
+   "hour": "r9_sep30",
+   "sp": "20070930_121005",
+   "mu": 0.98,
+   "r": 0.658,
+   "gap_h": 7.32,
+   "z": 2.4,
+   "sign": -1,
+   "shift": [
+    9.3,
+    -7.4
+   ],
+   "area": 699,
+   "k": 81.0,
+   "k_reg": 55.7,
+   "n_strong": 3012,
+   "program": "NaD -172 mA, shuttered"
+  },
+  {
+   "hour": "test2",
+   "sp": "20070302_001535",
+   "mu": 0.93,
+   "r": 0.468,
+   "gap_h": -7.39,
+   "z": 1.6,
+   "sign": -1,
+   "shift": [
+    4.5,
+    -0.6
+   ],
+   "area": 1016,
+   "k": 383.7,
+   "k_reg": 190.7,
+   "n_strong": 2344,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test2",
+   "sp": "20070302_063532",
+   "mu": 0.93,
+   "r": 0.387,
+   "gap_h": -0.01,
+   "z": 1.7,
+   "sign": -1,
+   "shift": [
+    -0.3,
+    -0.6
+   ],
+   "area": 417,
+   "k": 305.3,
+   "k_reg": 159.3,
+   "n_strong": 804,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test2",
+   "sp": "20070302_114909",
+   "mu": 0.93,
+   "r": 0.658,
+   "gap_h": 3.37,
+   "z": 2.0,
+   "sign": -1,
+   "shift": [
+    -0.6,
+    -0.3
+   ],
+   "area": 346,
+   "k": 462.7,
+   "k_reg": 339.6,
+   "n_strong": 929,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test2",
+   "sp": "20070302_230035",
+   "mu": 0.93,
+   "r": 0.429,
+   "gap_h": 14.88,
+   "z": 1.1,
+   "sign": -1,
+   "shift": [
+    -6.7,
+    -10.6
+   ],
+   "area": 822,
+   "k": 350.5,
+   "k_reg": 168.9,
+   "n_strong": 2280,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test",
+   "sp": "20070301_061402",
+   "mu": 0.99,
+   "r": 0.315,
+   "gap_h": -3.28,
+   "z": 1.6,
+   "sign": -1,
+   "shift": [
+    1.0,
+    -1.3
+   ],
+   "area": 868,
+   "k": 338.3,
+   "k_reg": 132.6,
+   "n_strong": 2319,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test",
+   "sp": "20070301_074134",
+   "mu": 0.99,
+   "r": 0.832,
+   "gap_h": 0.01,
+   "z": 1.8,
+   "sign": -1,
+   "shift": [
+    -1.0,
+    -4.5
+   ],
+   "area": 131,
+   "k": 285.5,
+   "k_reg": 247.7,
+   "n_strong": 394,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test",
+   "sp": "20070301_130106",
+   "mu": 0.99,
+   "r": 0.246,
+   "gap_h": 3.24,
+   "z": 1.7,
+   "sign": -1,
+   "shift": [
+    -0.3,
+    -5.8
+   ],
+   "area": 640,
+   "k": 327.9,
+   "k_reg": 94.6,
+   "n_strong": 1632,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test",
+   "sp": "20070301_152804",
+   "mu": 0.99,
+   "r": 0.622,
+   "gap_h": 5.0,
+   "z": 1.7,
+   "sign": -1,
+   "shift": [
+    -0.3,
+    -5.8
+   ],
+   "area": 130,
+   "k": 189.4,
+   "k_reg": 134.8,
+   "n_strong": 282,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "test",
+   "sp": "20070301_191035",
+   "mu": 0.99,
+   "r": 0.346,
+   "gap_h": 9.05,
+   "z": 1.1,
+   "sign": -1,
+   "shift": [
+    -5.4,
+    -8.6
+   ],
+   "area": 815,
+   "k": 211.7,
+   "k_reg": 87.9,
+   "n_strong": 1978,
+   "program": "Fe6302 -120 mA, shutterless"
+  },
+  {
+   "hour": "train",
+   "sp": "20070910_090049",
+   "mu": 1.0,
+   "r": 0.605,
+   "gap_h": -2.31,
+   "z": 4.2,
+   "sign": 1,
+   "shift": [
+    1.9,
+    -2.9
+   ],
+   "area": 70,
+   "k": 150.7,
+   "k_reg": 104.4,
+   "n_strong": 53,
+   "program": "NaD -188 mA, shuttered"
+  },
+  {
+   "hour": "train",
+   "sp": "20070910_140135",
+   "mu": 1.0,
+   "r": 0.753,
+   "gap_h": 2.33,
+   "z": 4.7,
+   "sign": 1,
+   "shift": [
+    -1.3,
+    -12.2
+   ],
+   "area": 130,
+   "k": 125.7,
+   "k_reg": 106.4,
+   "n_strong": 72,
+   "program": "NaD -188 mA, shuttered"
+  }
+ ]
+}
