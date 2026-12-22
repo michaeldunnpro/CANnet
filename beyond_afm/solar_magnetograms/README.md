@@ -186,7 +186,7 @@ the largest part is one missing factor per region, and the rest is spread over s
 brightness statistics (contrast, sharpness, spot cover, mu) follow that factor only weakly (rank correlation at most
 0.26 over 22 hours). Whether the G band holds it at all is open.
 
-## Whole-frame factor, tiles, and the Ca II H line (2026-12-22, `calcium_s0/s1/s2`, the current version)
+## Whole-frame factor, tiles, and the Ca II H line (2026-12-22, `calcium_s0/s1/s2`)
 
 All on the date-corrected scale, 22 unseen test hours; "two runs" is the mean of two trainings' maps:
 
@@ -229,13 +229,15 @@ up and takes the mean. By itself the mean follows |V| better than one frame in a
 |---|---|---|---|
 | `calcium` runs 1, 2, 3 | 1.26, 1.24, 1.22 | 0.179, 0.183, 0.173 | 0.823, 0.818, 0.822 |
 | `calmean` runs 1, 2 | 1.26, 1.25 | 0.183, 0.181 | 0.820, 0.820 |
-| `calcium`, mean of three runs (**the current version**) | 1.22, 21 hours within 1.5x | 0.175 | 0.829 |
+| `calcium`, mean of three runs | 1.22, 21 hours within 1.5x | 0.175 | 0.829 |
 
 - The third `calcium` run confirms the gain over G band alone (1.32, 1.39). The 7 extra hours still show none in strength (1.28x).
 - Three quiet hours are already at the level of a second magnetogram (1 Jan 0.910 against 0.911, 8 Feb, 16 Apr 2007); what is left
   is in plage and around sunspots (27 Dec 2006 0.70, 6 Jan 2007 0.61, 1 Feb 2007 0.74, 27 Feb 2007 1.29).
 
 ## Fifty more hours of big sunspot regions (2026-12-22, `calcium_ar`)
+
+**Current version: the average of all six runs**, `calcium&calcium_ar_mean` (three without and three with these hours).
 
 The error left was strong plage, so `active_hours.py` adds training hours from NOAA 10930, 10953, 10956, 10960, 10961, 10963
 (new) and 10978, 10940: 30 SP maps, 54 windows of 55 arcsec with the strongest field outside spots, all with Ca II H. Four are
@@ -247,7 +249,7 @@ the test, so its two new hours never train the net tested there and are two more
 - Scale: quick and normal SP maps of one region hours apart agree to 1 to 16 % (5 comparisons).
 - NOAA 10930 is probably 10923 one solar rotation later; they are kept as two groups, 27 days apart.
 
-| | current (`calcium`, 3 runs) | with 50 hours (`calcium_ar`, 3 runs) | all six runs | second magnetogram |
+| | without them (`calcium`, 3 runs) | with 50 hours (`calcium_ar`, 3 runs) | **all six runs** | second magnetogram |
 |---|---|---|---|---|
 | 22 test hours: strength, typical factor off | 1.222 | 1.220 | 1.203 | 1.12 |
 | mean absolute error, percent | 0.175 | 0.174 | 0.171 | 0.090 |
