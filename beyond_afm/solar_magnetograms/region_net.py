@@ -1,0 +1,207 @@
+"""The U-Net of nets.py plus one strength factor per frame, read from the whole G-band frame.
+
+The U-Net normalizes its features (GroupNorm) inside the tile it sees, so how strong the contrast of the scene is gets lost,
+and it sees 14 arcsec at a time. Here a small second network without any normalization looks at tiles spread over the frame,
+averages what it finds, and gives ONE number g: the |V| map is multiplied by exp(g). A second loss asks that the summed
+strength of a tile's strongest 5 % is right.
+
+    --arm region   the factor comes from 6 tiles anywhere in the frame (training), from the whole frame (prediction)
+    --arm local    the twin: same network, same losses, but the factor comes from the tile itself
+
+    python beyond_afm/solar_magnetograms/region_net.py train --arm region --folds 0 1 2 3 4 5 --seed 0
+    python beyond_afm/solar_magnetograms/region_net.py tiled --tag _scale --folds 0 1 2 3 4 5 --seed 0    # nets.py's nets, same tiled prediction
+
+All predict in overlapping tiles of the training size: GroupNorm over a whole frame is not what the nets were trained with.
+Output: out/beyond_afm/solar_magnetograms/{region,local}_s<seed>/, and unet_scale_tiled_s<seed>/ for `tiled`.
+"""
+import argparse
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as TF
+from torch import nn
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "unet")]
+import common as C  # noqa: E402
+from model import UNet  # noqa: E402
+from nets import LOG_MAX, MEAN_W, TILE, load_hour, turn, turn_map  # noqa: E402
+
+VIEW = 6          # tiles per frame that the factor is read from in training
+CAP = 0.8         # factors of 0.45 to 2.2, a bit more than the hours are off by
+PULL = 0.05       # pulls the log factor to 0, or it runs to the cap while the map makes up for it
+STRENGTH_W = 0.1  # weight of the summed-strength loss
+JITTER = 0.05     # contrast changes shared by all tiles of a frame; nets.py uses 0.85 to 1.2, which would hide the scene's contrast
+
+
+class RegionNet(nn.Module):
+    def __init__(self, in_ch, base, seed):
+        super().__init__()
+        self.config = dict(in_ch=in_ch, base=base, seed=seed)
+        self.unet = UNet(in_ch=in_ch, out_ch=3, base=base, depth=4, seed=seed)
+        self.look = nn.Sequential(nn.Conv2d(in_ch, 24, 3, stride=2, padding=1), nn.ReLU(), nn.Conv2d(24, 48, 3, stride=2, padding=1), nn.ReLU(),
+                                  nn.Conv2d(48, 48, 3, padding=1), nn.ReLU())
+        self.even = nn.BatchNorm1d(96, momentum=0.02)  # over FRAMES, so differences between frames survive
+        self.gain = nn.Sequential(nn.Linear(96, 32), nn.ReLU(), nn.Linear(32, 1))
+        nn.init.zeros_(self.gain[2].weight), nn.init.zeros_(self.gain[2].bias)
+
+    def pooled(self, x):
+        f = self.look(x).float()
+        return torch.cat([f.mean((2, 3)), (f ** 2).mean((2, 3))], 1)
+
+    def factor(self, s):
+        """s: (n, 96), pooled over the whole view -> log factor, at most exp(CAP) either way."""
+        a, b = s.chunk(2, 1)
+        g = self.gain(self.even(torch.log(torch.cat([a, (b + 1e-6).sqrt()], 1) + 0.01)))[:, 0]
+        return CAP * torch.tanh(g / CAP)
+
+
+def scaled(z, g):
+    return torch.asinh(torch.sinh(z.clamp(-1, 7)) * torch.exp(g)[:, None, None])
+
+
+def train(a, o):
+    torch.set_num_threads(1)
+    torch.manual_seed(a.seed)
+    rng = np.random.default_rng(a.seed)
+    F = C.folds()
+    out_g = {C.meta(h)["group"] for h in F[o]}
+    tr = [h for j, f in enumerate(F) if j != o for h in f] + [h for h in C.extra_hours() if C.meta(h)["group"] not in out_g]
+    grp = [C.meta(h)["group"] for h in tr]
+    w = np.array([1 / (len(set(grp)) * grp.count(g)) for g in grp])
+    data = []
+    for h in tr:
+        x, d = load_hour(h, "unet", o)
+        cum = [np.pad(ok.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for ok in d["ok"]]
+        cov = [c[TILE:, TILE:] - c[:-TILE, TILE:] - c[TILE:, :-TILE] + c[:-TILE, :-TILE] for c in cum]
+        data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE).astype(np.int16) for c in cov], d["spot"]))
+    net = RegionNet(data[0][0].shape[1], a.base, a.seed).to(memory_format=torch.channels_last)
+    opt = torch.optim.AdamW([dict(params=net.unet.parameters()), dict(params=[q for m in (net.look, net.even, net.gain) for q in m.parameters()])], 1e-3, weight_decay=1e-3)
+    sch = torch.optim.lr_scheduler.OneCycleLR(opt, [2e-3, 2e-3 * a.look_lr], total_steps=a.steps, pct_start=0.15)
+    t0, log = time.time(), []
+    n_view = VIEW if a.arm == "region" else 0
+    for it in range(a.steps):
+        X, V, M, S, Y = [], [], [], [], []
+        for i in rng.choice(len(data), a.batch, p=w):
+            x, v, ok, pos, spot = data[i]
+            f = rng.integers(len(x))
+            if not len(pos[f]):
+                f = next(q for q in range(len(x)) if len(pos[q]))
+            r, c = pos[f][rng.integers(len(pos[f]))]
+            k = rng.uniform(1 - JITTER, 1 + JITTER)
+
+            def cut(r, c):
+                q = x[f][:, r:r + TILE, c:c + TILE].astype(np.float32)
+                q[:12] *= k
+                return q
+            sl = (slice(r, r + TILE), slice(c, c + TILE))
+            X.append(cut(r, c)), V.append(v[f][sl].astype(np.float32)), M.append(ok[f][sl]), S.append(~spot[sl])
+            Y += [cut(rng.integers(x.shape[2] - TILE + 1), rng.integers(x.shape[3] - TILE + 1)) for _ in range(n_view)]
+        X, V, M, S = (torch.from_numpy(np.stack(q)) for q in (X, V, M, S))
+        q = int(rng.integers(8))
+        X, V, M, S = turn(X.contiguous(memory_format=torch.channels_last), q, torch), turn_map(V, q).float(), turn_map(M, q).float(), turn_map(S, q).float()
+        Y = turn(torch.from_numpy(np.stack(Y)), q, torch) if n_view else X
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            z, s = net.unet(X), net.pooled(Y)
+        z = z.float()
+        g = net.factor(s.view(a.batch, -1, 96).mean(1)) * (a.arm != "none")
+        y = torch.asinh(V.abs() / C.SCALE)
+        p = scaled(z[:, 0], g)
+        l_abs = (TF.smooth_l1_loss(p, y, reduction="none", beta=0.3) * M).sum() / M.sum()
+        # summed strength of each tile's strongest predicted 5 %, outside spots
+        m = M * S
+        P = torch.sinh(p.clamp(0, 7)) * m
+        top = (P >= torch.quantile(P.detach().flatten(1), 0.95, dim=1)[:, None, None]) * m
+        area = top.sum((1, 2))
+        meas = (V.abs() / C.SCALE * top).sum((1, 2)) / (area + 1)
+        use = ((area > 200) & (meas > 1.5)).float()  # 0.45 % of intensity
+        lr = torch.log(((P * top).sum((1, 2)) / (area + 1) + 0.1) / (meas + 0.1))
+        l_str = (TF.smooth_l1_loss(lr, torch.zeros_like(lr), reduction="none", beta=0.2) * use).sum() / (use.sum() + 1)
+        wp = M * (V.abs() - 0.4).clamp(0, 1.6) * 10
+        sg = torch.sign(V)
+        l_pol = torch.minimum(*[(wp * TF.softplus(-e * sg * z[:, 1])).sum((1, 2)) / (wp.sum((1, 2)) + 50) for e in (1, -1)]).mean()
+        lm = z[:, 2].clamp(max=LOG_MAX)
+        l_mean = ((lm.exp() - V.abs() / C.SCALE * lm) * M).sum() / M.sum()
+        loss = l_abs + 0.2 * l_pol + MEAN_W * l_mean + a.strength_w * l_str + PULL * (g ** 2).mean()
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+        opt.step(), sch.step()
+        log.append((l_abs.item(), l_str.item(), g.detach().std().item(), g.detach().mean().item()))
+        if (it + 1) % a.every == 0:
+            q = np.mean(log[-a.every:], 0)
+            print(f"{a.arm} fold {o} step {it + 1}: |V| loss {q[0]:.4f}, strength {q[1]:.3f}, log factor {q[3]:.2f} +- {q[2]:.2f}, {time.time() - t0:.0f} s", flush=True)
+    if a.trial:
+        return
+    out = C.OUT / f"{a.arm}{a.tag}_s{a.seed}"
+    out.mkdir(parents=True, exist_ok=True)
+    torch.save(dict(config=net.config, state_dict=net.state_dict(), held_out=F[o], arm=a.arm), out / f"fold{o}.pt")
+    for h in F[o] + [h for h, f in C.extra_tests() if f == o]:
+        predict(net, h, o, out, a.arm)
+    print(f"{a.arm} fold {o}: done, held out {F[o]}, {time.time() - t0:.0f} s", flush=True)
+
+
+def predict(net, h, o, out, arm):
+    """Overlapping tiles of the training size, blended; for `region` one factor per frame, else one per tile (or none)."""
+    net.eval()
+    x, _ = load_hour(h, "unet", o)
+    n, _, H, W = x.shape
+    b = np.hanning(TILE + 2)[1:-1] + 1e-3
+    b = torch.from_numpy(np.outer(b, b).astype(np.float32))
+    at = [(r, c) for r in sorted({*range(0, H - TILE + 1, TILE // 2), H - TILE}) for c in sorted({*range(0, W - TILE + 1, TILE // 2), W - TILE})]
+    P, S, G = [], [], []
+    with torch.no_grad():
+        for f in range(n):
+            X = torch.from_numpy(x[f:f + 1].astype(np.float32))
+            A, B, D = torch.zeros(H, W), torch.zeros(H, W), torch.zeros(H, W)
+            with torch.autocast("cpu", dtype=torch.bfloat16):
+                g = net.factor(net.pooled(X)) if arm == "region" else None
+                for k in range(0, len(at), 12):
+                    T = torch.cat([X[:, :, r:r + TILE, c:c + TILE] for r, c in at[k:k + 12]]).contiguous(memory_format=torch.channels_last)
+                    z = (net if arm == "plain" else net.unet)(T).float()
+                    if arm == "local":
+                        g = net.factor(net.pooled(T))
+                    p = z[:, 0] if g is None else scaled(z[:, 0], g.expand(len(T)))
+                    for (r, c), q, s in zip(at[k:k + 12], p, z[:, 1]):
+                        A[r:r + TILE, c:c + TILE] += q * b
+                        D[r:r + TILE, c:c + TILE] += s * b
+                        B[r:r + TILE, c:c + TILE] += b
+            P.append((A / B).numpy()), S.append(torch.tanh(D / B / 2).numpy()), G.append(0.0 if g is None else float(g.mean()))
+    np.savez(out / f"{h}.npz", p=np.maximum(C.from_y(np.stack(P)), 0).astype(np.float16), pol=np.stack(S).astype(np.float16), log_factor=np.array(G, np.float32))
+
+
+def tiled(a, o):
+    """The nets of nets.py, unchanged, predicting in tiles."""
+    torch.set_num_threads(1)
+    net = UNet.load(C.OUT / f"unet{a.tag}_s{a.seed}" / f"fold{o}.pt")[0]
+    out = C.OUT / f"unet{a.tag}_tiled_s{a.seed}"
+    out.mkdir(parents=True, exist_ok=True)
+    for h in C.folds()[o] + [h for h, f in C.extra_tests() if f == o]:
+        predict(net, h, o, out, "plain")
+    print(f"tiled fold {o} done", flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("cmd", choices=["train", "tiled"])
+    p.add_argument("--arm", choices=["region", "local", "none"], default="region")
+    p.add_argument("--folds", type=int, nargs="+", required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--steps", type=int, default=2000)
+    p.add_argument("--batch", type=int, default=12)
+    p.add_argument("--base", type=int, default=16)
+    p.add_argument("--every", type=int, default=250)
+    p.add_argument("--tag", default="")
+    p.add_argument("--strength-w", type=float, default=STRENGTH_W)
+    p.add_argument("--look-lr", type=float, default=1.0, help="learning rate of the factor branch, relative")
+    p.add_argument("--trial", action="store_true", help="stop after training, save nothing")
+    a = p.parse_args()
+    for o in a.folds:
+        (train if a.cmd == "train" else tiled)(a, o)
+
+
+if __name__ == "__main__":
+    main()
