@@ -19,6 +19,7 @@ Output: out/beyond_afm/solar_magnetograms/{region,local,calcium,calmean}_s<seed>
 import argparse
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -229,9 +230,45 @@ def tiled(a, o):
     print(f"tiled fold {o} done", flush=True)
 
 
+def saved(a, o):
+    ck = torch.load(C.OUT / f"{a.arm}{a.tag}_s{a.seed}" / f"fold{o}.pt", weights_only=False)
+    net = RegionNet(**ck["config"])
+    net.load_state_dict(ck["state_dict"])
+    return net
+
+
+def sp_test(a, o):
+    """Saved nets on the hours tested against SP maps: each hour by the fold that never saw its region."""
+    torch.set_num_threads(1)
+    out = C.OUT / f"{a.arm}{a.tag}_s{a.seed}"
+    net = saved(a, o)
+    for h in [h for h, f in C.sp_tests() if f == o]:
+        if not (out / f"{h}.npz").exists():
+            predict(net, h, o, out, a.arm)
+    print(f"{out.name} fold {o}: SP test hours done", flush=True)
+
+
+def sp_all(a):
+    """Regions that no fold saw: the mean of all six folds' nets (as one would use them on a new image)."""
+    torch.set_num_threads(1)
+    old = {C.meta(h)["group"] for f in C.folds() for h in f}
+    out = C.OUT / f"{a.arm}{a.tag}_x6_s{a.seed}"
+    out.mkdir(exist_ok=True)
+    nets = [saved(a, o) for o in range(C.N_FOLDS)]
+    for h in [h for h, _ in C.sp_tests() if C.meta(h)["group"] not in old]:
+        with tempfile.TemporaryDirectory() as t:
+            Z = []
+            for o, net in enumerate(nets):
+                predict(net, h, o, Path(t), a.arm)
+                with np.load(Path(t) / f"{h}.npz") as z:
+                    Z.append((C.to_y(z["p"].astype(np.float32)), z["pol"].astype(np.float32)))
+        np.savez(out / f"{h}.npz", p=C.from_y(np.mean([z[0] for z in Z], 0)).astype(np.float16), pol=np.mean([z[1] for z in Z], 0).astype(np.float16))
+    print(f"{out.name}: done", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["train", "tiled"])
+    p.add_argument("cmd", choices=["train", "tiled", "sp-test", "sp-all"])
     p.add_argument("--arm", choices=["region", "local", "none", *CALCIUM], default="region")
     p.add_argument("--folds", type=int, nargs="+", required=True)
     p.add_argument("--seed", type=int, default=0)
@@ -244,8 +281,10 @@ def main():
     p.add_argument("--look-lr", type=float, default=1.0, help="learning rate of the factor branch, relative")
     p.add_argument("--trial", action="store_true", help="stop after training, save nothing")
     a = p.parse_args()
+    if a.cmd == "sp-all":
+        return sp_all(a)
     for o in a.folds:
-        (train if a.cmd == "train" else tiled)(a, o)
+        {"train": train, "tiled": tiled, "sp-test": sp_test}[a.cmd](a, o)
 
 
 if __name__ == "__main__":

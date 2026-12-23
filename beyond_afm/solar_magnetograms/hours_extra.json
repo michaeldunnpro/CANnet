@@ -1835,5 +1835,603 @@
    -8.21
   ],
   "note": "SP level-2 V amplitude as the label, raster 20061212_035005; active_hours.py"
+ },
+ "sp_tq0104a1": {
+  "day": "2007/01/04",
+  "hour": 18,
+  "kind": "SP",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   768,
+   640
+  ],
+  "xcen": -260.2,
+  "ycen": -1.2,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/01/04/SP3D/20070104_184008/20070104_184008.fits",
+  "group": "jan06_09",
+  "binned": true,
+  "map_offset": [
+   -2.74,
+   -7.55
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070104_184008; active_hours.py",
+  "test": true
+ },
+ "sp_tq0104a2": {
+  "day": "2007/01/04",
+  "hour": 19,
+  "kind": "SP",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   256,
+   3072
+  ],
+  "xcen": -129.7,
+  "ycen": -28.7,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/01/04/SP3D/20070104_184008/20070104_184008.fits",
+  "group": "jan06_09",
+  "binned": true,
+  "map_offset": [
+   -2.74,
+   -7.55
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070104_184008; active_hours.py",
+  "test": true
+ },
+ "sp_tnov30b1": {
+  "day": "2006/12/03",
+  "hour": 8,
+  "kind": "SP",
+  "sun": "active",
+  "n": 5,
+  "window": [
+   192,
+   960
+  ],
+  "xcen": 403.3,
+  "ycen": -179.1,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/12/03/SP3D/20061203_080005/20061203_080005.fits",
+  "group": "nov30_06",
+  "binned": true,
+  "map_offset": [
+   -3.25,
+   -7.15
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061203_080005; active_hours.py",
+  "test": true
+ },
+ "sp_tnov30b2": {
+  "day": "2006/12/03",
+  "hour": 8,
+  "kind": "SP",
+  "sun": "active",
+  "n": 5,
+  "window": [
+   1024,
+   1920
+  ],
+  "xcen": 454.8,
+  "ycen": -134.4,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/12/03/SP3D/20061203_080005/20061203_080005.fits",
+  "group": "nov30_06",
+  "binned": true,
+  "map_offset": [
+   -3.25,
+   -7.15
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061203_080005; active_hours.py",
+  "test": true
+ },
+ "sp_t10981a1": {
+  "day": "2008/01/06",
+  "hour": 11,
+  "kind": "SP",
+  "sun": "active",
+  "n": 12,
+  "window": [
+   320,
+   576
+  ],
+  "xcen": -220.6,
+  "ycen": -73.3,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2008/01/06/SP3D/20080106_105505/20080106_105505.fits",
+  "group": "10981",
+  "binned": true,
+  "map_offset": [
+   -1.31,
+   -10.7
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20080106_105505; active_hours.py",
+  "test": true
+ },
+ "sp_t10988a1": {
+  "day": "2008/03/27",
+  "hour": 11,
+  "kind": "SP",
+  "sun": "active",
+  "n": 12,
+  "window": [
+   1024,
+   640
+  ],
+  "xcen": -788.5,
+  "ycen": -109.0,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2008/03/27/SP3D/20080327_112004/20080327_112004.fits",
+  "group": "10988",
+  "binned": true,
+  "map_offset": [
+   -6.17,
+   -9.99
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20080327_112004; active_hours.py",
+  "test": true
+ },
+ "sp_t10988a2": {
+  "day": "2008/03/27",
+  "hour": 11,
+  "kind": "SP",
+  "sun": "active",
+  "n": 12,
+  "window": [
+   0,
+   1024
+  ],
+  "xcen": -767.9,
+  "ycen": -163.9,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2008/03/27/SP3D/20080327_112004/20080327_112004.fits",
+  "group": "10988",
+  "binned": true,
+  "map_offset": [
+   -6.17,
+   -9.99
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20080327_112004; active_hours.py",
+  "test": true
+ },
+ "sp_tq0925a1": {
+  "day": "2007/09/26",
+  "hour": 15,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   0,
+   1472
+  ],
+  "xcen": 297.1,
+  "ycen": -513.3,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/09/26/SP3D/20070926_153029/20070926_153029.fits",
+  "group": "2007-09-26",
+  "binned": true,
+  "map_offset": [
+   -3.06,
+   -8.13
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070926_153029; active_hours.py",
+  "test": true
+ },
+ "sp_tq0925a2": {
+  "day": "2007/09/26",
+  "hour": 15,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   896,
+   1472
+  ],
+  "xcen": 297.1,
+  "ycen": -465.2,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/09/26/SP3D/20070926_153029/20070926_153029.fits",
+  "group": "2007-09-26",
+  "binned": true,
+  "map_offset": [
+   -3.06,
+   -8.13
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070926_153029; active_hours.py",
+  "test": true
+ },
+ "sp_t10933b1": {
+  "day": "2007/01/08",
+  "hour": 8,
+  "kind": "SP",
+  "sun": "active",
+  "n": 12,
+  "window": [
+   0,
+   0
+  ],
+  "xcen": 550.3,
+  "ycen": -43.8,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/01/08/SP3D/20070108_073004/20070108_073004.fits",
+  "group": "jan06_09",
+  "binned": false,
+  "map_offset": [
+   -2.99,
+   -7.16
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070108_073004; active_hours.py",
+  "test": true
+ },
+ "sp_t10981b1": {
+  "day": "2008/01/07",
+  "hour": 7,
+  "kind": "SP",
+  "sun": "active",
+  "n": 6,
+  "window": [
+   320,
+   1664
+  ],
+  "xcen": -27.8,
+  "ycen": -70.5,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2008/01/07/SP3D/20080107_071004/20080107_071004.fits",
+  "group": "10981",
+  "binned": true,
+  "map_offset": [
+   -1.83,
+   -10.09
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20080107_071004; active_hours.py",
+  "test": true
+ },
+ "sp_t10981b2": {
+  "day": "2008/01/07",
+  "hour": 7,
+  "kind": "SP",
+  "sun": "active",
+  "n": 5,
+  "window": [
+   1024,
+   512
+  ],
+  "xcen": -89.6,
+  "ycen": -32.7,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2008/01/07/SP3D/20080107_071004/20080107_071004.fits",
+  "group": "10981",
+  "binned": true,
+  "map_offset": [
+   -1.83,
+   -10.09
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20080107_071004; active_hours.py",
+  "test": true
+ },
+ "sp_tq0903a1": {
+  "day": "2007/09/05",
+  "hour": 2,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   448,
+   1856
+  ],
+  "xcen": 718.7,
+  "ycen": -194.8,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/09/05/SP3D/20070905_023104/20070905_023104.fits",
+  "group": "2007-09-05w",
+  "binned": true,
+  "map_offset": [
+   -5.08,
+   -6.84
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070905_023104; active_hours.py",
+  "test": true
+ },
+ "sp_tq0903a2": {
+  "day": "2007/09/05",
+  "hour": 2,
+  "kind": "SP",
+  "sun": "active",
+  "n": 4,
+  "window": [
+   128,
+   704
+  ],
+  "xcen": 656.9,
+  "ycen": -212.0,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/09/05/SP3D/20070905_023104/20070905_023104.fits",
+  "group": "2007-09-05w",
+  "binned": true,
+  "map_offset": [
+   -5.08,
+   -6.84
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070905_023104; active_hours.py",
+  "test": true
+ },
+ "sp_tq0105a1": {
+  "day": "2007/01/05",
+  "hour": 7,
+  "kind": "SP",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   768,
+   576
+  ],
+  "xcen": -144.6,
+  "ycen": 0.7,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/01/05/SP3D/20070105_072005/20070105_072005.fits",
+  "group": "jan06_09",
+  "binned": true,
+  "map_offset": [
+   -3.0,
+   -7.2
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070105_072005; active_hours.py",
+  "test": true
+ },
+ "sp_t11045a1": {
+  "day": "2010/02/08",
+  "hour": 10,
+  "kind": "SP",
+  "sun": "active",
+  "n": 12,
+  "window": [
+   512,
+   640
+  ],
+  "xcen": 63.2,
+  "ycen": 461.4,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2010/02/08/SP3D/20100208_100405/20100208_100405.fits",
+  "group": "11045",
+  "binned": true,
+  "map_offset": [
+   -7.87,
+   -16.27
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20100208_100405; active_hours.py",
+  "test": true
+ },
+ "sp_tq0105a2": {
+  "day": "2007/01/05",
+  "hour": 8,
+  "kind": "SP",
+  "sun": "active",
+  "n": 8,
+  "window": [
+   640,
+   3072
+  ],
+  "xcen": -10.7,
+  "ycen": -6.2,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/01/05/SP3D/20070105_072005/20070105_072005.fits",
+  "group": "jan06_09",
+  "binned": true,
+  "map_offset": [
+   -3.0,
+   -7.2
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070105_072005; active_hours.py",
+  "test": true
+ },
+ "sp_t11029a1": {
+  "day": "2009/10/26",
+  "hour": 10,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   832,
+   832
+  ],
+  "xcen": 368.3,
+  "ycen": 175.2,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2009/10/26/SP3D/20091026_104250/20091026_104250.fits",
+  "group": "11029",
+  "binned": true,
+  "map_offset": [
+   -7.93,
+   -15.37
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20091026_104250; active_hours.py",
+  "test": true
+ },
+ "sp_t11040a1": {
+  "day": "2010/01/12",
+  "hour": 17,
+  "kind": "SP",
+  "sun": "active",
+  "n": 12,
+  "window": [
+   256,
+   384
+  ],
+  "xcen": 29.2,
+  "ycen": 506.8,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2010/01/12/SP3D/20100112_170137/20100112_170137.fits",
+  "group": "11040",
+  "binned": true,
+  "map_offset": [
+   -7.12,
+   -16.34
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20100112_170137; active_hours.py",
+  "test": true
+ },
+ "sp_t10923a1": {
+  "day": "2006/11/13",
+  "hour": 14,
+  "kind": "SP",
+  "sun": "active",
+  "n": 4,
+  "window": [
+   1024,
+   960
+  ],
+  "xcen": -215.1,
+  "ycen": -95.6,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/11/13/SP3D/20061113_140005/20061113_140005.fits",
+  "group": "10923",
+  "binned": true,
+  "map_offset": [
+   -3.19,
+   -9.42
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061113_140005; active_hours.py",
+  "test": true
+ },
+ "sp_t10923a2": {
+  "day": "2006/11/13",
+  "hour": 14,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   0,
+   1216
+  ],
+  "xcen": -201.4,
+  "ycen": -150.6,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/11/13/SP3D/20061113_140005/20061113_140005.fits",
+  "group": "10923",
+  "binned": true,
+  "map_offset": [
+   -3.19,
+   -9.42
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061113_140005; active_hours.py",
+  "test": true
+ },
+ "sp_t10923b1": {
+  "day": "2006/11/18",
+  "hour": 17,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   832,
+   1408
+  ],
+  "xcen": 809.9,
+  "ycen": -92.9,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/11/18/SP3D/20061118_171545/20061118_171545.fits",
+  "group": "10923",
+  "binned": true,
+  "map_offset": [
+   -3.32,
+   -8.18
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061118_171545; active_hours.py",
+  "test": true
+ },
+ "sp_t10923c1": {
+  "day": "2006/11/14",
+  "hour": 7,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   1024,
+   960
+  ],
+  "xcen": -40.4,
+  "ycen": -94.5,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/11/14/SP3D/20061114_071504/20061114_071504.fits",
+  "group": "10923",
+  "binned": true,
+  "map_offset": [
+   -2.48,
+   -7.8
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061114_071504; active_hours.py",
+  "test": true
+ },
+ "sp_t10923c2": {
+  "day": "2006/11/14",
+  "hour": 7,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   1024,
+   1856
+  ],
+  "xcen": 7.7,
+  "ycen": -94.5,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2006/11/14/SP3D/20061114_071504/20061114_071504.fits",
+  "group": "10923",
+  "binned": true,
+  "map_offset": [
+   -2.48,
+   -7.8
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20061114_071504; active_hours.py",
+  "test": true
+ },
+ "sp_tq0903b1": {
+  "day": "2007/09/05",
+  "hour": 16,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   768,
+   2304
+  ],
+  "xcen": -263.7,
+  "ycen": 12.9,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/09/05/SP3D/20070905_150405/20070905_150405.fits",
+  "group": "2007-09-05c",
+  "binned": true,
+  "map_offset": [
+   -4.74,
+   -7.2
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070905_150405; active_hours.py",
+  "test": true
+ },
+ "sp_tq0903b2": {
+  "day": "2007/09/05",
+  "hour": 15,
+  "kind": "SP",
+  "sun": "active",
+  "n": 3,
+  "window": [
+   448,
+   704
+  ],
+  "xcen": -349.6,
+  "ycen": -4.2,
+  "line": "Fe I 6302",
+  "sp_map": "https://data.darts.isas.jaxa.jp/pub/hinode/sot/level2hao/2007/09/05/SP3D/20070905_150405/20070905_150405.fits",
+  "group": "2007-09-05c",
+  "binned": true,
+  "map_offset": [
+   -4.74,
+   -7.2
+  ],
+  "note": "SP level-2 V amplitude as the label, raster 20070905_150405; active_hours.py",
+  "test": true
  }
 }

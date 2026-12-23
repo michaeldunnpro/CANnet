@@ -13,6 +13,9 @@ an hour of its own in hours_extra.json, for training only. No prediction is look
     python beyond_afm/solar_magnetograms/extra_hours.py register --only <hours>
     python beyond_afm/solar_magnetograms/pairs.py build --only <hours>
     python beyond_afm/solar_magnetograms/calcium.py fetch --only <hours>     (then build)
+TEST_RASTERS is the test against SP maps: regions and days no net has seen (or only the nets of other folds), the window with the
+most and the window with the least strong field of each map. These hours are marked "test" and never train.
+
     python beyond_afm/solar_magnetograms/active_hours.py check --folds 0     # -> out/.../binned_s0/, for evaluate.py
 """
 import argparse
@@ -33,7 +36,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "solar_bright_points")]
 import extra_hours  # noqa: E402
 import more_hours as MH  # noqa: E402
 
-RASTERS = extra_hours.RASTERS
+RASTERS = {**extra_hours.RASTERS, **extra_hours.TEST_RASTERS}
 SIZE = 1024       # G pixels of 0.054 arcsec
 MAX_SPOT = 0.33   # share of a window
 MIN_STRONG = 0.2  # percent: |V| where it is above 1 % outside spots, averaged over the window
@@ -87,9 +90,10 @@ def g_frames(t0, t1, first=False):
     return out
 
 
-def windows(R, hv, hg, off, n, out=()):
+def windows(R, hv, hg, off, n, out=(), test=False):
     """Up to n corners (row, column; G pixels of 0.054 arcsec) of windows with the most strong field outside spots,
-    not overlapping each other or those in `out`, which are kept."""
+    not overlapping each other or those in `out`, which are kept.
+    test: the one with the most and the one with the least, however weak."""
     Ic, V = R
     s = float(hv["CDELT1"])
     Ic = ndimage.gaussian_filter(Ic, 0.3 / s) / np.percentile(Ic[Ic > 0], 70)
@@ -108,12 +112,16 @@ def windows(R, hv, hg, off, n, out=()):
             sl = (slice(int(i), int(i + w / hv["CDELT2"])), slice(int(j), int(j + w / s)))
             sp = spot[sl].mean()
             strong = (np.clip(pct[sl], 0, 5) * (pct[sl] > 1) * ~spot[sl]).mean()
-            if sp <= MAX_SPOT and strong >= MIN_STRONG:
+            if sp <= (0.5 if test else MAX_SPOT) and (test or strong >= MIN_STRONG):
                 cand.append((float(strong), float(sp), y0, x0))
     out = list(out)
     for c in sorted(cand, reverse=True):
+        if test and out:
+            break
         if len(out) < n and all(max(abs(c[2] - o[2]), abs(c[3] - o[3])) >= 0.85 * SIZE for o in out):
             out.append(c)
+    if test and n > 1:
+        out += [c for c in sorted(cand) if max(abs(c[2] - out[0][2]), abs(c[3] - out[0][3])) >= 0.85 * SIZE][:1]
     return out
 
 
@@ -123,6 +131,7 @@ def fetch(name, frames, n_win):
     import sp_hours
     get = extra_hours.patient(MH)
     raster, grp = RASTERS[name]
+    test = name in extra_hours.TEST_RASTERS
     url = f"{sp_hours.L2}/{raster[:4]}/{raster[4:6]}/{raster[6:8]}/SP3D/{raster}/{raster}.fits"
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "map.fits"
@@ -150,7 +159,10 @@ def fetch(name, frames, n_win):
         print(f"{name}: map offset {off.round(1)} arcsec, match {z:.1f}{' AT THE EDGE' if edge else ''}", flush=True)
         reg = json.loads(extra_hours.REG.read_text())
         old = [reg[f"sp_{name}{k}"]["window"] for k in range(1, n_win + 1) if f"sp_{name}{k}" in reg]
-        for k, (strong, spot, y0, x0) in enumerate(windows(R, hv, hg, off, n_win, [(0, 0, *w) for w in old])):
+        found = windows(R, hv, hg, off, n_win, [(0, 0, *w) for w in old], test)
+        if not found:
+            print(f"{name}: no window fits the map", flush=True)
+        for k, (strong, spot, y0, x0) in enumerate(found):
             role = f"sp_{name}{k + 1}"
             if k < len(old):
                 continue
@@ -158,7 +170,7 @@ def fetch(name, frames, n_win):
             slit = t0 + dt.timedelta(seconds=float(np.interp(xc, xs, tx)) * span)
             near = dt.timedelta(minutes=NEAR)
             gs = g_frames(max(t0, slit - near), min(t1, slit + near))
-            if len(gs) < 3 or np.median(np.diff([g[0].timestamp() for g in gs])) > MAX_GAP:
+            if len(gs) < 3 or np.median(np.diff([g[0].timestamp() for g in gs])) > (330 if test else MAX_GAP):
                 print(f"{role}: left out, {len(gs)} G frames within {NEAR:.0f} minutes of the slit", flush=True)
                 continue
             keep = sorted(np.argsort([abs((g[0] - slit).total_seconds()) for g in gs])[:frames])
@@ -175,7 +187,7 @@ def fetch(name, frames, n_win):
             entry = dict(day=f"{g0[0]:%Y/%m/%d}", hour=g0[0].hour, kind="SP", sun="active", n=len(keep), window=[int(y0), int(x0)], xcen=round(float(xc), 1),
                          ycen=round(float((y0 + SIZE / 2 + 0.5 - hg["CRPIX2"]) * hg["CDELT2"] + hg["CRVAL2"] + off[0]), 1), line="Fe I 6302", sp_map=url,
                          group=grp, binned=bool(mid[0][3]["CDELT1"] > 0.1), map_offset=[round(float(q), 2) for q in off],
-                         note=f"SP level-2 V amplitude as the label, raster {raster}; active_hours.py")
+                         note=f"SP level-2 V amplitude as the label, raster {raster}; active_hours.py", **(dict(test=True) if test else {}))
             with open(tempfile.gettempdir() + "/hours_extra.lock", "w") as lock:  # two fetches may run side by side
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 reg = json.loads(extra_hours.REG.read_text())

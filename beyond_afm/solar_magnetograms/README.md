@@ -291,6 +291,39 @@ Same hours as `calcium_ar`, 4000 steps instead of 2000, two runs. Compared run a
 
     python $S/region_net.py train --arm calcium --tag _ar4k --steps 4000 --every 500 --folds 0 1 2 3 4 5 --seed 0      # and 1; about 40 min a fold
 
+## A test against spectro-polarimeter maps (2026-12-23)
+
+The filter magnetograph's scale is known to about 1.17x, so its hours cannot show how good the strength really is. This test uses
+SP level-2 maps, whose scale is steady, taken while the G band and Ca II H images were taken: 26 windows of 11 regions and quiet
+areas (Nov 2006 to Feb 2010). Eight of them no network saw (AR 10981, 10988, 11029, 11040, 11045 and three quiet or weak-field days of Sep 2007);
+the other three (10923, 30 Nov 2006, 6 Jan 2007) use the fold that held them out. Rule fixed before any prediction: in each map the
+window with the most and the one with the least strong field, no more than half of it sunspot. Marked "test" in `hours_extra.json`; never trained on.
+
+| 26 windows | six-run average (was current) | `calcium_ar` + `calcium_ar4k`, 5 runs (**current**) |
+|---|---|---|
+| strength, typical factor off | 1.43 (1.29 to 1.64) | **1.31 (1.20 to 1.41)** |
+| predicted / measured, mean | 0.79 | 0.98 |
+| within 1.5x | 22 | 24 |
+| mean absolute error, percent | 0.364 | 0.327 |
+| correlation at 1 arcsec | 0.767 | 0.782 |
+
+- **The strength is really off by about 1.3x, not 1.2x** (1.31 in the 14 windows no network saw; 1.29 where at least 2 % of the area is strong).
+  The measured scale is no longer the excuse. These windows are also harder than the 22 old ones: more images 2 to 5 minutes apart, 2x2 binned, later years.
+- **The networks without the 50 extra hours (`calcium`) read 0.66 of the measured strength** (1.69x off, 12 of 26 within 1.5x).
+  The cause is the time between images: they learned from triplets one minute apart. Same scene and same middle image with the
+  neighbours about 2 or 3 minutes away (12 and 4 hours, 2 runs each): summed field 0.80 and 0.62 of what it was; for `calcium_ar` 0.97 and 0.94. The 22 old test hours are
+  nearly all at one minute, so they never showed this.
+- So the average no longer includes `calcium`. On the 22 old hours nothing is lost: 1.20x, 22 of 22 within 1.5x, error 0.162.
+- Averaging all six folds for a region no fold saw: 1.28x against 1.31x, error 0.341 against 0.343. Use all six for new images.
+- The "turned" row (prediction rotated by 180 degrees) has correlation 0, as it should.
+
+Limits: 11 regions; the current networks learned mostly from SP maps too, which may help them here beyond the spacing; windows of one map are not independent (intervals resample regions).
+
+    python $S/active_hours.py fetch --only t10981a ...      # TEST_RASTERS; then register, pairs.py build, calcium.py fetch and build as above
+    python $S/region_net.py sp-test --arm calcium --tag=_ar --folds 0 1 2 3 4 5 --seed 0      # every net; sp-all: mean of the six folds
+    python $S/evaluate.py score --sp --tag _sp_v9 --arms "calcium&calcium_ar_mean" "calcium_ar&calcium_ar4k_mean"
+    python $S/image_spacing.py sp_t10988a1      # one hour with its neighbouring images moved further away
+
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
 0.29, 6 Dec 2006 0.19, 2 Mar 2007 0.16, 27 Feb 2007 0.12). Part of that may be scattered sunspot light, which is

@@ -32,8 +32,20 @@ def extra_hours():
     """Training-only hours that have been built (extra_hours.py)."""
     f = HERE / "hours_extra.json"
     reg = json.loads(f.read_text()) if f.exists() else {}
-    names = [h for h, c in reg.items() if not c.get("skip")] + ["r10_mar04", "r10_jan09"]
+    names = [h for h, c in reg.items() if not c.get("skip") and not c.get("test")] + ["r10_mar04", "r10_jan09"]
     return sorted(h for h in names if (PAIRS / f"{h}.npz").exists())
+
+
+def sp_tests():
+    """[(hour, fold of the nets that never saw its region)] of the test against SP maps (active_hours.py --test). A region that no
+    net saw at all gets a fold by turns; all six would do."""
+    f = HERE / "hours_extra.json"
+    reg = json.loads(f.read_text()) if f.exists() else {}
+    names = sorted(h for h, c in reg.items() if c.get("test") and not c.get("skip") and (PAIRS / f"{h}.npz").exists())
+    fold = {meta(h)["group"]: o for o, f in enumerate(folds()) for h in f}
+    new = sorted({meta(h)["group"] for h in names} - set(fold))
+    fold.update({g: i % N_FOLDS for i, g in enumerate(new)})
+    return [(h, fold[meta(h)["group"]]) for h in names]
 
 
 def extra_tests():
