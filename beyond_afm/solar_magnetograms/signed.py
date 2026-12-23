@@ -17,7 +17,8 @@ grouped right; field of 0.8 % and more up to 5 arcsec outside them goes with the
 sign. Where both polarities are FOUND, plus and minus are the right way round in about 9 of 10 regions. Where only ONE polarity is found (the lesser under
 10 % of the field) the command says so: plus or minus is then hardly better than a guess, and a second polarity may have been missed.
 --refined adds two more pieces of physics (polarity_refine.py) and is a second opinion for that case: it mended five of nine such views it was
-tuned around, but on new places it added a wrong second polarity in two views and mended none.
+tuned around, but on new places it added a wrong second polarity in two views and mended none. It also hangs on
+small changes in the input: 28 Apr 2007 came out right in the tuning test and not from this command.
 Checked for 2004 to 2010, at most 45 degrees from the disk centre.
 """
 import argparse

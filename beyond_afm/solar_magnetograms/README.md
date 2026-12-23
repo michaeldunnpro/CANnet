@@ -565,4 +565,6 @@ Where one had been found, it added a second one in two films, both wrongly: 27 M
 part of the view only; 18 May 2007 .89 to .74. The mixed one-sided films 19 May 2007 and 25 Feb 2010 stay as they were (.66).
 
 All 85 films together: +.023 [-.007, +.054]. So the earlier rule stays the default; `signed.py --refined` gives the other answer as a second
-opinion. A view alone hardly tells "truly one polarity" from "second one missed": the balance term guesses, and it guessed wrong on new places.
+opinion. Run through the command, whose
+strength map differs by a hair from the tested one, 28 Apr 2007 gets one polarity again (.66 instead of .91): the right pattern scores only 4 units
+(316.9 against 312.5) above one polarity and one or two of the twelve runs find it, so part of the gain above hangs on chance. A view alone hardly tells "truly one polarity" from "second one missed": the balance term guesses, and it guessed wrong on new places.
