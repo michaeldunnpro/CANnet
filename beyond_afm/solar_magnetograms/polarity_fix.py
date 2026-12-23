@@ -15,6 +15,7 @@ Written down on 23 Dec 2026 before any run with a changed rule:
   question  mean gain over one polarity on the mixed films (one polarity right for at most 80 %), averaged within regions, 95 %
             interval by resampling regions. It clearly beats one polarity if that interval lies above 0. If not: stop and report
 """
+import json
 import sys
 from multiprocessing import get_context
 
@@ -42,7 +43,9 @@ def rule(k, g, r):
 
 
 def names():
-    return [(t["name"], t["region"]) for t in X.films(True) if (X.OUT / f"{t['name']}.npz").exists()]
+    """Films lined up with MDI's unsigned field at r .7 at least (one is not: .47, against .85 and up for all others)."""
+    r = lambda n: json.loads(str(np.load(X.OUT / f"{n}.npz")["fit"]))["r"]  # noqa: E731
+    return [(t["name"], t["region"]) for t in X.films(True) if (X.OUT / f"{t['name']}.npz").exists() and r(t["name"]) > 0.7]
 
 
 def pool(nr):

@@ -473,3 +473,23 @@ refused by the code and are now turned; no polarity had been scored by then.
   regions, but the neighbour rule scores one polarity higher in all of them and outweighs the threads. It counts every patch
   alike, however weak. So the threads carry the information; the rule around them is wrong. Any repair now needs
   leave-one-region-out testing, since these regions have been seen.
+
+## Mended neighbour rule (2026-12-23, `polarity_fix.py`): the polarity comes out on mixed regions
+
+The pull between two patches is now `r J(distance) (w_i w_j)^g`, scaled by its mean, w the predicted flux: strong patches count
+more, and the whole rule weighs less against the threads. 47 films of the same 21 regions (extra days added; three dropped
+because Ca II H could not be placed, one because MDI could not, r .47). The two settings for each region were chosen on the
+other regions (nearly always g .5, r .2), then run afresh. Best-scoring of six chains, better overall sign, films averaged within regions:
+
+| Films | mended | all one polarity | H-alpha turned round | gain over one polarity, 95 % interval over regions |
+|---|---|---|---|---|
+| mixed (18 films, 7 regions) | .834 | .645 | .688 | +.19 (+.09 to +.29) |
+| nearly one polarity (29 films, 18 regions) | .961 | .959 | .910 | +.00 (-.01 to +.02) |
+
+- Works in 5 of the 7 mixed regions (.89 to .98 on the first film of each); AR10910 stays one polarity and AR10879 is missed. AR10899 loses (.73 against .92).
+- Against the turned image the gain is +.15 (+.03 to +.27); in AR10870 the turned image did as well.
+- The four Hinode days, not used for the settings (g .5, r .2, best of three chains): 27 Aug 2007 .95 (one polarity .64), 12 May .94 (.96), 13 May .98
+  (.98), 15 Oct 2008 .91 (.89).
+- Limits: the idea for the new rule came from looking at these regions, only the settings were chosen on others; seven mixed
+  regions; the overall sign is still not known from images.
+- To use: `polarity_fix.rule(problem, .5, .2)`, six chains, best score.

@@ -121,13 +121,22 @@ def tilt(day):
     return float(np.degrees(np.arctan(-np.cos(lam) * np.tan(eps)) + np.arctan(-np.cos(lam - K) * np.tan(inc))))
 
 
+def download(u):
+    import urllib.request
+    for k in range(5):
+        try:
+            return urllib.request.urlopen(u, timeout=120).read()
+        except OSError:
+            time.sleep(4 * k + 3)
+    raise RuntimeError(f"no answer from {u}")
+
+
 def magnetogram(t):
     from astropy.io import fits
     warnings.filterwarnings("ignore")
     f = OUT / f"{t['name']}_mdi.npy"
     if not f.exists():
-        import urllib.request
-        with fits.open(io.BytesIO(urllib.request.urlopen(t["mdi"]["url"], timeout=120).read())) as z:
+        with fits.open(io.BytesIO(download(t["mdi"]["url"]))) as z:
             a = np.asarray(z[-1].data, np.float32)
         if t["name"] != t["region"]:
             return a
