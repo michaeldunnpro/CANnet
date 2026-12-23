@@ -16,6 +16,8 @@ How far to trust it (SOHO check, hinode_wide.py and polarity_fresh.py). In views
 grouped right; field of 0.8 % and more up to 5 arcsec outside them goes with the nearest patch, right for about 80 %. Weaker field gets no
 sign. Where both polarities are FOUND, plus and minus are the right way round in about 9 of 10 regions. Where only ONE polarity is found (the lesser under
 10 % of the field) the command says so: plus or minus is then hardly better than a guess, and a second polarity may have been missed.
+--refined adds two more pieces of physics (polarity_refine.py) and is a second opinion for that case: it mended five of nine such views it was
+tuned around, but on new places it added a wrong second polarity in two views and mended none.
 Checked for 2004 to 2010, at most 45 degrees from the disk centre.
 """
 import argparse
@@ -32,6 +34,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "solar_bright_points")]
 import dot_mdi as X  # noqa: E402
 import polarity_fix as F  # noqa: E402
 import polarity_mc as M  # noqa: E402
+import polarity_refine as R  # noqa: E402
 import predict as P  # noqa: E402
 
 G = M.G
@@ -112,22 +115,40 @@ def _run(seed):
     return b[0], b[1]
 
 
+def _start_refined(p, g, ha):
+    from threadpoolctl import threadpool_limits
+    SHARED["limit"] = threadpool_limits(1)
+    SHARED["k0"], SHARED["k8"] = R.Refined(p, g, ha), R.Refined(p, g, ha, 8)
+
+
+def _run_refined(j):
+    """One chain under one of the settings, its result scored under the final one; j < 0: all one polarity."""
+    a, b = SHARED["k0"], SHARED["k8"]
+    if j < 0:
+        s = np.ones(a.n)
+    else:
+        r, cb, cf, d = R.RUN[j // 2]
+        s = (b if d else a).set(r, cb, cf).run(np.random.default_rng(500 + 10 * (j // 2) + j % 2), sweeps=150)[0][1]
+    return R.score(a, b, s), s
+
+
 def leading(when, lat):
     """Sign of the western polarity of a region (Hale's law). Cycle 23 until 2008, 24 until 2019, 25 since; a new cycle starts at high latitudes."""
     turns = sum(when.year > y or (when.year == y and abs(lat) >= 20) for y in (2008, 2019))
     return (1 if lat >= 0 else -1) * (-1) ** turns
 
 
-def signs(p, g, ha, when, lat):
+def signs(p, g, ha, when, lat, refined=False):
     """-> sign map and agreement map (0.32 arcsec), share of the lesser polarity"""
     k = problem(p, g, ha)
     if k.n < 2:
         sys.exit("fewer than two magnetic patches in this field: nothing to give a sign to")
-    with get_context("spawn").Pool(min(len(SEEDS), os.cpu_count() or 1), _start, (p, g, ha)) as pool:
-        R = pool.map(_run, SEEDS, chunksize=1)
-    s = R[int(np.argmax([e for e, _ in R]))][1]
+    start, run, jobs = (_start_refined, _run_refined, range(-1, 2 * len(R.RUN))) if refined else (_start, _run, SEEDS)
+    with get_context("spawn").Pool(min(len(SEEDS), os.cpu_count() or 1), start, (p, g, ha)) as pool:
+        C = sorted(pool.map(run, jobs, chunksize=1), key=lambda c: -c[0])[:len(SEEDS)]
+    s = C[0][1]
     w = k.flux / k.flux.sum()
-    A = np.array([q * (1 if (w * q * s).sum() >= 0 else -1) for _, q in R])
+    A = np.array([q * (1 if (w * q * s).sum() >= 0 else -1) for _, q in C])
     x = np.array(ndimage.center_of_mass(k.L > 0, k.L, np.arange(1, k.n + 1)))[:, 1]  # west is to the right in Hinode's images
     f = {q: w[s == q].sum() for q in (1, -1)}
     if min(f.values()) < LEAST:
@@ -154,7 +175,7 @@ def picture(out, v, hg, title):
     plt.close(fig)
 
 
-def signed(g_files, ca_file, ha_file, weights=P.WEIGHTS):
+def signed(g_files, ca_file, ha_file, weights=P.WEIGHTS, refined=False):
     """-> signed field, strength, agreement (0.107 arcsec), where Ca II H exists, G band header, dict of notes"""
     from astropy.io import fits
     from round9 import rsun_arcsec
@@ -185,14 +206,14 @@ def signed(g_files, ca_file, ha_file, weights=P.WEIGHTS):
     b0 = np.radians(7.25 * np.sin(2 * np.pi * (when.timetuple().tm_yday - 158) / 365.25))  # tilt of the Sun's axis towards us
     r = rsun_arcsec(when.date())
     lat = float(np.degrees(np.arcsin(np.clip(y / r * np.cos(b0) + keep["mu"] * np.sin(b0), -1, 1))))
-    S, A, small = signs(pp, gg, ha, when, lat)
+    S, A, small = signs(pp, gg, ha, when, lat, refined)
     s = float(hg["CDELT1"])
     H, W = p.shape
     i, j = (np.clip(np.round((np.arange(n) + .5) * 2 * s / G - .5 * s / G).astype(int), 0, m - 1) for n, m in zip((H, W), S.shape))
     S, A = S[np.ix_(i, j)], A[np.ix_(i, j)]
     both = small >= LEAST
     if not both:
-        print(f"WARNING: only one polarity was found (the other holds {small:.0%} of the field). Plus or minus is then hardly better than a guess, and a second polarity may have been missed.")
+        print(f"WARNING: only one polarity was found (the other holds {small:.0%} of the field). Plus or minus is then hardly better than a guess, and a second polarity may have been missed." + ("" if refined else " --refined gives a second opinion."))
     if abs(lat) < 5:
         print(f"note: {abs(lat):.0f} degrees from the equator; a region that belongs to the other hemisphere would come out reversed")
     if keep["mu"] < 0.7:
@@ -207,6 +228,7 @@ def main():
     a.add_argument("--ha", required=True, help="H-alpha image")
     a.add_argument("--out", default="signed_magnetogram.fits")
     a.add_argument("--weights", type=Path, default=P.WEIGHTS)
+    a.add_argument("--refined", action="store_true", help="second opinion where only one polarity is found (filaments and balance added; 5 to 15 minutes; not better on places it had not seen)")
     a.add_argument("--no-picture", action="store_true")
     a = a.parse_args()
     if len(a.g) > 3:
@@ -214,12 +236,13 @@ def main():
     if not a.weights.exists():
         sys.exit(f"no network weights at {a.weights}; give their place with --weights")
     from astropy.io import fits
-    v, p, A, ok, hg, n = signed(a.g, a.ca, a.ha, a.weights)
+    v, p, A, ok, hg, n = signed(a.g, a.ca, a.ha, a.weights, a.refined)
     h = P.header(hg, a.g + [a.ca])
     del h["COMMENT"]
     h["BOTHPOL"] = (n["both"], "both polarities found; if F, do not trust the sign")
     h["LESSPOL"] = (round(float(n["small"]), 3), "share of the lesser polarity")
     h["COMMENT"] = "PREDICTED field, percent of the continuum, sign from H-alpha threads and Hale's law."
+    h["RULE"] = ("refined" if a.refined else "standard", "how the relative signs were found")
     h["COMMENT"] = "Not a measurement. nan: no sign given. See signed.py for how far to trust it."
     fits.HDUList([fits.PrimaryHDU(v.astype(np.float32), h), fits.ImageHDU(p.astype(np.float32), name="STRENGTH"), fits.ImageHDU(A.astype(np.float32), name="AGREEMENT"),
                   fits.ImageHDU(ok.astype(np.uint8), name="HAS_CA")]).writeto(a.out, overwrite=True)

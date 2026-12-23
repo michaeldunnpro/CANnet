@@ -548,3 +548,21 @@ From 2009 on most views have one G band frame. An air bubble spoils part of the 
 `signed.py --g ... --ca ... --ha ...` joins `predict.py` (strength) with the frozen polarity rule and Hale's law. Field of 0.8 % and more within
 5 arcsec of a patch goes with the nearest patch (right for .80 of its flux on the 17 wide views; inside the patches .85). It warns when only one polarity was found.
 Hale's law is carried on to cycle 25 (from 2020), which is untested.
+
+## Refined physics for views where one polarity is missed (`polarity_refine.py`): not confirmed
+
+In 9 of the mixed views the rule above finds one polarity only. In their pictures a dark filament or a border lies between the two sides, and the
+true pattern scores worse than the one found, so the score was at fault, not the search. Three terms were tried: a filament should have as much
+plus as minus around it (measured net share around filaments .42 to .62, elsewhere .81), a wide view should be roughly balanced, and threads within
+8 arcsec of a filament, where the field is sheared, may be left out. The neighbour pull was tuned again with them.
+
+**Regions held out in turn**, all 74 films of 41 regions, which had been seen before: .921 right against .885 (+.036 [+.011, +.064]); mixed films
+.873 against .826; wide views .900 against .820; mixed views where one polarity was found .787 against .621 (+.167 [+.063, +.275], 7 regions).
+
+**Fresh places** (setting and test committed first; Hinode 110 arcsec views, 11 films of 6 places): .830 against .891, -.060 [-.212, +.039];
+plus and minus .589 against .636. It does not hold. Where both polarities had been found it helps a little (3 films, 2 places: .961 against .892).
+Where one had been found, it added a second one in two films, both wrongly: 27 Mar 2011 .94 to .53, truly almost one polarity, with H-alpha over
+part of the view only; 18 May 2007 .89 to .74. The mixed one-sided films 19 May 2007 and 25 Feb 2010 stay as they were (.66).
+
+All 85 films together: +.023 [-.007, +.054]. So the earlier rule stays the default; `signed.py --refined` gives the other answer as a second
+opinion. A view alone hardly tells "truly one polarity" from "second one missed": the balance term guesses, and it guessed wrong on new places.
