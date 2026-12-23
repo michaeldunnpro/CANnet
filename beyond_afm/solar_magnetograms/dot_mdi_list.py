@@ -11,6 +11,7 @@ the Sun and mu from the frame's header. Nothing is chosen by looking at the imag
 import json
 import re
 import sys
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -31,7 +32,14 @@ def ls(p):
 def mdi(day):
     """Second of the day, field integration (s) and file of the day's magnetograms."""
     u = f"{JSOC}/cgi-bin/ajax/jsoc_info?op=rs_list&ds=mdi.fd_M_96m_lev182%5B{day[:4]}.{day[4:6]}.{day[6:]}_00:00_TAI/1d%5D&key=DATE__OBS,QUALITY,CRPIX1,CRPIX2,CDELT1,CROTA2,CRLT_OBS,RSUN_OBS,INTERVAL&seg=data"
-    j = json.loads(urllib.request.urlopen(u, timeout=60).read())
+    for k in range(6):
+        try:
+            j = json.loads(urllib.request.urlopen(u, timeout=60).read())
+            break
+        except (OSError, ValueError):  # "service unavailable" now and then
+            if k == 5:
+                raise
+            time.sleep(10 * k + 5)
     if not j.get("count"):
         return []
     K = {k["name"]: k["values"] for k in j["keywords"]}

@@ -193,7 +193,8 @@ def main(cmd):
         print(len(T), "films,", len({t["region"] for t in T}), "places", flush=True)
         with get_context("spawn").Pool(3) as p:
             p.map(one, T, chunksize=1)
-        offset(T)
+        for late in (False, True):  # the H-alpha camera was read out in another way from 2009 on
+            offset([t for t in T if (t["day"] > "2009") == late])
     T = [t for t in T if PF.kept(t)]
     print(len(T), "active films kept,", len({t["region"] for t in T}), "places", flush=True)
     if cmd == "signs":

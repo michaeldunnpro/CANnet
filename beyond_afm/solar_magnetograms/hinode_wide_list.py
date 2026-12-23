@@ -3,9 +3,10 @@
     python beyond_afm/solar_magnetograms/hinode_wide_list.py catalogue catalogue.pkl     which days have H-alpha (Virtual Solar Observatory)
     python beyond_afm/solar_magnetograms/hinode_wide_list.py pick catalogue.pkl out.json
 
-Per day: the moments with three G band frames within 6 minutes and one of Ca II H and H-alpha each within 3 minutes of the middle one,
-at most 50 minutes from a magnetogram; the two closest to one are looked up. Kept (header only, no image looked at): G band and Ca II H at
-least 200 arcsec wide, H-alpha at most 0.36 A from the line centre, the middle of the field at mu 0.7 or more.
+Per day: the G band frames with one of Ca II H and H-alpha each within 5 minutes and a magnetogram within 50; the G band frames before and
+after go along if they are at most 5.5 minutes away (else the network gets the one frame alone; from 2009 on that is usual). The two
+moments closest to a magnetogram are looked up. Kept (header only, no image looked at): all three channels at least 200 arcsec wide,
+H-alpha at most 0.36 A from the line centre, the middle of the field at mu 0.7 or more.
 """
 import bisect
 import datetime as dt
@@ -61,7 +62,7 @@ def second(f):
 
 def pick(day, o):
     T = {k: sorted((second(f), f) for f in v) for k, v in o.items()}
-    if min(map(len, T.values())) < 3:
+    if min(map(len, T.values())) < 1:
         return []
     S = {k: [s for s, _ in v] for k, v in T.items()}
 
@@ -71,12 +72,12 @@ def pick(day, o):
     C = []
     M = mdi(day.replace("-", ""))
     G = T["g"]
-    for i in range(1, len(G) - 1):
+    for i in range(len(G)):
         s = G[i][0]
-        if G[i + 1][0] - G[i - 1][0] > 360 or not M:
+        if not M:
             continue
         ca, ha = near("ca", s), near("ha", s)
-        if max(ca[0], ha[0]) > 180:
+        if max(ca[0], ha[0]) > 300:
             continue
         m = min(M, key=lambda q: abs(q["sec"] - s))
         gap = abs(m["sec"] - s)
@@ -104,12 +105,12 @@ def pick(day, o):
             lat = np.arcsin(np.clip(y / r * np.cos(b) + mu * np.sin(b), -1, 1))
             lon = np.arctan2(x / r, mu * np.cos(b) - y / r * np.sin(b))
             off = float(hh.get("WAVEOFF", 0))
-            t = dict(day=day.replace("-", ""), sec=s, gap=gap, g=[u(G[j][1]) for j in (i - 1, i, i + 1)], ca=u(ca), ha=u(ha), lat=float(np.degrees(lat)), lon=float(np.degrees(lon)), mu=mu, mdi=m,
+            t = dict(day=day.replace("-", ""), sec=s, gap=gap, g=[u(G[j][1]) for j in ((i - 1, i, i + 1) if 0 < i < len(G) - 1 and max(s - G[i - 1][0], G[i + 1][0] - s) <= 330 else (i,))], ca=u(ca), ha=u(ha), lat=float(np.degrees(lat)), lon=float(np.degrees(lon)), mu=mu, mdi=m,
                      g_wide=wide(hg), ca_wide=wide(hc), ha_wide=wide(hh), ha_high=hh["NAXIS2"] * hh["CDELT2"], ha_wave=str(hh.get("WAVE")), ha_off=off, x=float(x), y=float(y))
         except (KeyError, TypeError, RuntimeError, OSError, ValueError) as e:
             print(day, "header:", type(e).__name__, e, flush=True)
             continue
-        t["keep"] = bool(min(t["g_wide"], t["ca_wide"]) >= 200 and mu >= 0.7 and abs(off) <= 360)
+        t["keep"] = bool(min(t["g_wide"], t["ca_wide"], t["ha_wide"]) >= 200 and mu >= 0.7 and abs(off) <= 360)
         print(day, f"{s // 3600:02d}:{s % 3600 // 60:02d}", "keep" if t["keep"] else "-", {k: round(t[k]) for k in ("x", "y", "lat", "g_wide", "ca_wide", "ha_wide", "ha_high", "ha_off", "gap")}, round(mu, 2), flush=True)
         out.append(t)
     return out
