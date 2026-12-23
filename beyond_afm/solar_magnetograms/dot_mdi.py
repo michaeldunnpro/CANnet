@@ -1,7 +1,7 @@
 """The frozen polarity method (polarity_mc.py) on sunspot regions of 2004 to 2006, checked with SOHO/MDI magnetograms.
 
     python beyond_afm/solar_magnetograms/dot_mdi_list.py beyond_afm/data/dot_mdi.json
-    python beyond_afm/solar_magnetograms/dot_mdi.py calm | maps | signs | score
+    python beyond_afm/solar_magnetograms/dot_mdi.py calm | maps | signs | score | extra (maps of all other films)
 
 Fixed on 23 Dec 2026 before any map or score of these regions was seen (only their H-alpha frames, to tell the wavelengths apart):
   films     one per active region with G band, Ca II H and H-alpha within 50 minutes of a magnetogram and mu of at least 0.7:
@@ -38,14 +38,19 @@ J = np.array([.603, .279, .209, .035, .020, -.008, .004])
 CHAINS, SWEEPS = 6, 250
 
 
-def films():
-    best = {}
+def films(every=False):
+    """One film per region; with every=True all films (mu, gap as above), the extra ones named after region, day and letter."""
+    best, rest = {}, []
     for t in json.loads((DATA / "dot_mdi.json").read_text()):
         if "drop" in t or not t["mu"] >= 0.7:
             continue
         k = t["path"].split("/")[2][:7]
         if k not in best or (-t["mu"], t["gap"]) < (-best[k]["mu"], best[k]["gap"]):
-            best[k] = dict(t, name=k)
+            best[k] = dict(t, name=k, region=k)
+        q = t["path"].split("/")[2]
+        rest.append(dict(t, name=f"{k}_{t['day']}{q[7:]}", region=k))
+    if every:
+        return [best[k] for k in sorted(best)] + [t for t in rest if t["path"] not in {b["path"] for b in best.values()}]
     return [best[k] for k in sorted(best)]
 
 
@@ -124,6 +129,8 @@ def magnetogram(t):
         import urllib.request
         with fits.open(io.BytesIO(urllib.request.urlopen(t["mdi"]["url"], timeout=120).read())) as z:
             a = np.asarray(z[-1].data, np.float32)
+        if t["name"] != t["region"]:
+            return a
         np.save(f, a)
     return np.load(f)
 
@@ -256,6 +263,9 @@ def main(cmd):
     if cmd == "maps":
         with get_context("spawn").Pool(4) as p:
             p.map(one, F, chunksize=1)
+    if cmd == "extra":
+        with get_context("spawn").Pool(4) as p:
+            p.map(one, films(True), chunksize=1)
     have = [t["name"] for t in F if (OUT / f"{t['name']}.npz").exists()]
     if cmd == "signs":
         with get_context("spawn").Pool(4) as p:
