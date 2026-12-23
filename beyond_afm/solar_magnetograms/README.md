@@ -426,3 +426,28 @@ days with a gap part of the disagreement is the field's own change, and the size
 lie within 30 degrees of the disk centre (mu .87 and up). Without the filter r at 1" falls by .01 to .03 in the regions and
 .09 in the quiet Sun, and the total rises to 1.3 to 1.6. Dropped before any prediction: 4 Nov 2008 (the telescopes looked at
 different places) and 20 Sep 2010 (no clear match on visible light).
+
+## Can physics give the polarity? A first Monte Carlo (2026-12-23, `polarity_mc.py`, `polarity_test.py`): promising on one region
+
+The networks give strength without sign. Reversing the whole field changes nothing in an image, so the overall sign can never
+come from images; which patches are opposite to which might. The Monte Carlo gives every patch of the map a sign so that (1) a
+linear force-free field above them runs along the threads in H-alpha and (2) near neighbours tend to agree (fitted on 134 Hinode
+maps of 36 other regions), with each dark sunspot kept as one polarity. Tested on the four Dutch telescope days with Hinode's
+signed maps (three regions). Share of the field with the right sign, best-scoring chain of six, after the better overall sign:
+
+| Day | all one polarity | strengths predicted from images | with Hinode's strengths | predicted, H-alpha turned round (control) |
+|---|---|---|---|---|
+| 27 Aug 2007 (well mixed) | .64 | .97 | .96 | .64 |
+| 12 May 2007 | .96 | .80 | .92 | .95 |
+| 13 May 2007 | .98 | .98 | .98 | .92 |
+| 15 Oct 2008 | .89 | .91 | .91 | .89 |
+
+- So far this is one success, and mostly one decision: is the spot opposite to the plage around it. The runs do not settle
+  reliably either (3 of 6 found the good answer; it did score highest), and with Hinode's strengths two of three turned-round
+  control runs landed on it too, though not with the best score.
+- The rule for sunspots was added after the first version split the 27 Aug spot in two (.63 from predicted strengths, .95 from
+  Hinode's), so that day is not an untouched test of it. Double weight on the threads also gave .99 there, chosen afterwards.
+- On the nearly one-sided days there is nothing to gain and a minority can be invented (12 May). Twist did not matter clearly.
+- Strength (`strength_physics.py`): a limit on the strongest field, as pressure balance suggests, corrected the predicted
+  strength from 1.29x to 1.24x off on the 22 SP test windows with strong field but worsened the older test (16 windows) from
+  1.26x to 1.32x. The strongest places measured differ by 1.4 to 1.6x between windows, so there is no constant to lean on.
