@@ -106,7 +106,9 @@ def one(args):
         base = dict(hour=h, group=d["meta"]["group"], fold=o, frame=int(d["frames"][i]), mu=d["meta"]["mu"], nad=d["meta"]["nad"])
         if n > 1:
             j = i + 1 if i + 1 < n else i - 1
-            rows.append(dict(base, arm="repeat", **C.score_frame(np.abs(d["v"][j]), v, ok & d["ok"][j], spot)))
+            both = ok & d["ok"][j]
+            if (both & ~spot).any():  # parts of one map need not overlap
+                rows.append(dict(base, arm="repeat", **C.score_frame(np.abs(d["v"][j]), v, both, spot)))
         for arm in arms:
             M = maps(arm, h, o)
             if M is None:
