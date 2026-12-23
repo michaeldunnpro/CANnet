@@ -387,3 +387,22 @@ turned by 180 degrees -.05. Change of the field between the two maps, predicted 
 field). One quiet day at disk centre, six networks, weak field (mean |V| .08 %): not a test for sunspots or near the limb.
 
 `dot.py fetch`, `dot.py predict`, `dot_film.py out.mp4`. Images: Dutch Open Telescope, Utrecht (dotdb.strw.leidenuniv.nl).
+
+## A third filter: blue continuum (2026-12-23, `--arm blue`): no gain worth adopting
+
+Of Hinode's other filters only the blue continuum (4504 A) was running often enough: 8 of the 26 SP test windows, 8 with
+Na I, 2 red, 1 green. `blue.py` fetches the image nearest the middle G-band image and lines it up on the granulation.
+Arm `calcium` and arm `blue` (the same plus the blue contrast and a mask) were trained on identical tiles, two runs each,
+with 30 windows (10 regions) that have the blue image, each region held out by one fold (`--hold-blue --tag _b`).
+Averages of the two runs, regions resampled:
+
+| tested on | r at 1", without -> with | average precision, without -> with | strongest 5 % off by |
+|---|---|---|---|
+| 30 held-out windows, all with blue | .719 -> .729 (+.010 [-.002, .026]) | .640 -> .664 (+.024 [.010, .044]) | 1.42x -> 1.38x |
+| 26 SP test windows (8 with blue) | .775 -> .778 (+.003 [-.005, .015]) | .755 -> .755 | 1.28x -> 1.28x |
+| of these, the 8 with blue (4 regions) | .775 -> .787 (+.012 [-.007, .039]) | .775 -> .785 (+.010 [-.008, .035]) | 1.36x -> 1.33x |
+| of these, the 18 without | .770 -> .769 | .743 -> .736 (-.006 [-.013, -.002]) | 1.24x -> 1.26x |
+| 22 old hours (`_v11`) | .810 -> .808 | .777 -> .782 | 1.21x -> 1.23x |
+
+A blue image finds strong places slightly better where there is one and does nothing for the strength. The version in use
+(five `calcium_ar`/`calcium_ar4k` runs) stays. These runs hold out more regions than it does, so compare only the two arms.
