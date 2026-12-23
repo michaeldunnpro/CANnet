@@ -176,50 +176,63 @@ def cmd_average(a):
             print("%s: %.1f Ca frames per G frame, moved by at most %d px" % average_one(h), flush=True)
 
 
-def build_one(h):
-    from astropy.io import fits
-    d = C.load(h)
-    pick = json.loads((OUT / h / "pick.json").read_text())
-    n, _, H, W = d["g"].shape
-    A = np.full((n, H, W), np.nan, np.float32)
+def on_grid(a, hc, hg, shape):
+    """Image a (header hc) at the solar positions of the G band pixels (header hg)."""
+    r, c = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float32)
+    X = (c + 1 - hg["CRPIX1"]) * hg["CDELT1"] + hg["CRVAL1"]
+    Y = (r + 1 - hg["CRPIX2"]) * hg["CDELT2"] + hg["CRVAL2"]
+    return ndimage.map_coordinates(a, [(Y - hc["CRVAL2"]) / hc["CDELT2"] + hc["CRPIX2"] - 1, (X - hc["CRVAL1"]) / hc["CDELT1"] + hc["CRPIX1"] - 1],
+                                   order=1, cval=np.nan)
+
+
+def align(pairs, spot):
+    """One whole-pixel shift for all (G, Ca on the G grid) pairs, near the usual one; and how far its peak stands out."""
+    H, W = spot.shape
     F = np.zeros((2 * SEARCH + 1, 2 * SEARCH + 1))
-    spot = np.kron(d["spot"], np.ones((2, 2), bool))
-    r, c = np.mgrid[0:H, 0:W].astype(np.float32)
 
     def points(z):
         z = ndimage.gaussian_filter(z, 1.5) - ndimage.gaussian_filter(z, 8)
         z = np.clip(z, *np.percentile(z, [96, 99.8])) - np.percentile(z, 96)  # bright points only: granules look reversed in Ca II H
         z = z * ~spot
         return z - z.mean()
-    for i, (f, p) in enumerate(zip(g_frames(h), pick)):
-        if p is None:
-            continue
-        hg = fits.getheader(f)
-        with fits.open(OUT / h / p) as z:
-            a, hc = z[0].data.astype(np.float32), z[0].header
-        X = (c + 1 - hg["CRPIX1"]) * hg["CDELT1"] + hg["CRVAL1"]
-        Y = (r + 1 - hg["CRPIX2"]) * hg["CDELT2"] + hg["CRVAL2"]
-        A[i] = ndimage.map_coordinates(a, [(Y - hc["CRVAL2"]) / hc["CDELT2"] + hc["CRPIX2"] - 1, (X - hc["CRVAL1"]) / hc["CDELT1"] + hc["CRPIX1"] - 1],
-                                       order=1, cval=np.nan)
-        q = np.where(np.isfinite(A[i]), A[i], np.nanmedian(A[i]))
-        x = np.fft.fftshift(np.fft.irfft2(np.fft.rfft2(points(d["g"][i, 1])) * np.conj(np.fft.rfft2(points(q))), (H, W)))
+    for g, A in pairs:
+        q = np.where(np.isfinite(A), A, np.nanmedian(A))
+        x = np.fft.fftshift(np.fft.irfft2(np.fft.rfft2(points(g)) * np.conj(np.fft.rfft2(points(q))), (H, W)))
         x /= x.std()
         y0, x0 = H // 2 + USUAL[0] - SEARCH, W // 2 + USUAL[1] - SEARCH
         F += x[y0:y0 + 2 * SEARCH + 1, x0:x0 + 2 * SEARCH + 1]
-    have = np.array([p is not None for p in pick])
-    if not have.any():
-        return h, 0, n, None, 0.0
-    F /= have.sum()
+    F /= len(pairs)
     k = np.unravel_index(F.argmax(), F.shape)
-    sh = (int(k[0]) + USUAL[0] - SEARCH, int(k[1]) + USUAL[1] - SEARCH)
+    return (int(k[0]) + USUAL[0] - SEARCH, int(k[1]) + USUAL[1] - SEARCH), float(F.max())
+
+
+def level(A, shift, spot):
+    """Shifted, binned 2 x 2 and divided by the quiet level -> brightness, where it exists"""
+    H, W = A.shape
+    q = ndimage.shift(A, shift, order=0, mode="constant", cval=np.nan).reshape(H // 2, 2, W // 2, 2).mean((1, 3))
+    ok = np.isfinite(q)
+    return np.where(ok, q / np.percentile(q[ok & ~spot], 33), 1).astype(np.float32), ok
+
+
+def build_one(h):
+    from astropy.io import fits
+    d = C.load(h)
+    pick = json.loads((OUT / h / "pick.json").read_text())
+    n, _, H, W = d["g"].shape
+    A = {}
+    for i, (f, p) in enumerate(zip(g_frames(h), pick)):
+        if p is not None:
+            with fits.open(OUT / h / p) as z:
+                A[i] = on_grid(z[0].data.astype(np.float32), z[0].header, fits.getheader(f), (H, W))
+    if not A:
+        return h, 0, n, None, 0.0
+    sh, z = align([(d["g"][i, 1], a) for i, a in A.items()], np.kron(d["spot"], np.ones((2, 2), bool)))
     out = np.zeros((n, H // 2, W // 2), np.float32)
     ok = np.zeros(out.shape, bool)
-    for i in np.flatnonzero(have):
-        q = ndimage.shift(A[i], sh, order=0, mode="constant", cval=np.nan).reshape(H // 2, 2, W // 2, 2).mean((1, 3))
-        ok[i] = np.isfinite(q)
-        out[i] = np.where(ok[i], q / np.percentile(q[ok[i] & ~d["spot"]], 33), 1)
-    np.savez(OUT / f"{h}.npz", ca=out.astype(np.float16), ok=ok, shift=np.array(sh), z=F.max())
-    return h, int(have.sum()), n, sh, float(F.max())
+    for i, a in A.items():
+        out[i], ok[i] = level(a, sh, d["spot"])
+    np.savez(OUT / f"{h}.npz", ca=out.astype(np.float16), ok=ok, shift=np.array(sh), z=z)
+    return h, len(A), n, sh, z
 
 
 def cmd_build(a):

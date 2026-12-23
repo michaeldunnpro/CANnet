@@ -209,33 +209,34 @@ def train(a, o):
     print(f"{a.arm} fold {o}: done, held out {F[o]}, {time.time() - t0:.0f} s", flush=True)
 
 
-def predict(net, h, o, out, arm):
-    """Overlapping tiles of the training size, blended; for `region` one factor per frame, else one per tile (or none)."""
-    net.eval()
-    x, _ = frames(h, o, arm)
-    n, _, H, W = x.shape
+def blended(net, X, arm):
+    """One frame (1, c, H, W) in overlapping tiles of the training size -> asinh(|V| / SCALE), polarity score, log factor.
+    For `region` one factor per frame, else one per tile (or none)."""
+    H, W = X.shape[2:]
     b = np.hanning(TILE + 2)[1:-1] + 1e-3
     b = torch.from_numpy(np.outer(b, b).astype(np.float32))
     at = [(r, c) for r in sorted({*range(0, H - TILE + 1, TILE // 2), H - TILE}) for c in sorted({*range(0, W - TILE + 1, TILE // 2), W - TILE})]
-    P, S, G = [], [], []
-    with torch.no_grad():
-        for f in range(n):
-            X = torch.from_numpy(x[f:f + 1].astype(np.float32))
-            A, B, D = torch.zeros(H, W), torch.zeros(H, W), torch.zeros(H, W)
-            with torch.autocast("cpu", dtype=torch.bfloat16):
-                g = net.factor(net.pooled(X)) if arm == "region" else None
-                for k in range(0, len(at), 12):
-                    T = torch.cat([X[:, :, r:r + TILE, c:c + TILE] for r, c in at[k:k + 12]]).contiguous(memory_format=torch.channels_last)
-                    z = (net if arm == "plain" else net.unet)(T).float()
-                    if arm == "local":
-                        g = net.factor(net.pooled(T))
-                    p = z[:, 0] if g is None else scaled(z[:, 0], g.expand(len(T)))
-                    for (r, c), q, s in zip(at[k:k + 12], p, z[:, 1]):
-                        A[r:r + TILE, c:c + TILE] += q * b
-                        D[r:r + TILE, c:c + TILE] += s * b
-                        B[r:r + TILE, c:c + TILE] += b
-            P.append((A / B).numpy()), S.append(torch.tanh(D / B / 2).numpy()), G.append(0.0 if g is None else float(g.mean()))
-    np.savez(out / f"{h}.npz", p=np.maximum(C.from_y(np.stack(P)), 0).astype(np.float16), pol=np.stack(S).astype(np.float16), log_factor=np.array(G, np.float32))
+    A, B, D = torch.zeros(H, W), torch.zeros(H, W), torch.zeros(H, W)
+    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16):
+        g = net.factor(net.pooled(X)) if arm == "region" else None
+        for k in range(0, len(at), 12):
+            T = torch.cat([X[:, :, r:r + TILE, c:c + TILE] for r, c in at[k:k + 12]]).contiguous(memory_format=torch.channels_last)
+            z = (net if arm == "plain" else net.unet)(T).float()
+            if arm == "local":
+                g = net.factor(net.pooled(T))
+            p = z[:, 0] if g is None else scaled(z[:, 0], g.expand(len(T)))
+            for (r, c), q, s in zip(at[k:k + 12], p, z[:, 1]):
+                A[r:r + TILE, c:c + TILE] += q * b
+                D[r:r + TILE, c:c + TILE] += s * b
+                B[r:r + TILE, c:c + TILE] += b
+    return (A / B).numpy(), (D / B).numpy(), 0.0 if g is None else float(g.mean())
+
+
+def predict(net, h, o, out, arm):
+    net.eval()
+    x, _ = frames(h, o, arm)
+    P, S, G = zip(*(blended(net, torch.from_numpy(x[f:f + 1].astype(np.float32)), arm) for f in range(len(x))))
+    np.savez(out / f"{h}.npz", p=np.maximum(C.from_y(np.stack(P)), 0).astype(np.float16), pol=np.tanh(np.stack(S) / 2).astype(np.float16), log_factor=np.array(G, np.float32))
 
 
 def tiled(a, o):

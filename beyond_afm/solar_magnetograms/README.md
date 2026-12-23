@@ -343,6 +343,26 @@ windows or their new regions is trained on.
 
     python $S/region_net.py train --arm calcium --tag _var --spread 0.5 --folds 0 1 2 3 4 5 --seed 0      # and 1
 
+## One command (2026-12-23)
+
+    pip install numpy scipy matplotlib astropy scikit-image torch
+    python beyond_afm/solar_magnetograms/predict.py --g before.fits image.fits after.fits --ca calcium.fits --weights predictor_weights.pt --out field.fits
+
+Calibrated Hinode G band and Ca II H images in, a FITS map of |Stokes V| (percent of the continuum) and a picture out. It uses the current
+version, five networks times six folds. The weights (120 MB, too big for the repository) and an example are in the project files,
+`predicted-magnetograms/predictor/`. `python predict.py --help` lists the limits.
+
+Checked on one image of each of the 26 SP test windows, using only the fold that never saw the region:
+
+| input | strength, typical factor off | predicted / measured | within 1.5x | correlation at 1 arcsec |
+|---|---|---|---|---|
+| tested version, same images | 1.33 | 0.98 | 23 | 0.788 |
+| the command: three G band + Ca II H | 1.32 | 0.97 | 23 | 0.788 |
+| **one G band + Ca II H** | 1.56 | 1.19 | 20 | 0.773 |
+| one G band only | 2.27 | 1.40 | 18 | 0.700 |
+
+So give it three G band images, up to about five minutes apart, when they exist. Polarity is not predicted, and the inside of sunspots was never scored.
+
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
 0.29, 6 Dec 2006 0.19, 2 Mar 2007 0.16, 27 Feb 2007 0.12). Part of that may be scattered sunspot light, which is
