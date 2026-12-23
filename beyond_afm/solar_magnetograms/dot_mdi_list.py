@@ -1,6 +1,8 @@
 """Films of the Dutch Open Telescope before Hinode with G band, Ca II H and H-alpha, and the SOHO/MDI magnetogram nearest in time.
 
-    python beyond_afm/solar_magnetograms/dot_mdi_list.py out.json
+    python beyond_afm/solar_magnetograms/dot_mdi_list.py out.json [fresh 2004 2009]
+
+With "fresh": the films that had no part in polarity_fix.py, i.e. folders not named after a region, and all of 2007 on.
 
 Every folder of 1999 to 2006 named after an active region (AR...) that has all three channels. For each: the G band frame
 nearest to a full-disk MDI magnetogram (96 minute series, quality without missing data), at most 50 minutes away. Position on
@@ -19,6 +21,10 @@ JSOC = "http://jsoc.stanford.edu"
 
 
 def ls(p):
+    if not p.count("/FITS/"):  # a folder that is missing or forbidden is no folder; asked once
+        import subprocess
+        b = subprocess.run(["curl", "-sS", "-f", "-m", "40", f"{R.BASE}/{p}"], capture_output=True).stdout
+        return re.findall(r'href="([^"?/][^"]*)"', b.decode("latin1"))
     return [h for h in re.findall(r'href="([^"?/][^"]*)"', D.get(f"{R.BASE}/{p}").decode("latin1"))]
 
 
@@ -55,13 +61,29 @@ def one(p):
     return dict(path=p, day=day, sec=t, gap=gap, g=[g[1] for g in G], ca=ca[1], ha=ha[1], ca_gap=ca[0], ha_gap=ha[0], lat=float(f("HEL_LAT")), lon=float(f("HEL_LON")), mu=float(f("SOL_MU")), scale=float(f("ARCS_PP")), mdi=M[i])
 
 
-if __name__ == "__main__":
+def main(out, years, ar):
+    """ar=True: folders named AR...; False: 2004 to 2006 the other folders, from 2007 on every folder."""
     with ThreadPoolExecutor(4) as x:
-        days = [f"{y}/{d}" for y in range(1999, 2007) for d in ls(f"{y}/")]
-        P = [d + a.strip("/") for d, a in ((d, a) for d, A in zip(days, x.map(ls, days)) for a in A) if a.startswith("AR")]
-        has = lambda p: {h.strip("/") for h in ls(p + "/FITS/")} if "FITS/" in ls(p + "/") else set()  # noqa: E731
-        P = [p for p, h in zip(P, x.map(has, P)) if {"GBand", "CaIIH", "Halpha"} <= h]
-        T = list(x.map(one, P))
-    json.dump(T, open(sys.argv[1], "w"), indent=1)
+        days = [f"{y}/{d}" for y in years for d in ls(f"{y}/")]
+        P = [d + a.strip("/") for d, A in zip(days, x.map(ls, days)) for a in A if a.startswith("AR") == ar or (not ar and d >= "2007")]
+        P = [p for p, h in zip(P, x.map(lambda p: ls(p + "/"), P)) if "FITS/" in h]
+        print(len(days), "days,", len(P), "films", flush=True)
+        P = [p for p, h in zip(P, x.map(lambda p: {k.strip("/") for k in ls(p + "/FITS/")}, P)) if {"GBand", "CaIIH", "Halpha"} <= h]
+        T = list(x.map(safe, P))
+    json.dump(T, open(out, "w"), indent=1)
     for t in T:
-        print(t["path"], t.get("drop") or f"{t['sec'] // 3600:02d}:{t['sec'] % 3600 // 60:02d} gap {t['gap'] / 60:.0f} min lat {t['lat']} lon {t['lon']} mu {t['mu']} scale {t['scale']} quality {t['mdi']['QUALITY']} {t['ha'][:18]} ha gap {t['ha_gap']} ca gap {t['ca_gap']}")
+        print(t["path"], t.get("drop") or f"{t['sec'] // 3600:02d}:{t['sec'] % 3600 // 60:02d} gap {t['gap'] / 60:.0f} min lat {t['lat']} lon {t['lon']} mu {t['mu']} scale {t['scale']} {t['ha'][:24]} ha gap {t['ha_gap']} ca gap {t['ca_gap']}")
+
+
+def safe(p):
+    try:
+        return one(p)
+    except (AttributeError, IndexError, RuntimeError, OSError, ValueError, KeyError) as e:
+        return dict(path=p, drop=f"files not as expected ({type(e).__name__}: {e})")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[2] == "fresh":
+        main(sys.argv[1], range(int(sys.argv[3]), int(sys.argv[4]) + 1), False)
+    else:
+        main(sys.argv[1], range(1999, 2007), True)
