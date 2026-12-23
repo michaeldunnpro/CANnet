@@ -324,6 +324,25 @@ Limits: 11 regions; the current networks learned mostly from SP maps too, which 
     python $S/evaluate.py score --sp --tag _sp_v9 --arms "calcium&calcium_ar_mean" "calcium_ar&calcium_ar4k_mean"
     python $S/image_spacing.py sp_t10988a1      # one hour with its neighbouring images moved further away
 
+## More regions, images further apart (2026-12-23, `calcium_var`): no gain
+
+18 more training windows of 12 regions and quiet days (`SPREAD_RASTERS`, May 2007 to Sep 2009, |V| from SP maps), and in half of
+the training tiles the two neighbouring images are taken from up to 5.5 minutes away (`--spread 0.5`). 2000 steps, two runs. None of the test
+windows or their new regions is trained on.
+
+| | `calcium_ar`, runs 1, 2 | `calcium_var`, runs 1, 2 | current (5 runs) | `calcium_var`, 2 runs | all 7 |
+|---|---|---|---|---|---|
+| 26 SP windows: factor off | 1.36, 1.36 | 1.30, 1.35 | 1.31 | 1.31 | 1.30 |
+| correlation at 1 arcsec | 0.766, 0.768 | 0.773, 0.779 | 0.782 | 0.781 | 0.784 |
+| 22 old hours: factor off | 1.22, 1.23 | 1.25, 1.22 | 1.20 | 1.22 | 1.20 |
+| mean absolute error, percent | 0.168, 0.165 | 0.170, 0.173 | 0.162 | 0.169 | 0.163 |
+
+- Run against run the pattern is slightly better on the SP windows (+0.008, -0.001 to 0.017; +0.011, 0.002 to 0.021), the strength only in one of two runs, and neither on the old hours.
+- Against the current average the two runs are no better in strength and slightly worse in average precision (-0.008, -0.011 to -0.004) and absolute error (+0.008, 0.001 to 0.016). The current version stays.
+- Different trainings make nearly the same mistakes in the same windows (correlation of the log strength errors over the 26 windows 0.94), so more of the same data is unlikely to help.
+
+    python $S/region_net.py train --arm calcium --tag _var --spread 0.5 --folds 0 1 2 3 4 5 --seed 0      # and 1
+
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
 0.29, 6 Dec 2006 0.19, 2 Mar 2007 0.16, 27 Feb 2007 0.12). Part of that may be scattered sunspot light, which is

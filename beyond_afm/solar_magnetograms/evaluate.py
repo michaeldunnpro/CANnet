@@ -163,6 +163,7 @@ def cmd_score(a):
                  *((f"calcium_ar_{k}", f"calcium_{k}") for k in ("s0", "s1", "s2", "mean")),
                  ("calcium&calcium_ar_mean", "calcium_mean"), ("calcium&calcium_ar_mean", "calcium_ar_mean"),
                  ("calcium_ar4k_s0", "calcium_ar_s0"), ("calcium_ar4k_s1", "calcium_ar_s1"), ("calcium_ar4k_mean", "calcium_ar_mean"),
+                 ("calcium_var_s0", "calcium_ar_s0"), ("calcium_var_s1", "calcium_ar_s1"), ("calcium_var_mean", "calcium_ar&calcium_ar4k_mean"), ("calcium_ar&calcium_ar4k&calcium_var_mean", "calcium_ar&calcium_ar4k_mean"),
                  ("calcium_ar4k_mean", "calcium&calcium_ar_mean"), ("calcium&calcium_ar&calcium_ar4k_mean", "calcium&calcium_ar_mean")):
         for c in ("r_px", "r_1", "ap", "top", "dice", "mae"):
             if (c, x) in P and (c, y) in P:
