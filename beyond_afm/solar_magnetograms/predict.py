@@ -9,7 +9,7 @@
   --out  FITS file: |Stokes V| in percent of the continuum intensity on 0.107 arcsec pixels, with solar coordinates in the header;
          extension HAS_CA is 1 where the Ca II H image covers the field. A picture is saved beside it (.png).
 
-Only the STRENGTH is predicted. The polarity (north or south) cannot be read from these images. Expect the strength of a region to be
+Only the STRENGTH is predicted. For the polarity as well see signed.py, which needs an H-alpha image. Expect the strength of a region to be
 off by about 1.3 times (24 of 26 test windows within 1.5 times), and do not trust the inside of sunspots, which was never scored.
 Images binned 2 x 2 on board are brought back to full pixels first. The weights are the current version's five networks times six folds,
 all averaged; `bundle` in this file makes them from the training output.
@@ -129,7 +129,7 @@ def field(g, mu, ca=None, ok=None, weights=WEIGHTS, fold=None):
     return C.from_y(np.mean([np.mean(v, 0) for v in runs.values()], 0))
 
 
-def save(out, p, ok, hg, files, gaps, picture=True):
+def header(hg, files):
     from astropy.io import fits
     h = fits.Header()
     for k in "12":
@@ -140,6 +140,12 @@ def save(out, p, ok, hg, files, gaps, picture=True):
     h["GAUSS"] = (round(C.gauss(), 1), "Mx/cm2 per percent, weak fields only")
     h["COMMENT"] = "PREDICTED |Stokes V|, percent of the continuum. Not a measurement; strength good to about 1.3 times."
     h["COMMENT"] = "Polarity is not predicted. Made from: " + ", ".join(Path(f).name for f in files)
+    return h
+
+
+def save(out, p, ok, hg, files, gaps, picture=True):
+    from astropy.io import fits
+    h = header(hg, files)
     fits.HDUList([fits.PrimaryHDU(p.astype(np.float32), h), fits.ImageHDU(ok.astype(np.uint8), name="HAS_CA")]).writeto(out, overwrite=True)
     if picture:
         import matplotlib
@@ -156,7 +162,8 @@ def save(out, p, ok, hg, files, gaps, picture=True):
         plt.close(fig)
 
 
-def predict(g_files, ca_file=None, weights=WEIGHTS, fold=None):
+def predict(g_files, ca_file=None, weights=WEIGHTS, fold=None, keep=None):
+    """keep: a dict that gets the prepared images (for signed.py)"""
     from round9 import rsun_arcsec
     g, hg, spot, gaps = g_channels(g_files)
     x, y = (hg["CRVAL" + k] + (hg["NAXIS" + k] / 2 + 0.5 - hg["CRPIX" + k]) * hg["CDELT" + k] for k in "12")
@@ -177,6 +184,8 @@ def predict(g_files, ca_file=None, weights=WEIGHTS, fold=None):
             print("note: the Ca II H image could not be lined up clearly with the G band image; check that they show the same place")
     else:
         print("note: no Ca II H image; the strength is less reliable")
+    if keep is not None:
+        keep.update(g=g, ca=ca, mu=mu)
     return field(g, mu, ca, ok, weights, fold), ok, hg, gaps
 
 

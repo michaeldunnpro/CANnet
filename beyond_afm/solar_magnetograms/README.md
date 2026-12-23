@@ -542,3 +542,9 @@ worse in 4: a likely gain, not a proven one. Where both polarities were found in
 
 Caveats: some networks were trained on some of these regions (strength only), and the neighbour rule came from Hinode maps that may include them.
 From 2009 on most views have one G band frame. An air bubble spoils part of the H-alpha image in 2007.
+
+## Images to a signed map in one command (`signed.py`)
+
+`signed.py --g ... --ca ... --ha ...` joins `predict.py` (strength) with the frozen polarity rule and Hale's law. Field of 0.8 % and more within
+5 arcsec of a patch goes with the nearest patch (right for .80 of its flux on the 17 wide views; inside the patches .85). It warns when only one polarity was found.
+Hale's law is carried on to cycle 25 (from 2020), which is untested.

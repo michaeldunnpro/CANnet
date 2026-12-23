@@ -33,6 +33,7 @@ import dot_mdi as X
 import polarity_fix as F
 import polarity_fresh as PF
 import polarity_mc as M
+import signed as SG
 
 G = M.G
 CUT = (212, 265)
@@ -58,14 +59,6 @@ def films():
             days.setdefault(t["day"], t)
         out += sorted(days.values(), key=lambda t: -t["mu"])[:3]
     return out
-
-
-def local(z, s=60):
-    """Brightness and contrast evened out over 10 arcsec: an air bubble in Hinode's H-alpha filter darkens part of the field."""
-    q = np.log(np.clip(np.nan_to_num(z / np.nanmedian(z), nan=1.0), 0.1, 5))
-    q = ndimage.gaussian_filter(q, 2)
-    q = q - ndimage.gaussian_filter(q, s)
-    return np.clip(q / np.sqrt(ndimage.gaussian_filter(q * q, s) + 1e-6), -3, 3)
 
 
 def predicted(g, ca, ok, mu):
@@ -101,20 +94,7 @@ def one(t):
             q = next(h for h in q if h.data is not None)
             h, hh = q.data.astype(np.float32), q.header
         p = predicted(g, ca.astype(np.float32), ok, t["mu"])
-        p = np.where(ok, ndimage.gaussian_filter(p, 1.2), np.nan)
-        s = float(hg["CDELT1"])
-        H, W = (int(n * s / G) for n in g.shape[1:])
-        r, c = (q * G for q in np.mgrid[:H, :W])
-        at = lambda a, px, k=1: ndimage.map_coordinates(a, [(r / px - .5 * (px > s)) / k, (c / px - .5 * (px > s)) / k], order=1, cval=np.nan).astype(np.float32)  # noqa: E731
-        pp, gg = at(p, 2 * s), at(ndimage.gaussian_filter(g[1], 2.4), s)
-        # H-alpha: by the headers, moved later, all films alike (offset)
-        a, b = (q * G / 2 for q in np.mgrid[:2 * H, :2 * W])
-        x, y = (b / s + 1 - hg["CRPIX1"]) * s + hg["CRVAL1"], (a / s + 1 - hg["CRPIX2"]) * s + hg["CRVAL2"]
-        h = ndimage.gaussian_filter(h / np.median(h[h > 0]), 0.8 * 0.16 / hh["CDELT1"] * 0.5)
-        ro, co = (y - hh["CRVAL2"]) / hh["CDELT2"] + hh["CRPIX2"] - 1, (x - hh["CRVAL1"]) / hh["CDELT1"] + hh["CRPIX1"] - 1
-        ha = ndimage.map_coordinates(h, [ro, co], order=1, cval=np.nan).astype(np.float32)
-        k = 2 * s
-        cc = ndimage.map_coordinates(np.where(ok, ca, 1), [(a / k), (b / k)], order=1, mode="nearest").astype(np.float32)
+        pp, gg, cc, ha = SG.grids(p, g[1], ca, ok, hg, h, hh)
         v, fit = X.place(t, pp, X.magnetogram(dict(t, region="-")))
         np.savez_compressed(o, p=pp.astype(np.float16), g=gg.astype(np.float16), ha=ha.astype(np.float16), ca=cc.astype(np.float16), v=v.astype(np.float32), fit=json.dumps(dict(fit, ca_match=z)))
         print(t["name"], f"{time.time() - t0:.0f} s", "Ca %.0f" % z, {k: round(q, 2) for k, q in fit.items()}, "field on %.3f" % (np.abs(v) > 100).mean(), flush=True)
@@ -123,14 +103,8 @@ def one(t):
 
 
 def cross(t):
-    """Correlation of Ca II H and H-alpha against the offset, in units of its own scatter."""
     q = np.load(X.OUT / f"{t['name']}_raw.npz")
-    A, B = (local(q[k].astype(np.float32)) for k in ("ca", "ha"))
-    w = np.outer(np.hanning(A.shape[0]), np.hanning(A.shape[1]))
-    A, B = (A - A.mean()) * w, (B - B.mean()) * w
-    x = np.fft.fftshift(np.fft.irfft2(np.fft.rfft2(A) * np.conj(np.fft.rfft2(B)), A.shape))
-    r, c = (n // 2 for n in A.shape)
-    return (x / x.std())[r - REACH:r + REACH + 1, c - REACH:c + REACH + 1]
+    return SG.correlation(*(q[k].astype(np.float32) for k in ("ca", "ha")), REACH)
 
 
 def offset(T):
