@@ -134,7 +134,7 @@ def place(t, p, mdi):
     d, x0, y0 = float(q["CDELT1"]), float(q["CRPIX1"]) - 1, float(q["CRPIX2"]) - 1
     lat, lon, b0, rs = np.radians(t["lat"]), np.radians(t["lon"]), np.radians(float(q["CRLT_OBS"])), float(q["RSUN_OBS"])
     X, Y = rs * np.cos(lat) * np.sin(lon), rs * (np.sin(lat) * np.cos(b0) - np.cos(lat) * np.cos(lon) * np.sin(b0))
-    assert abs(float(q["CROTA2"]) - 180) < 1, "unexpected orientation"
+    ro = np.radians(float(q["CROTA2"]))  # SOHO flew upside down for months at a time
     m = np.nan_to_num(mdi)
     ok = np.isfinite(p)
     s = 1.2 / G
@@ -146,7 +146,7 @@ def place(t, p, mdi):
         co, si = np.cos(np.radians(th)), np.sin(np.radians(th))
         u, v = xx[::sub, ::sub], yy[::sub, ::sub]
         sx, sy = X + dx + co * u - si * v, Y + dy + si * u + co * v  # solar west and north, arcsec
-        return ndimage.map_coordinates(m, [y0 - sy / d, x0 - sx / d], order=1)
+        return ndimage.map_coordinates(m, [y0 + (np.cos(ro) * sy - np.sin(ro) * sx) / d, x0 + (np.cos(ro) * sx + np.sin(ro) * sy) / d], order=1)
     lim = lambda z: np.sqrt(np.minimum(np.abs(z), 800))  # noqa: E731
     a = (np.sqrt(pw) - np.sqrt(pw)[use].mean()) * use
     P = tilt(t["day"])

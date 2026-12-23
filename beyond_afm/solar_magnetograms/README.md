@@ -451,3 +451,25 @@ signed maps (three regions). Share of the field with the right sign, best-scorin
 - Strength (`strength_physics.py`): a limit on the strongest field, as pressure balance suggests, corrected the predicted
   strength from 1.29x to 1.24x off on the 22 SP test windows with strong field but worsened the older test (16 windows) from
   1.26x to 1.32x. The strongest places measured differ by 1.4 to 1.6x between windows, so there is no constant to lean on.
+
+## The frozen polarity method on 21 new regions (2026-12-23, `dot_mdi_list.py`, `dot_mdi.py`): not good enough yet
+
+Protocol and code were committed (header of `dot_mdi.py`) before any map or score was seen. The Dutch archive has 22 active
+regions of 2004 to 2006 with G band, Ca II H and H-alpha within 50 minutes of a SOHO/MDI magnetogram at mu .7 and up; one was
+dropped (H-alpha only in the line wing). One change after the first pass: MDI maps taken while SOHO flew upside down were
+refused by the code and are now turned; no polarity had been scored by then.
+
+- Strength: the predicted map, lined up by strength alone, matches MDI's unsigned field at r .86 to .97 (median .94; square
+  root of the strengths, about 3 arcsec, spots included, place and tilt fitted). The tilts found are the Sun's.
+- Polarity, share of flux with the right sign (best-scoring of six chains, better overall sign):
+
+| Regions | method | all one polarity | H-alpha turned round | gain over one polarity, 95 % interval |
+|---|---|---|---|---|
+| 6 mixed (20 % or more in the lesser polarity) | .698 | .647 | .626 | +.05 (-.05 to +.17) |
+| 15 nearly one polarity | .969 | .962 | .910 | +.01 (-.01 to +.03) |
+
+  Mixed ones: AR10870 .86 (one polarity .55), 10879 .64 (.53), 10882 .66 (.64), 10900 .75 (.75), 10910 .73 (.73), 10786 .55 (.69).
+- Why (`polarity_why.py`, looked at afterwards): the threads score the measured signs above one polarity in 5 of the 6 mixed
+  regions, but the neighbour rule scores one polarity higher in all of them and outweighs the threads. It counts every patch
+  alike, however weak. So the threads carry the information; the rule around them is wrong. Any repair now needs
+  leave-one-region-out testing, since these regions have been seen.
