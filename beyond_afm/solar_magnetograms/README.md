@@ -406,3 +406,23 @@ Averages of the two runs, regions resampled:
 
 A blue image finds strong places slightly better where there is one and does nothing for the strength. The version in use
 (five `calcium_ar`/`calcium_ar4k` runs) stays. These runs hold out more regions than it does, so compare only the two arms.
+
+## Sunspot regions on the Dutch telescope (2026-12-23, `dot_regions.py`)
+
+Same networks, unchanged. The sharpness filter now comes from the calm patches only, against Hinode images at the same
+distance from the disk centre. Images and maps were lined up on visible light; the angles found (-22.0, -22.1, 20.0, 25.9,
+26.0) are the tilt of the Sun on those days. Everything outside spots; correlation of asinh |V|.
+
+| Day, region | slit to nearest frame | r, 0.5" | r, 1" | r, 2.4" | strongest 5 % of the prediction / measured there | total | Ca II H alone, r at 1" |
+|---|---|---|---|---|---|---|---|
+| 12 May 2007, AR 10955 | under 1 min | .909 | .937 | .967 | 1.20 | 1.21 | .783 |
+| 13 May 2007, AR 10955 | 5 to 24 min | .877 | .915 | .960 | 1.18 | 1.20 | .767 |
+| 27 Aug 2007, AR 10969 | 19 to 39 min | .749 | .805 | .899 | 1.32 | 1.02 | .594 |
+| 15 Oct 2008 | 18 to 39 min | .821 | .867 | .928 | 1.20 | 1.16 | .691 |
+| 15 Oct 2007, quiet (check of the new filter) | under 1 min | .793 | .854 | .922 | 1.01 | 1.24 | .513 |
+
+AR 10955 is in the networks' training one and two days later (other images, not these); the last two regions are not. On the
+days with a gap part of the disagreement is the field's own change, and the size of that part was not measured. All four regions
+lie within 30 degrees of the disk centre (mu .87 and up). Without the filter r at 1" falls by .01 to .03 in the regions and
+.09 in the quiet Sun, and the total rises to 1.3 to 1.6. Dropped before any prediction: 4 Nov 2008 (the telescopes looked at
+different places) and 20 Sep 2010 (no clear match on visible light).
