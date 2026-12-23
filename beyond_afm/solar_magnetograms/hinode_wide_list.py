@@ -24,6 +24,7 @@ import more_hours as MH
 from dot_mdi_list import mdi
 from round9 import rsun_arcsec
 
+LEAST = 200  # arcsec; 100 with "narrow", the views left out here (polarity_refine.py)
 VSO = "https://sdac.virtualsolar.org/cgi/vsoi"
 WAVES = dict(ha=(6562, 6564), ca=(3960, 3970), g=(4300, 4310))
 BODY = ('<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v="http://virtualsolar.org/VSO/VSOi">'
@@ -95,7 +96,7 @@ def pick(day, o):
         try:
             wide = lambda h: h["NAXIS1"] * h["CDELT1"]  # noqa: E731
             hg = MH._hdr(u(G[i][1]))
-            if wide(hg) < 200:
+            if wide(hg) < LEAST:
                 continue
             hc, hh = (MH._hdr(u(f)) for f in (ca, ha))
             x, y = (hg["CRVAL" + k] + (hg["NAXIS" + k] / 2 + .5 - hg["CRPIX" + k]) * hg["CDELT" + k] for k in "12")
@@ -110,7 +111,7 @@ def pick(day, o):
         except (KeyError, TypeError, RuntimeError, OSError, ValueError) as e:
             print(day, "header:", type(e).__name__, e, flush=True)
             continue
-        t["keep"] = bool(min(t["g_wide"], t["ca_wide"], t["ha_wide"]) >= 200 and mu >= 0.7 and abs(off) <= 360)
+        t["keep"] = bool(min(t["g_wide"], t["ca_wide"], t["ha_wide"]) >= LEAST and mu >= 0.7 and abs(off) <= 360)
         print(day, f"{s // 3600:02d}:{s % 3600 // 60:02d}", "keep" if t["keep"] else "-", {k: round(t[k]) for k in ("x", "y", "lat", "g_wide", "ca_wide", "ha_wide", "ha_high", "ha_off", "gap")}, round(mu, 2), flush=True)
         out.append(t)
     return out
@@ -119,6 +120,8 @@ def pick(day, o):
 def main():
     if sys.argv[1] == "catalogue":
         return catalogue(sys.argv[2])
+    global LEAST
+    LEAST = 100 if "narrow" in sys.argv else LEAST
     extra_hours.patient(MH)
     R = pickle.load(open(sys.argv[2], "rb"))
     out = []
