@@ -1,6 +1,6 @@
 """Refined physics for the polarity: filaments as borders, balance of plus and minus, sheared threads left out (23 Dec 2026).
 
-    python beyond_afm/solar_magnetograms/polarity_refine.py pool [part parts] | choose | fresh_maps | fresh
+    python beyond_afm/solar_magnetograms/polarity_refine.py pool [part parts] | energies | choose | fresh_maps | fresh
 
 Why: in the views where the old rule finds one polarity only, two lie side by side, with a dark filament between them, and the threads along
 that border run beside it instead of across, which no field of one twist can give; the true signs then score worse than one polarity.
@@ -10,8 +10,11 @@ What is added to the score of a sign pattern (all three are pair terms, so the s
   balance    the plus and minus of a whole region are alike. Penalty  cb * N * A * (net / unsigned flux of the view)^2, N the thread
              evidence, A the view's area in units of 220 x 110 arcsec: a small view may well show one side only
   shear      threads within d arcsec of a filament are left out (d = 0 or 8)
+  c          how dark a ridge must be to count as a filament, .6 (few) or .4 (more; added after the pool showed .6 finds none in most views,
+             before any scoring)
 Seen before this was written: that MDI's net / unsigned field on such filaments is .46 against .81 elsewhere (37 mixed films).
-Test       all 74 films of 38 regions so far had been seen, so: pool of sign patterns from 6 settings, 2 chains each; every setting of the grid picks
+Test       all 74 films of 38 regions so far had been seen, so: pool of sign patterns from 6 settings, 2 chains each, and the 6 chains
+           of the old rule run earlier; every setting of the grid picks
            its best-scoring pattern per film; for each region the setting with the best mean share on all OTHER regions (films averaged in regions).
            Compared with the old rule picking from the same pool, regions alike, 95 % interval by resampling regions
 Fresh      Hinode views 110 arcsec wide at places not used so far (hinode_wide_list.py ... narrow), run ONCE with the one setting that is
@@ -31,8 +34,8 @@ import polarity_fix as F
 import polarity_mc as M
 
 G = M.G
-GRID = [(r, cb, cf, d) for r in (.05, .1, .2, .35) for cb in (0, .05, .1, .2, .4) for cf in (0, .5, 1, 2, 4) for d in (0, 8)]
-OLD = (.2, 0, 0, 0)
+GRID = sorted({(r, cb, cf, d, c if cf or d else .6) for r in (.05, .1, .2, .35) for cb in (0, .05, .1, .2, .4) for cf in (0, .5, 1, 2, 4) for d in (0, 8) for c in (.4, .6)})
+OLD = (.2, 0, 0, 0, .6)
 RUN = [(.2, 0, 0, 0), (.1, .1, 1, 8), (.1, .4, 4, 8), (.2, .2, 2, 0), (.05, .2, 4, 8), (.35, .4, 2, 8)]
 POINTS = 2500
 
@@ -59,11 +62,11 @@ def filaments(ha, g, s=1.6, cut=0.6, long=20):
 
 
 class Refined(M.Problem):
-    def __init__(self, p, g, ha, d=0):
+    def __init__(self, p, g, ha, d=0, cut=.6):
         """d: arcsec around filaments whose threads are left out"""
         H, W = p.shape
         g = np.where(np.isfinite(g), g, np.nanmedian(g)) / np.nanmedian(g)
-        self.fil = filaments(ha, g)
+        self.fil = filaments(ha, g, cut=cut)
         inside = None if d == 0 or not self.fil.any() else ndimage.distance_transform_edt(~self.fil) * G > d
         super().__init__(p, ha, X.J, inside=inside, spot=ndimage.gaussian_filter(g, 2) < 0.8)
         n = self.w.size
@@ -97,10 +100,10 @@ class Refined(M.Problem):
         return self
 
 
-def load(name, d=0):
+def load(name, d=0, cut=.6):
     q = np.load(X.OUT / f"{name}.npz")
     p, ha, v, g = (q[k].astype(np.float32) for k in ("p", "ha", "v", "g"))
-    k = Refined(p, g, ha, d)
+    k = Refined(p, g, ha, d, cut)
     x = np.array(ndimage.sum(np.where(np.isfinite(p), v, 0), k.L, np.arange(1, k.n + 1)))
     k.true, k.net = np.where(x < 0, -1.0, 1.0), np.abs(x)
     return k
@@ -151,21 +154,82 @@ def pool(nr):
     print(name, k0.n, "filament %.4f" % k0.fil.mean(), "one %.2f" % rows[0]["one"], "in pool, best %.2f" % max(r["right"] for r in rows), flush=True)
 
 
+def energies(nr):
+    from threadpoolctl import threadpool_limits
+    warnings.filterwarnings("ignore")
+    name, region = nr
+    S = list(pd.read_csv(X.OUT / f"{name}_pool.csv", dtype=dict(signs=str)).signs)
+    for f in ("fix_final", "fresh_final", "wide_final"):
+        q = pd.read_csv(X.OUT / f"{f}.csv", dtype=dict(signs=str))
+        S += list(q.signs[(q.name == name) & (q.variant == "mended")])
+    S = [np.array([1.0 if c == "+" else -1.0 for c in s]) for s in dict.fromkeys(S)]
+    with threadpool_limits(1):
+        k = {v: load(name, *v) for v in ((0, .6), (8, .6), (8, .4))}
+        a, b = k[0, .6], k[8, .4]
+        o = [dict(name=name, region=region, pattern=i, right=M.share(a.net, a.true, s)[0], one=M.share(a.net, a.true, S[0])[0], th0=threads(a, s), th6=threads(k[8, .6], s), th4=threads(b, s),
+                  eJ=.5 * s @ a.KJ @ s, eB=.5 * s @ a.KB @ s, eF6=.5 * s @ a.KF @ s, eF4=.5 * s @ b.KF @ s, fil6=float(a.fil.mean()), fil4=float(b.fil.mean()), n=a.n, N=a.N,
+                  small=min(a.flux[s > 0].sum(), a.flux[s < 0].sum()) / a.flux.sum(), signs="".join("+" if q > 0 else "-" for q in s)) for i, s in enumerate(S)]
+    return o
+
+
 def main(a):
+    if a[0] == "energies":
+        with get_context("spawn").Pool(4) as p:
+            pd.DataFrame(sum(p.map(energies, known(), chunksize=1), [])).to_csv(X.OUT / "refine_pool.csv", index=False)
     if a[0] == "pool":
         with get_context("spawn").Pool(4) as p:
             p.map(pool, known(), chunksize=1)
+    if a[0] == "fresh_maps":
+        with get_context("spawn").Pool(3) as p:
+            p.map(fresh_map, fresh_films(), chunksize=1)
     if a[0] == "choose":
         choose()
 
 
+def fresh_films():
+    """Places that no test has used: per place the two days closest to the disk centre, per day the moment closest to a magnetogram."""
+    import hinode_wide as HW
+    import polarity_fresh as PF
+    near = lambda t, u: PF.near((t["day"], t["lat"], t["lon"]), (u["day"], u["lat"], u["lon"]))  # noqa: E731
+    used = [t for t in json.loads((X.DATA / "dot_mdi.json").read_text()) if "lat" in t] + PF.films() + HW.films()
+    L = [t for t in json.loads((X.DATA / "hinode_narrow.json").read_text()) if min(t["g_wide"], t["ca_wide"], t["ha_wide"]) >= 100 and t["mu"] >= .7 and abs(t["ha_off"]) <= 360]
+    L = [t for t in L if not any(near(t, u) for u in used) and not any(PF.near((t["day"], t["lat"], t["lon"]), u) for u in PF.USED)]
+    P = []
+    for t in L:
+        k = next((p for p in P if any(near(t, u) for u in p)), None)
+        if k is None:
+            P.append(k := [])
+        k.append(t)
+    out = []
+    for i, p in enumerate(P):
+        days = {}
+        for t in sorted(p, key=lambda t: t["gap"]):
+            days.setdefault(t["day"], dict(t, region=f"fresh{i}", name=f"R{t['day']}_{i}", tilt=0.0))
+        out += sorted(days.values(), key=lambda t: -t["mu"])[:2]
+    return out
+
+
+def fresh_map(t):
+    import hinode_wide as HW
+    import signed as SG
+    HW.one(t)
+    f = X.OUT / f"{t['name']}_raw.npz"
+    if f.exists():
+        q = dict(np.load(f))
+        ha, clear = SG.halpha_shift(q.pop("ca").astype(np.float32), q["ha"].astype(np.float32))
+        q["ha"] = ha.astype(np.float16)
+        np.savez_compressed(X.OUT / f"{t['name']}.npz", **q)
+        print(t["name"], "H-alpha clear" if clear else "H-alpha at its usual offset", flush=True)
+
+
 def table():
-    return pd.concat([pd.read_csv(X.OUT / f"{n}_pool.csv", dtype=dict(signs=str)) for n, _ in known()])
+    return pd.read_csv(X.OUT / "refine_pool.csv", dtype=dict(signs=str))
 
 
 def picked(T, g):
-    r, cb, cf, d = g
-    e = (T.th8 if d else T.th0) + r * T.eJ + cb * T.eB + cf * T.eF
+    r, cb, cf, d, c = g
+    c = "4" if c == .4 else "6"
+    e = (T["th" + c] if d else T.th0) + r * T.eJ + cb * T.eB + cf * T["eF" + c]
     return T.assign(e=e).sort_values("e").groupby("name").tail(1).set_index("name")
 
 
@@ -174,15 +238,13 @@ def choose():
     P = {g: picked(T, g) for g in GRID}
     R = pd.DataFrame({g: q.groupby("region").right.mean() for g, q in P.items()})
     print(R.mean().sort_values().tail(12).round(3).to_string(), "\nold rule %.3f" % R[OLD].mean())
-    for i, lab in enumerate(("neighbours", "balance", "filaments", "shear")):
+    for i, lab in enumerate(("neighbours", "balance", "filaments", "shear", "dark")):
         print(lab, {v: round(float(R.mean()[[g for g in GRID if g[i] == v]].mean()), 3) for v in sorted({g[i] for g in GRID})})
     C = {r: R.drop(index=r).mean().idxmax() for r in R.index}
     print("chosen", pd.Series([str(v) for v in C.values()]).value_counts().to_dict())
     N = pd.concat([P[g][P[g].region == r] for r, g in C.items()])
     O = P[OLD].loc[N.index]
     print(pd.DataFrame(dict(region=N.region, one=N.one, old=O.right, new=N.right)).assign(d=N.right - O.right).query("abs(d) > .03").round(2).to_string())
-    small = pd.concat([O.signs.apply(lambda s: s.count("+") / len(s))], axis=1)
-    del small
     for lab, k in (("all", N.one > 0), ("mixed", N.one <= .8), ("nearly one polarity", N.one > .8), ("wide views", N.index.str.startswith("W")), ("old rule finds one polarity in a mixed view", (N.one <= .8) & (O.right <= O.one + .02))):
         print(lab, "one %.3f old %.3f new %.3f" % tuple(q[k].groupby(N.region[k]).mean().mean() for q in (N.one, O.right, N.right)))
         F.report((N.right - O.right)[k], N.region[k], "   new minus old")
