@@ -86,7 +86,7 @@ def absolute(t, k, s):
     n = np.arange(1, k.n + 1)
     from scipy import ndimage
     y, x = np.array(ndimage.center_of_mass(k.L > 0, k.L, n)).T * M.G
-    th = np.radians(-X.tilt(t["day"]))
+    th = np.radians(-t.get("tilt", X.tilt(t["day"])))
     west = np.cos(th) * x - np.sin(th) * y
     f = np.array([k.flux[s == g].sum() for g in (1, -1)]) / k.flux.sum()
     if f.min() < 0.1:

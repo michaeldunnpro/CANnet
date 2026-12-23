@@ -184,7 +184,7 @@ def place(t, p, mdi):
         return ndimage.map_coordinates(m, [y0 + (np.cos(ro) * sy - np.sin(ro) * sx) / d, x0 + (np.cos(ro) * sx + np.sin(ro) * sy) / d], order=1)
     lim = lambda z: np.sqrt(np.minimum(np.abs(z), 800))  # noqa: E731
     a = (np.sqrt(pw) - np.sqrt(pw)[use].mean()) * use
-    P = tilt(t["day"])
+    P = t.get("tilt", tilt(t["day"]))
     best, allz = (-1,), []
     for sg in (1, -1):  # the sense of the tilt is told by the match
         for th in sg * P + np.arange(-3, 3.1, 1.5):
