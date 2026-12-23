@@ -182,6 +182,8 @@ def main(a):
     if a[0] == "fresh_maps":
         with get_context("spawn").Pool(3) as p:
             p.map(fresh_map, fresh_films(), chunksize=1)
+    if a[0] == "fresh":
+        fresh()
     if a[0] == "choose":
         choose()
 
@@ -220,6 +222,58 @@ def fresh_map(t):
         q["ha"] = ha.astype(np.float16)
         np.savez_compressed(X.OUT / f"{t['name']}.npz", **q)
         print(t["name"], "H-alpha clear" if clear else "H-alpha at its usual offset", flush=True)
+
+
+BEST = (.35, .1, .5, 8, .6)  # best on all 41 regions; fixed before the fresh places were run
+
+
+def starts(k0, k8, seeds=2, sweeps=150):
+    """Sign patterns to choose from: chains under six settings, and one polarity."""
+    S = [np.ones(k0.n)]
+    for j, (r, cb, cf, d) in enumerate(RUN):
+        k = k8 if d else k0
+        k.set(r, cb, cf)
+        S += [k.run(np.random.default_rng(500 + 10 * j + i), sweeps=sweeps)[0][1] for i in range(seeds)]
+    return S
+
+
+def score(k0, k8, s, g=BEST):
+    r, cb, cf, d, _ = g
+    return threads(k8 if d else k0, s) + .5 * s @ (r * k0.KJ + cb * k0.KB + cf * k0.KF) @ s
+
+
+def fresh_one(t):
+    from threadpoolctl import threadpool_limits
+    import polarity_fresh as PF
+    warnings.filterwarnings("ignore")
+    n = t["name"]
+    with threadpool_limits(1):
+        old = pd.DataFrame(F.final((n, t["region"], .5, .2)))
+        old = old[old.variant == "mended"]
+        O = [np.array([1. if c == "+" else -1. for c in s]) for s in old.signs]
+        o = O[int(np.argmax(old.logp.values))]
+        a, b = load(n), load(n, 8)
+        S = starts(a, b) + O
+        s = max(S, key=lambda q: score(a, b, q))
+        r = lambda q: M.share(a.net, a.true, q)[0]  # noqa: E731
+        side = lambda q: float((a.net * (PF.absolute(t, a, q)[0] == a.true)).sum() / a.net.sum())  # noqa: E731
+        small = lambda q: float(min(a.flux[q > 0].sum(), a.flux[q < 0].sum()) / a.flux.sum())  # noqa: E731
+        return dict(name=n, region=t["region"], n=a.n, one=r(np.ones(a.n)), old=r(o), new=r(s), old_small=small(o), new_small=small(s), old_side=side(o), new_side=side(s), signs="".join("+" if q > 0 else "-" for q in s))
+
+
+def fresh():
+    import polarity_fresh as PF
+    T = [t for t in fresh_films() if PF.kept(t)]
+    print(len(T), "films kept", flush=True)
+    with get_context("spawn").Pool(4) as p:
+        D = pd.DataFrame(p.map(fresh_one, T, chunksize=1)).set_index("name")
+    D.to_csv(X.OUT / "refine_fresh.csv")
+    print(D.drop(columns="signs").round(2).to_string())
+    print(D.groupby("region")[["one", "old", "new", "old_side", "new_side"]].mean().round(3).to_string())
+    print(D.groupby("region")[["one", "old", "new", "old_side", "new_side"]].mean().mean().round(3).to_dict())
+    F.report(D.new - D.old, D.region, "new minus old")
+    F.report(D.new - D.one, D.region, "new minus one polarity")
+    F.report(D.new_side - D.old_side, D.region, "plus and minus, new minus old")
 
 
 def table():
