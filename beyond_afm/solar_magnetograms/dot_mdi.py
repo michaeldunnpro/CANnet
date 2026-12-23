@@ -131,8 +131,8 @@ def match(a, b, reach, f):
 
 
 def tilt(day):
-    from astropy.time import Time
-    jd = Time(f"{day[:4]}-{day[4:6]}-{day[6:]}T10:00:00").jd  # Meeus, chapter 29
+    from datetime import date
+    jd = date(int(day[:4]), int(day[4:6]), int(day[6:])).toordinal() + 1721424.5 + 10 / 24  # 10 UT; Meeus, chapter 29
     T = (jd - 2451545) / 36525
     L0, m = 280.46646 + 36000.76983 * T, np.radians(357.52911 + 35999.05029 * T)
     lam = np.radians(L0 + 1.914602 * np.sin(m) + 0.019993 * np.sin(2 * m))

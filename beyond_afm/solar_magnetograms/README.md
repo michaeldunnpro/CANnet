@@ -493,3 +493,33 @@ other regions (nearly always g .5, r .2), then run afresh. Best-scoring of six c
 - Limits: the idea for the new rule came from looking at these regions, only the settings were chosen on others; seven mixed
   regions; the overall sign is still not known from images.
 - To use: `polarity_fix.rule(problem, .5, .2)`, six chains, best score.
+
+## Untouched places, and which side is plus (`polarity_fresh.py`)
+
+Rule and test were committed before any score. Of the Dutch telescope films with G band, calcium and H-alpha from 2004
+to 2009 (plus four from 2010) that had played no part, 10 films of 9 places held enough field and matched SOHO.
+
+**Frozen mended rule.** Share of the flux with the right sign (after the better overall sign), regions weighted alike:
+
+| | found | all one polarity | image turned round |
+|---|---|---|---|
+| mixed, 7 films, 6 places | .779 | .634 | .699 |
+| nearly one polarity, 3 films, 3 places | .988 | .972 | .778 |
+
+Mixed places: +.146 [+.047, +.256] over one polarity, better in 6 of 6. Over the turned image only +.080 [-.041, +.211]:
+on these places alone it is not shown that the threads, rather than the neighbour rule, bring the gain.
+Three of the seven films are poor (.60 to .64), with 11 and 23 Aug 2007 hardly above one polarity.
+
+**Hale's law for plus and minus.** The western polarity is plus in the north and minus in the south in cycle 23, reversed
+in cycle 24. Share with the right absolute sign, regions weighted alike:
+
+| films | regions | share right | best possible | all called leading | side right |
+|---|---|---|---|---|---|
+| both polarities found, new | 6 | .824 | .824 | .578 | 6 of 6 |
+| both polarities found, earlier | 10 | .793 | .883 | .646 | 8 of 10 |
+| both polarities found, all | 16 | .805 | .861 | .620 | 14 of 16 |
+| one polarity found, all | 21 | .634 | .915 | .635 | 13 of 21 |
+
+So it works where both polarities are found and is close to a coin toss where only one is: one polarity in the film can
+be either half of a region. A film can move a region between the rows, so regions can appear in both.
+Two of the six new places are right by a small margin (.60, .61). The earlier regions had been seen when the rule was written.
