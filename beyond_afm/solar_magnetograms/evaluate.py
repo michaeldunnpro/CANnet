@@ -128,7 +128,9 @@ def ci(x, n=4000):
 
 
 def cmd_score(a):
-    jobs = C.sp_tests() if a.sp else C.extra_tests() if a.extra else [(h, o) for o, f in enumerate(C.folds()) for h in f]
+    if a.blue:
+        from region_net import blue_tests
+    jobs = blue_tests() if a.blue else C.sp_tests() if a.sp else C.extra_tests() if a.extra else [(h, o) for o, f in enumerate(C.folds()) for h in f]
     with Pool(a.jobs) as p:
         R = p.map(one, [(h, o, a.arms, a.raw) for h, o in jobs], chunksize=1)
     T = pd.DataFrame([r for q in R for r in q])
@@ -164,6 +166,7 @@ def cmd_score(a):
                  ("calcium&calcium_ar_mean", "calcium_mean"), ("calcium&calcium_ar_mean", "calcium_ar_mean"),
                  ("calcium_ar4k_s0", "calcium_ar_s0"), ("calcium_ar4k_s1", "calcium_ar_s1"), ("calcium_ar4k_mean", "calcium_ar_mean"),
                  ("calcium_var_s0", "calcium_ar_s0"), ("calcium_var_s1", "calcium_ar_s1"), ("calcium_var_mean", "calcium_ar&calcium_ar4k_mean"), ("calcium_ar&calcium_ar4k&calcium_var_mean", "calcium_ar&calcium_ar4k_mean"),
+                 ("blue_b_s0", "calcium_b_s0"), ("blue_b_s1", "calcium_b_s1"), ("blue_b_mean", "calcium_b_mean"),
                  ("calcium_ar4k_mean", "calcium&calcium_ar_mean"), ("calcium&calcium_ar&calcium_ar4k_mean", "calcium&calcium_ar_mean")):
         for c in ("r_px", "r_1", "ap", "top", "dice", "mae"):
             if (c, x) in P and (c, y) in P:
@@ -196,6 +199,7 @@ def main():
     p.add_argument("--raw", action="store_true", help="score against V as read from the files, before calibrate.py (the first pass)")
     p.add_argument("--extra", action="store_true", help="score on the extra hours of held-out regions instead (nets.py --predict-extra)")
     p.add_argument("--sp", action="store_true", help="score on the hours tested against SP maps instead (region_net.py sp-test)")
+    p.add_argument("--blue", action="store_true", help="score on the hours with a blue continuum, each region held out (region_net.py train --hold-blue)")
     p.add_argument("--tag", default="", help="added to the names of the score files")
     a = p.parse_args()
     {"bright": cmd_bright, "score": cmd_score, "gain": cmd_gain}[a.cmd](a)

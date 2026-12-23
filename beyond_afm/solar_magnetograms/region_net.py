@@ -8,6 +8,7 @@ strength of a tile's strongest 5 % is right.
     --arm region   the factor comes from 6 tiles anywhere in the frame (training), from the whole frame (prediction)
     --arm calcium  no factor; the U-Net also gets the Ca II H image of calcium.py (hours without one: an empty channel)
     --arm calmean  as calcium, plus the mean of up to five Ca II H images within 3 minutes (calcium.py more, average)
+    --arm blue     as calcium, plus the blue continuum of blue.py where there is one
     --arm local    the twin: same network, same losses, but the factor comes from the tile itself
 
     python beyond_afm/solar_magnetograms/region_net.py train --arm region --folds 0 1 2 3 4 5 --seed 0
@@ -39,7 +40,7 @@ CAP = 0.8         # factors of 0.45 to 2.2, a bit more than the hours are off by
 PULL = 0.05       # pulls the log factor to 0, or it runs to the cap while the map makes up for it
 STRENGTH_W = 0.1  # weight of the summed-strength loss
 JITTER = 0.05     # contrast changes shared by all tiles of a frame; nets.py uses 0.85 to 1.2, which would hide the scene's contrast
-CALCIUM = ("calcium", "calmean")
+CALCIUM = ("calcium", "calmean", "blue")
 MAX_APART = 330.0  # s
 
 
@@ -65,6 +66,27 @@ class RegionNet(nn.Module):
         return CAP * torch.tanh(g / CAP)
 
 
+def blue(h):
+    """(n, 2, H, W): contrast of the blue continuum in the unit of the G band channels, and where there is one; None without any (blue.py)."""
+    f = HERE.parent / "data" / "blue" / f"{h}.npz"
+    if not f.exists():
+        return None
+    z = np.load(f)
+    if not z["ok"].any():
+        return None
+    return np.stack([np.where(z["ok"], (z["blue"].astype(np.float32) - 1) * 5, 0), z["ok"]], 1).astype(np.float16)
+
+
+def blue_tests():
+    """[(hour, fold)] of the training-only hours with a blue continuum, each region held out by one fold: with train --hold-blue
+    their nets never see it. More regions to compare on than the SP test has."""
+    fold = {C.meta(h)["group"]: o for o, f in enumerate(C.folds()) for h in f}
+    hs = [h for h in C.extra_hours() if blue(h) is not None]
+    new = sorted({C.meta(h)["group"] for h in hs} - set(fold))
+    fold.update({g: i % C.N_FOLDS for i, g in enumerate(new)})
+    return [(h, fold[C.meta(h)["group"]]) for h in hs]
+
+
 def frames(h, o, arm):
     """load_hour; for `calcium` two more channels: log of the Ca II H brightness, and where there is one."""
     x, d = load_hour(h, "unet", o)
@@ -78,6 +100,9 @@ def frames(h, o, arm):
         c[:, 0] = np.where(z["ok"], 2 * np.log(np.clip(z["ca"].astype(np.float32), 0.2, 10)), 0)
     if arm == "calcium":
         return np.concatenate([x, c, k], 1), d
+    if arm == "blue":
+        b = blue(h)
+        return np.concatenate([x, c, k, np.zeros((len(x), 2, *x.shape[2:]), np.float16) if b is None else b], 1), d
     m = c.copy()  # one image only: that one
     f = f.with_name(f"{h}_mean.npz")
     if f.exists():
@@ -122,22 +147,34 @@ def spread_out(q, x, f, t, sl, rng):
             q[ch] = x[rng.choice(at)][(slice(4, 8), *sl)]
 
 
+def has_tile(h):
+    """Whether any place of the hour's frames has a measured field under more than 60 % of a tile."""
+    from scipy import ndimage
+    with np.load(C.PAIRS / f"{h}.npz") as z:
+        ok = z["ok"]
+    q = TILE // 2
+    return any((ndimage.uniform_filter(k.astype(np.float32), TILE, mode="constant")[q:-q, q:-q] > 0.61).any() for k in ok)
+
+
 def train(a, o):
     torch.set_num_threads(1)
     torch.manual_seed(a.seed)
     rng = np.random.default_rng(a.seed)
     F = C.folds()
-    out_g = {C.meta(h)["group"] for h in F[o]}
+    out_g = {C.meta(h)["group"] for h in F[o]} | ({C.meta(h)["group"] for h, f in blue_tests() if f == o} if a.hold_blue else set())
     tr = [h for j, f in enumerate(F) if j != o for h in f] + [h for h in C.extra_hours() if C.meta(h)["group"] not in out_g]
+    tr = [h for h in tr if has_tile(h)]
     grp = [C.meta(h)["group"] for h in tr]
     w = np.array([1 / (len(set(grp)) * grp.count(g)) for g in grp])
-    data = []
+    data, more = [], []
+    rng_blue = np.random.default_rng(a.seed + 1000)  # its own, so that `calcium` and `blue` see the same tiles in the same order
     for h in tr:
-        x, d = frames_shared(h, o, a.arm)
+        x, d = frames_shared(h, o, "calcium" if a.arm == "blue" else a.arm)
+        more.append(blue(h) if a.arm == "blue" else None)
         cum = [np.pad(ok.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for ok in d["ok"]]
         cov = [c[TILE:, TILE:] - c[:-TILE, TILE:] - c[TILE:, :-TILE] + c[:-TILE, :-TILE] for c in cum]
         data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE).astype(np.int16) for c in cov], d["spot"], times(h) if a.spread else None))
-    net = RegionNet(data[0][0].shape[1], a.base, a.seed).to(memory_format=torch.channels_last)
+    net = RegionNet(data[0][0].shape[1] + 2 * (a.arm == "blue"), a.base, a.seed).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW([dict(params=net.unet.parameters()), dict(params=[q for m in (net.look, net.even, net.gain) for q in m.parameters()])], 1e-3, weight_decay=1e-3)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, [2e-3, 2e-3 * a.look_lr], total_steps=a.steps, pct_start=0.15)
     t0, log = time.time(), []
@@ -153,6 +190,7 @@ def train(a, o):
             k = rng.uniform(1 - JITTER, 1 + JITTER)
             apart = a.spread and rng.random() < a.spread
             blind = a.arm in CALCIUM and rng.random() < 0.15  # must also work without Ca II H
+            no_blue = more[i] is None or rng_blue.random() < 0.15  # and without the blue continuum
 
             def cut(r, c):
                 q = x[f][:, r:r + TILE, c:c + TILE].astype(np.float32)
@@ -161,6 +199,10 @@ def train(a, o):
                 q[:12] *= k
                 if blind:
                     q[14:] = 0
+                if a.arm == "blue":
+                    b = np.zeros((2, TILE, TILE), np.float32) if no_blue else more[i][f][:, r:r + TILE, c:c + TILE].astype(np.float32)
+                    b[0] *= k
+                    q = np.concatenate([q, b])
                 return q
             sl = (slice(r, r + TILE), slice(c, c + TILE))
             X.append(cut(r, c)), V.append(v[f][sl].astype(np.float32)), M.append(ok[f][sl]), S.append(~spot[sl])
@@ -204,7 +246,8 @@ def train(a, o):
     out = C.OUT / f"{a.arm}{a.tag}_s{a.seed}"
     out.mkdir(parents=True, exist_ok=True)
     torch.save(dict(config=net.config, state_dict=net.state_dict(), held_out=F[o], arm=a.arm), out / f"fold{o}.pt")
-    for h in F[o] + [h for h, f in C.extra_tests() if f == o]:
+    also = blue_tests() if a.hold_blue else []
+    for h in dict.fromkeys(F[o] + [h for h, f in C.extra_tests() + also if f == o]):
         predict(net, h, o, out, a.arm)
     print(f"{a.arm} fold {o}: done, held out {F[o]}, {time.time() - t0:.0f} s", flush=True)
 
@@ -297,6 +340,7 @@ def main():
     p.add_argument("--base", type=int, default=16)
     p.add_argument("--every", type=int, default=250)
     p.add_argument("--tag", default="")
+    p.add_argument("--hold-blue", action="store_true", help="also hold out the regions of the hours with a blue continuum (blue_tests)")
     p.add_argument("--strength-w", type=float, default=STRENGTH_W)
     p.add_argument("--look-lr", type=float, default=1.0, help="learning rate of the factor branch, relative")
     p.add_argument("--spread", type=float, default=0.0, help="share of tiles whose neighbouring images are taken further away in time")

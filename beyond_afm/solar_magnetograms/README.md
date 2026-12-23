@@ -367,3 +367,23 @@ Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
 0.29, 6 Dec 2006 0.19, 2 Mar 2007 0.16, 27 Feb 2007 0.12). Part of that may be scattered sunspot light, which is
 why the background was subtracted.
+
+## Another telescope: the Dutch Open Telescope (2026-12-23, `dot.py`)
+
+The Dutch Open Telescope (45 cm, La Palma) filmed the Sun in the G band and Ca II H every 20 to 30 s and never had a
+polarimeter. On 15 October 2007 it watched quiet Sun at disk centre for 80 minutes while Hinode mapped the same place twice.
+The networks were not retrained. Each Dutch image gets one filter that brings its power spectrum to that of Hinode's quiet
+Sun; no magnetic data go into that. The film was lined up with the Hinode maps on the granulation (rotated by 26 degrees).
+
+| Hinode map | r, pixel | r, 1" | r, 2.4" | strongest 5 %, predicted / measured | total |
+|---|---|---|---|---|---|
+| 09:05 | .731 | .851 | .920 | .85 | 1.18 |
+| 09:15 | .740 | .861 | .922 | .77 | 1.20 |
+| 09:05, without the filter | .661 | .777 | .838 | 1.37 | 1.6 |
+| 09:15, without the filter | .704 | .825 | .876 | 1.18 | 1.65 |
+
+For comparison: the two measured maps, 10 minutes apart, .826 at 1"; the Ca II H brightness alone .53 and .46; the prediction
+turned by 180 degrees -.05. Change of the field between the two maps, predicted against measured: r .55 (1,222 pixels with
+field). One quiet day at disk centre, six networks, weak field (mean |V| .08 %): not a test for sunspots or near the limb.
+
+`dot.py fetch`, `dot.py predict`, `dot_film.py out.mp4`. Images: Dutch Open Telescope, Utrecht (dotdb.strw.leidenuniv.nl).

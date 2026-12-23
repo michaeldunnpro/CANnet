@@ -24,6 +24,7 @@ import fcntl
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -36,7 +37,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "solar_bright_points")]
 import extra_hours  # noqa: E402
 import more_hours as MH  # noqa: E402
 
-RASTERS = {**extra_hours.RASTERS, **extra_hours.SPREAD_RASTERS, **extra_hours.TEST_RASTERS}
+RASTERS = {**extra_hours.RASTERS, **extra_hours.SPREAD_RASTERS, **extra_hours.BLUE_RASTERS, **extra_hours.TEST_RASTERS}
 SIZE = 1024       # G pixels of 0.054 arcsec
 MAX_SPOT = 0.33   # share of a window
 MIN_STRONG = 0.2  # percent: |V| where it is above 1 % outside spots, averaged over the window
@@ -70,6 +71,17 @@ def unbin_header(h):
     return h
 
 
+def headers(urls):
+    """The FITS headers of several files, over one connection."""
+    from astropy.io import fits
+    cmd = ["curl", "-s", "-m", "300"]
+    for u in urls:
+        cmd += ["-r", "0-28799", "-w", "\n@@END@@\n", u]
+    out = subprocess.run(cmd, capture_output=True).stdout.decode("latin1").split("\n@@END@@\n")
+    out += [""] * (len(urls) - len(out))
+    return [fits.Header.fromstring(b.split("END" + " " * 77)[0] + "END" + " " * 77) if b.startswith("SIMPLE") else MH._hdr(u) for u, b in zip(urls, out)]
+
+
 def g_frames(t0, t1, first=False):
     """[(time, name, url, header)] of the G-band frames between t0 and t1 (or only the first)."""
     out = []
@@ -78,10 +90,9 @@ def g_frames(t0, t1, first=False):
         url = f"{MH.BASE}/{h:%Y/%m/%d}/FG/H{h:%H}00"
         if url not in LISTS:
             LISTS[url] = sorted(set(re.findall(r"FG[0-9_.]+\.fits", MH._ls(url))))
-        for n in LISTS[url]:
-            t = dt.datetime.strptime(n[2:17], "%Y%m%d_%H%M%S")
-            if t0 <= t <= t1:
-                H = MH._hdr(f"{url}/{n}")
+        near = [(t, n) for n in LISTS[url] for t in [dt.datetime.strptime(n[2:17], "%Y%m%d_%H%M%S")] if t0 <= t <= t1]
+        for k in range(0, len(near), 12):
+            for (t, n), H in zip(near[k:k + 12], headers([f"{url}/{n}" for _, n in near[k:k + 12]])):
                 if H.get("WAVE") == "G band 4305":
                     out.append((t, n, url, H))
                     if first:
@@ -132,7 +143,7 @@ def fetch(name, frames, n_win):
     get = extra_hours.patient(MH)
     raster, grp = RASTERS[name]
     test = name in extra_hours.TEST_RASTERS
-    wide = test or name in extra_hours.SPREAD_RASTERS
+    wide = test or name in extra_hours.SPREAD_RASTERS or name in extra_hours.BLUE_RASTERS
     url = f"{sp_hours.L2}/{raster[:4]}/{raster[4:6]}/{raster[6:8]}/SP3D/{raster}/{raster}.fits"
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "map.fits"
@@ -171,7 +182,8 @@ def fetch(name, frames, n_win):
             slit = t0 + dt.timedelta(seconds=float(np.interp(xc, xs, tx)) * span)
             near = dt.timedelta(minutes=NEAR)
             gs = g_frames(max(t0, slit - near), min(t1, slit + near))
-            if len(gs) < 3 or np.median(np.diff([g[0].timestamp() for g in gs])) > (330 if wide else MAX_GAP):
+            blue = name in extra_hours.BLUE_RASTERS  # its programmes are slow; both networks compared get the same frames
+            if len(gs) < (2 if blue else 3) or np.median(np.diff([g[0].timestamp() for g in gs])) > (490 if blue else 330 if wide else MAX_GAP):
                 print(f"{role}: left out, {len(gs)} G frames within {NEAR:.0f} minutes of the slit", flush=True)
                 continue
             keep = sorted(np.argsort([abs((g[0] - slit).total_seconds()) for g in gs])[:frames])
