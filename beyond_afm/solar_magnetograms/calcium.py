@@ -70,7 +70,7 @@ def fetch_one(h):
                 got = n
                 if not (d / n).exists():
                     with fits.open(io.BytesIO(get(f"{BASE}/{q}/{n}"))) as z:
-                        fits.PrimaryHDU(z[0].data, z[0].header).writeto(d / n, output_verify="silentfix")
+                        fits.PrimaryHDU(z[0].data, z[0].header).writeto(d / n, output_verify="silentfix", overwrite=True)
                 break
         pick.append(got)
     (d / "pick.json").write_text(json.dumps(pick))
@@ -109,7 +109,7 @@ def more_one(h):
                         got.append(n)
                         if not (d / n).exists():
                             with fits.open(io.BytesIO(get(f"{BASE}/{q}/{n}"))) as z:
-                                fits.PrimaryHDU(z[0].data, z[0].header).writeto(d / n, output_verify="silentfix")
+                                fits.PrimaryHDU(z[0].data, z[0].header).writeto(d / n, output_verify="silentfix", overwrite=True)
                     break
         out.append(got)
     (d / "kinds.json").write_text(json.dumps(kinds))

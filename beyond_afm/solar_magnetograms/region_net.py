@@ -40,6 +40,7 @@ PULL = 0.05       # pulls the log factor to 0, or it runs to the cap while the m
 STRENGTH_W = 0.1  # weight of the summed-strength loss
 JITTER = 0.05     # contrast changes shared by all tiles of a frame; nets.py uses 0.85 to 1.2, which would hide the scene's contrast
 CALCIUM = ("calcium", "calmean")
+MAX_APART = 330.0  # s
 
 
 class RegionNet(nn.Module):
@@ -106,6 +107,21 @@ def scaled(z, g):
     return torch.asinh(torch.sinh(z.clamp(-1, 7)) * torch.exp(g)[:, None, None])
 
 
+def times(h):
+    """Seconds of each frame's G image."""
+    from calcium import g_frames, stamp
+    return np.array([stamp(f.name).timestamp() for f in g_frames(h)])
+
+
+def spread_out(q, x, f, t, sl, rng):
+    """Swap the two neighbouring images in a tile's channels for others of the hour, up to MAX_APART from the middle one."""
+    for side, ch in ((-1, slice(0, 4)), (1, slice(8, 12))):
+        gap = (t - t[f]) * side
+        at = np.flatnonzero((gap > 0) & (gap <= MAX_APART))
+        if len(at):
+            q[ch] = x[rng.choice(at)][(slice(4, 8), *sl)]
+
+
 def train(a, o):
     torch.set_num_threads(1)
     torch.manual_seed(a.seed)
@@ -120,7 +136,7 @@ def train(a, o):
         x, d = frames_shared(h, o, a.arm)
         cum = [np.pad(ok.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0))) for ok in d["ok"]]
         cov = [c[TILE:, TILE:] - c[:-TILE, TILE:] - c[TILE:, :-TILE] + c[:-TILE, :-TILE] for c in cum]
-        data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE).astype(np.int16) for c in cov], d["spot"]))
+        data.append((x, d["v"].astype(np.float16), d["ok"], [np.argwhere(c > 0.6 * TILE * TILE).astype(np.int16) for c in cov], d["spot"], times(h) if a.spread else None))
     net = RegionNet(data[0][0].shape[1], a.base, a.seed).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW([dict(params=net.unet.parameters()), dict(params=[q for m in (net.look, net.even, net.gain) for q in m.parameters()])], 1e-3, weight_decay=1e-3)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, [2e-3, 2e-3 * a.look_lr], total_steps=a.steps, pct_start=0.15)
@@ -129,16 +145,19 @@ def train(a, o):
     for it in range(a.steps):
         X, V, M, S, Y = [], [], [], [], []
         for i in rng.choice(len(data), a.batch, p=w):
-            x, v, ok, pos, spot = data[i]
+            x, v, ok, pos, spot, t = data[i]
             f = rng.integers(len(x))
             if not len(pos[f]):
                 f = next(q for q in range(len(x)) if len(pos[q]))
             r, c = pos[f][rng.integers(len(pos[f]))]
             k = rng.uniform(1 - JITTER, 1 + JITTER)
+            apart = a.spread and rng.random() < a.spread
             blind = a.arm in CALCIUM and rng.random() < 0.15  # must also work without Ca II H
 
             def cut(r, c):
                 q = x[f][:, r:r + TILE, c:c + TILE].astype(np.float32)
+                if apart:
+                    spread_out(q, x, f, t, (slice(r, r + TILE), slice(c, c + TILE)), rng)
                 q[:12] *= k
                 if blind:
                     q[14:] = 0
@@ -279,6 +298,7 @@ def main():
     p.add_argument("--tag", default="")
     p.add_argument("--strength-w", type=float, default=STRENGTH_W)
     p.add_argument("--look-lr", type=float, default=1.0, help="learning rate of the factor branch, relative")
+    p.add_argument("--spread", type=float, default=0.0, help="share of tiles whose neighbouring images are taken further away in time")
     p.add_argument("--trial", action="store_true", help="stop after training, save nothing")
     a = p.parse_args()
     if a.cmd == "sp-all":

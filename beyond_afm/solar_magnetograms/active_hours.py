@@ -36,7 +36,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "solar_bright_points")]
 import extra_hours  # noqa: E402
 import more_hours as MH  # noqa: E402
 
-RASTERS = {**extra_hours.RASTERS, **extra_hours.TEST_RASTERS}
+RASTERS = {**extra_hours.RASTERS, **extra_hours.SPREAD_RASTERS, **extra_hours.TEST_RASTERS}
 SIZE = 1024       # G pixels of 0.054 arcsec
 MAX_SPOT = 0.33   # share of a window
 MIN_STRONG = 0.2  # percent: |V| where it is above 1 % outside spots, averaged over the window
@@ -132,6 +132,7 @@ def fetch(name, frames, n_win):
     get = extra_hours.patient(MH)
     raster, grp = RASTERS[name]
     test = name in extra_hours.TEST_RASTERS
+    wide = test or name in extra_hours.SPREAD_RASTERS
     url = f"{sp_hours.L2}/{raster[:4]}/{raster[4:6]}/{raster[6:8]}/SP3D/{raster}/{raster}.fits"
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "map.fits"
@@ -159,7 +160,7 @@ def fetch(name, frames, n_win):
         print(f"{name}: map offset {off.round(1)} arcsec, match {z:.1f}{' AT THE EDGE' if edge else ''}", flush=True)
         reg = json.loads(extra_hours.REG.read_text())
         old = [reg[f"sp_{name}{k}"]["window"] for k in range(1, n_win + 1) if f"sp_{name}{k}" in reg]
-        found = windows(R, hv, hg, off, n_win, [(0, 0, *w) for w in old], test)
+        found = windows(R, hv, hg, off, n_win, [(0, 0, *w) for w in old], wide)
         if not found:
             print(f"{name}: no window fits the map", flush=True)
         for k, (strong, spot, y0, x0) in enumerate(found):
@@ -170,7 +171,7 @@ def fetch(name, frames, n_win):
             slit = t0 + dt.timedelta(seconds=float(np.interp(xc, xs, tx)) * span)
             near = dt.timedelta(minutes=NEAR)
             gs = g_frames(max(t0, slit - near), min(t1, slit + near))
-            if len(gs) < 3 or np.median(np.diff([g[0].timestamp() for g in gs])) > (330 if test else MAX_GAP):
+            if len(gs) < 3 or np.median(np.diff([g[0].timestamp() for g in gs])) > (330 if wide else MAX_GAP):
                 print(f"{role}: left out, {len(gs)} G frames within {NEAR:.0f} minutes of the slit", flush=True)
                 continue
             keep = sorted(np.argsort([abs((g[0] - slit).total_seconds()) for g in gs])[:frames])
