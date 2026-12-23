@@ -523,3 +523,22 @@ in cycle 24. Share with the right absolute sign, regions weighted alike:
 So it works where both polarities are found and is close to a coin toss where only one is: one polarity in the film can
 be either half of a region. A film can move a region between the rows, so regions can appear in both.
 Two of the six new places are right by a small margin (.60, .61). The earlier regions had been seen when the rule was written.
+
+## A wider view (`hinode_wide_list.py`, `hinode_wide.py`)
+
+Hinode images of 220 x 110 arcsec in G band, Ca II H and H-alpha, 17 films of 11 active places from 2007 to 2010 (all that 332 days
+with H-alpha offer near a SOHO magnetogram). The rule stayed frozen; test committed before any score. Places weighted alike.
+
+**Relative signs** (after the better overall sign), 12 mixed films of 9 places: .833 right, against .616 for one polarity
+(+.217 [+.112, +.318], better in 7 places, worse in 0) and .582 with the H-alpha image turned round (+.251 [+.137, +.351], better in 9 of 9).
+So here the threads themselves carry the answer. In the 2 places with nearly one polarity it is worse than one polarity
+(-.126 [-.225, -.028]): it invents a minority.
+
+**Plus and minus by Hale's law**: the side is right in 9 of 11 places from the wide view, 6 of 11 from a cut of 85 x 68 arcsec.
+Share of the cut's flux with the right plus or minus: .736 from the wide view, .571 from the cut alone, +.164 [-.011, +.362], better in 3 places,
+worse in 4: a likely gain, not a proven one. Where both polarities were found in the wide view: 9 of 11 films, 6 of 7 places. The films that fail: 24 Apr 2007
+(the polarities are 94 % right and the sides swapped), 6 July 2007 and 5 May 2010. In the cut the more westerly half is often missing, so
+"what is seen leads" fails there.
+
+Caveats: some networks were trained on some of these regions (strength only), and the neighbour rule came from Hinode maps that may include them.
+From 2009 on most views have one G band frame. An air bubble spoils part of the H-alpha image in 2007.
