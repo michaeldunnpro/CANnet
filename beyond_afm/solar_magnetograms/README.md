@@ -459,7 +459,7 @@ regions of 2004 to 2006 with G band, Ca II H and H-alpha within 50 minutes of a 
 dropped (H-alpha only in the line wing). One change after the first pass: MDI maps taken while SOHO flew upside down were
 refused by the code and are now turned; no polarity had been scored by then.
 
-- Strength: the predicted map, lined up by strength alone, matches MDI's unsigned field at r .86 to .97 (median .94; square
+- Strength: the predicted map, lined up by strength alone, matches MDI's unsigned field at r .86 to .97 (median .93; square
   root of the strengths, about 3 arcsec, spots included, place and tilt fitted). The tilts found are the Sun's.
 - Polarity, share of flux with the right sign (best-scoring of six chains, better overall sign):
 
