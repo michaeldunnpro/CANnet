@@ -64,7 +64,7 @@ def films():
                 places.append([])
                 k = len(places) - 1
             places[k].append(q)
-            T.append(dict(t, name=f"F{t['day']}_{t['path'].split('/')[2]}", region=f"place{k:02d}"))
+            T.append(dict(t, name=f"F{t['day']}_{(t['path'].split('/') + ['film'])[2]}", region=f"place{k:02d}"))
     return T
 
 

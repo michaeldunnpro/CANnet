@@ -16,6 +16,7 @@ Fixed on 23 Dec 2026 before any map or score of these regions was seen (only the
 """
 import io
 import json
+import re
 import sys
 import time
 import warnings
@@ -60,13 +61,23 @@ def planes(u):
     b = D.get(u)
     with fits.open(io.BytesIO(b + b"\0" * (-len(b) % 2880)), do_not_scale_image_data=True) as z:
         a, h = np.array(z[0].data).astype(np.float32), str(z[0].header.tostring())
-    w = h.split("D_LAMBDA=")[1].split("]")[0].split("[")[1].split(",") if "D_LAMBDA=" in h else None
-    return a, None if w is None else [float(v) for v in w]
+    h = h.replace("CONTINUE", "").replace("&", "").replace("'", "")
+    w = re.findall(r"-?\d+\.\d+", re.split(r"\]|ARCS_PP", h.split("D_LAMBDA=")[1])[0]) if "D_LAMBDA=" in h else None
+    sc = re.search(r"ARCS_PP *= *([\d.]+)", h)
+    return a, None if w is None else [float(v) for v in w], float(sc.group(1)) if sc else D.PIXEL
+
+
+def url(t, ch, name):
+    """The films of 2010 lie in one folder, the earlier ones in one per channel."""
+    return f"{R.BASE}/{t['path']}/FITS/{name}" if t.get("flat") else f"{R.BASE}/{t['path']}/FITS/{ch}/{name}"
 
 
 def line_core(t):
     """-> line centre, wide-band image taken with it or None. The files hold [wide band,] then the wavelengths of the header."""
-    a, w = planes(f"{R.BASE}/{t['path']}/FITS/Halpha/{t['ha']}")
+    a, w, sc = planes(url(t, "Halpha", t["ha"]))
+    if sc > 0.08:  # the H-alpha camera of 2008 on
+        a = [ndimage.zoom(p[2:-2, 2:-2], sc / D.PIXEL, order=1) for p in a[:len(w or a[1:]) + 1]]
+        t["zoomed"] = True
     med = [np.median(p) for p in a]
     if w is None:
         off = t["ha"].split("-ha-")[1][:4]
@@ -74,7 +85,7 @@ def line_core(t):
             raise ValueError(f"H-alpha only at {off} mA from the line centre")
         wide = med[0] > 1.3 * med[1]
         return (a[1], a[0]) if wide else (a[0], None)
-    assert len(a) == len(w) + 1, "planes and wavelengths do not match"
+    assert len(a) > len(w), "planes and wavelengths do not match"
     k = int(np.argmin(np.abs(w)))
     if abs(w[k]) > 0.36:
         raise ValueError("no H-alpha near the line centre")
@@ -86,8 +97,8 @@ class Film(R.Film):
 
     def __init__(self, t):
         self.day = t["name"]
-        self.A = {("gb", k): planes(f"{R.BASE}/{t['path']}/FITS/GBand/{n}")[0][0] / 3000 for k, n in zip("012", t["g"])}
-        self.A["ca", "0"] = planes(f"{R.BASE}/{t['path']}/FITS/CaIIH/{t['ca']}")[0][0] / 3000
+        self.A = {("gb", k): planes(url(t, "GBand", n))[0][0] / 3000 for k, n in zip("012", t["g"])}
+        self.A["ca", "0"] = planes(url(t, "CaIIH", t["ca"]))[0][0] / 3000
         self.T = {"gb": list("012"), "ca": ["0"]}
         self.s, self.sca = np.array([R.sec(n[-11:-5]) for n in t["g"]]), np.array([R.sec(t["ca"][-11:-5])])
         self.size = tuple(int(v) - 5 for v in np.min([a.shape for a in self.A.values()], 0))
@@ -96,6 +107,14 @@ class Film(R.Film):
 
     def raw(self, ch, k):
         return self.A[ch, k]
+
+
+def padded(a, b):
+    """Two images filled up at the far edges to one size, when one is a good deal larger."""
+    if max(abs(n - m) for n, m in zip(a.shape, b.shape)) < 40:
+        return a, b
+    n = np.max([a.shape, b.shape], 0)
+    return [np.pad(q, [(0, i - j) for i, j in zip(n, q.shape)], mode="median") for q in (a, b)]
 
 
 def match(a, b, reach, f):
@@ -204,10 +223,15 @@ def one(t):
         film = Film(t)
         hp = lambda z: (lambda q: ndimage.gaussian_filter(q, 1.5) - ndimage.gaussian_filter(q, 12))(np.clip(z / np.median(z), 0.5, 1.5))  # noqa: E731
         if wide is not None:
-            sh, sure = match(film.raw("gb", "1")[2:-2, 2:-2], wide[2:-2, 2:-2], 150, hp)
+            sh, sure = match(*padded(film.raw("gb", "1")[2:-2, 2:-2], wide[2:-2, 2:-2]), 450 if t.get("zoomed") else 150, hp)
         else:  # line centre against Ca II H: bright plage and dark spots
             lo = lambda z: (lambda q: ndimage.gaussian_filter(q, 6) - ndimage.gaussian_filter(q, 60))(np.clip(z / np.median(z), 0.4, 2))  # noqa: E731
-            sh, sure = match(film.raw("ca", "0")[2:-2, 2:-2], core[2:-2, 2:-2], 150, lo)
+            sh, sure = match(*padded(film.raw("ca", "0")[2:-2, 2:-2], core[2:-2, 2:-2]), 450 if t.get("zoomed") else 150, lo)
+            if t["day"][:4] == "2007" and t["day"] >= "200708":  # that camera already, though headers say 0.071 (turned out on 27 Aug 2007)
+                big = ndimage.zoom(core[2:-2, 2:-2], 0.109 / 0.071, order=1)
+                s2, u2 = match(*padded(film.raw("ca", "0")[2:-2, 2:-2], big), 450, lo)
+                if u2 > sure:
+                    core, sh, sure = np.pad(big, 2, mode="edge"), s2, u2
             sh = sh + film.ca
         if sure < (1.5 if wide is not None else 1.1):
             raise ValueError(f"H-alpha does not match ({sure:.2f})")

@@ -1,6 +1,6 @@
 """Films of the Dutch Open Telescope before Hinode with G band, Ca II H and H-alpha, and the SOHO/MDI magnetogram nearest in time.
 
-    python beyond_afm/solar_magnetograms/dot_mdi_list.py out.json [fresh 2004 2009]
+    python beyond_afm/solar_magnetograms/dot_mdi_list.py out.json [fresh 2004 2009 | 2010]
 
 With "fresh": the films that had no part in polarity_fix.py, i.e. folders not named after a region, and all of 2007 on.
 
@@ -43,8 +43,16 @@ def mdi(day):
     return out
 
 
+FLAT = ["2010/2010-09-13", "2010/2010-09-20", "2010/2010-09-27", "2010/2010-11-24"]  # the days of 2010 with Ca II H: all files in one folder
+
+
 def one(p):
-    ch = {c: [h for h in ls(f"{p}/FITS/{c}/") if h.endswith(".fits")] for c in ("GBand", "CaIIH", "Halpha")}
+    flat = p in FLAT
+    if flat:
+        A = ls(p + "/FITS/")
+        ch = {c: [h for h in A if k in h] for c, k in (("GBand", "-gb-"), ("CaIIH", "-ca-"), ("Halpha", "-ha-"))}
+    else:
+        ch = {c: [h for h in ls(f"{p}/FITS/{c}/") if h.endswith(".fits")] for c in ("GBand", "CaIIH", "Halpha")}
     day = re.search(r"-(\d{8})-\d{6}\.fits", ch["GBand"][0]).group(1)
     M = mdi(day)
     if not M:
@@ -56,9 +64,9 @@ def one(p):
     near = lambda c, u: min((abs(s - u), h) for s, h in S[c])  # noqa: E731
     G = [near("GBand", t + d) for d in (-60, 0, 60)]
     ca, ha = near("CaIIH", t), near("Halpha", t)
-    H = D.get(f"{R.BASE}/{p}/FITS/GBand/{G[1][1]}")[:5760].decode("latin1")
+    H = D.get(f"{R.BASE}/{p}/FITS/{'' if flat else 'GBand/'}{G[1][1]}")[:5760].decode("latin1")
     f = lambda k: (re.search(k + r" *= *'?([-\d.]+)", H) or [0, "nan"])[1]  # noqa: E731
-    return dict(path=p, day=day, sec=t, gap=gap, g=[g[1] for g in G], ca=ca[1], ha=ha[1], ca_gap=ca[0], ha_gap=ha[0], lat=float(f("HEL_LAT")), lon=float(f("HEL_LON")), mu=float(f("SOL_MU")), scale=float(f("ARCS_PP")), mdi=M[i])
+    return dict(path=p, flat=flat, day=day, sec=t, gap=gap, g=[g[1] for g in G], ca=ca[1], ha=ha[1], ca_gap=ca[0], ha_gap=ha[0], lat=float(f("HEL_LAT")), lon=float(f("HEL_LON")), mu=float(f("SOL_MU")), scale=float(f("ARCS_PP")), mdi=M[i])
 
 
 def main(out, years, ar):
@@ -83,7 +91,9 @@ def safe(p):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[2] == "fresh":
+    if len(sys.argv) > 2 and sys.argv[2] == "2010":
+        json.dump([safe(p) for p in FLAT], open(sys.argv[1], "w"), indent=1)
+    elif len(sys.argv) > 2 and sys.argv[2] == "fresh":
         main(sys.argv[1], range(int(sys.argv[3]), int(sys.argv[4]) + 1), False)
     else:
         main(sys.argv[1], range(1999, 2007), True)
