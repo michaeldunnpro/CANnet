@@ -271,6 +271,26 @@ the test, so its two new hours never train the net tested there and are two more
     python $S/region_net.py train --arm calcium --tag _ar --folds 0 1 2 3 4 5 --seed 0      # and 1, 2; about 21 min a fold
     python $S/evaluate.py score --tag _v7 --arms calcium_mean calcium_ar_mean "calcium&calcium_ar_mean"      # and --extra
 
+## Twice as long training (2026-12-23, `calcium_ar4k`)
+
+Same hours as `calcium_ar`, 4000 steps instead of 2000, two runs. Compared run against run and two-run mean against two-run mean
+(regions resampled, 95 % interval):
+
+| 22 test hours | 2000 steps: runs 1, 2, mean | 4000 steps: runs 1, 2, mean | six-run average (current) |
+|---|---|---|---|
+| strength, typical factor off | 1.22, 1.23, 1.21 | 1.20, 1.21, 1.20 | 1.20 |
+| mean absolute error, percent | 0.177, 0.175, 0.173 | 0.170, 0.172, 0.169 | 0.171 |
+| correlation at 1 arcsec | 0.823, 0.818, 0.824 | 0.831, 0.828, 0.833 | 0.828 |
+
+- **The pattern gets a little better, in both runs**: correlation +0.009 (0.002 to 0.017) and +0.014 (0.003 to 0.032), higher in 13 of
+  15 regions each time; average precision +0.024 and +0.012. The 9 extra hours agree (+0.005 for the means, 4 of 4 regions).
+- **The strength does not**: squared log error -0.004 (-0.020 to 0.008) on the test hours, +0.011 (-0.012 to 0.043) on the extra ones.
+- Two long runs do as well as the six-run average (absolute error -0.004, -0.011 to 0.001; correlation +0.007, 0.000 to 0.016).
+- Tuning stopped here: 1.2x is close to how well the measured scale itself is known (about 1.17x from the date curve). A sharper
+  test (SP maps as the truth for the test hours) should come before more training.
+
+    python $S/region_net.py train --arm calcium --tag _ar4k --steps 4000 --every 500 --folds 0 1 2 3 4 5 --seed 0      # and 1; about 40 min a fold
+
 Side finding for `../solar_bright_points`: of the candidates that sit on |V| >= 1 % of intensity, the older
 background-subtracted labels call 0 to 29 % "not magnetic", most near the limb and around sunspots (27 Jan 2007
 0.29, 6 Dec 2006 0.19, 2 Mar 2007 0.16, 27 Feb 2007 0.12). Part of that may be scattered sunspot light, which is
