@@ -1,6 +1,7 @@
 """The network of full_disk_net.py taught on with photographic film: H-alpha of Mitaka, Tokyo, 1974 to 1992, against Kitt Peak's daily magnetograms.
 
     python beyond_afm/solar_magnetograms/full_disk_teach_film.py get MAG            film round the days of kitt_peak_downloads.md; MAG: folder with their .Z files -> STORE
+    python beyond_afm/solar_magnetograms/full_disk_teach_film.py more               more days from Kitt Peak, two files at a time, and their film
     python beyond_afm/solar_magnetograms/full_disk_teach_film.py lay                film upright and field at the same time -> STORE/pairs
     python beyond_afm/solar_magnetograms/full_disk_teach_film.py train WAY SEED [FOLD]   the current network taught on -> data/full_disk_film/ (with FOLD: STORE/folds/)
     python beyond_afm/solar_magnetograms/full_disk_teach_film.py pick               which WAY is best on teaching days it was not taught on
@@ -10,6 +11,10 @@
 
 Fixed before any day kept aside was scored:
 - Days: the 164 of kitt_peak_downloads.md. The 38 "check" days lie in the middle of every fifth stretch of 28 days (s % 5 == 0); nothing is taught on that stretch.
+- More days (added after the first look at the folds, "plain" +.014 [+.005, +.023] on teaching days not taught on, and before any day kept aside was scored): in each stretch
+  for teaching up to three more days with a magnetogram and film, nearest to a week before, a week after and two weeks after the listed one, in each check stretch up to two more
+  in its middle 14 days, all at least MORE days apart. As in full_disk_net.days a week on either side of a check stretch's middle is never taught on. With more than one check day
+  in a stretch the score is the mean of the stretch's days, then of the stretches; intervals by drawing stretches.
 - Film: for every day of Japan the image nearest to the magnetogram. Teaching days use all such images within NEAR hours (up to three), check days the nearest one that can be
   laid, and for the mean over days those within DAYS days of it.
 - Laying: the film is brought to the grid as in full_disk_before_1974.py; its turn (TURN degrees at most) is the one where bright H-alpha lies best on the UNSIGNED field, turned
@@ -28,6 +33,7 @@ import csv
 import datetime as dt
 import json
 import re
+import subprocess
 import sys
 import time
 import warnings
@@ -38,6 +44,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import closed_sites
 import dot_mdi
 import full_disk as D
 import full_disk_before_1974 as B
@@ -46,7 +53,7 @@ import full_disk_film as F
 import full_disk_old_film as O
 
 STORE, OUT, TABLE = Path("/dev/shm/kp"), D.X.DATA / "full_disk_film", D.X.DATA / "full_disk_film.csv"
-NEAR, DAYS, TURN, LEAST = 36, 3, 30, .2
+NEAR, DAYS, TURN, LEAST, MORE = 36, 3, 30, .2, 4
 WAYS = dict(plain=(1500, False), bend=(1500, True), short=(600, False))
 
 
@@ -61,6 +68,38 @@ def listed():
     return out
 
 
+def film_of(L):
+    """Names of the film images of each day, and the images themselves"""
+    with ThreadPoolExecutor(3) as p:
+        S = film_list(p)
+        for q in L.values():
+            when, near = dt.datetime.fromisoformat(q["when"]), []
+            for k in range(-DAYS - 1, DAYS + 3):
+                f = S.get(f"{when + dt.timedelta(days=k):%y%m%d}")
+                if f:
+                    n = min(f, key=lambda n: abs(Y.seen(n) - when))
+                    if q["use"] == "check" or abs((Y.seen(n) - when).total_seconds()) <= NEAR * 3600:
+                        near.append(n)
+            q["film"] = near
+        want = sorted({n for q in L.values() for n in q["film"] if not (STORE / "film" / f"{n}.jpg").exists()})
+        for n, b in zip(want, p.map(lambda n: Y.read(f"{Y.URL}/19{n[2:4]}/{n}.jpg"), want)):
+            if b:
+                (STORE / "film" / f"{n}.jpg").write_bytes(b)
+    (STORE / "days.json").write_text(json.dumps(L, indent=0))
+    print(len(L), "days,", len(list((STORE / "film").glob("*.jpg"))), "images; hours of the magnetograms", sorted({q["when"][11:13] for q in L.values()}))
+
+
+def film_list(p):
+    """Japan's date, YYMMDD -> names of its images"""
+    f, S = STORE / "film.json", {}
+    if not f.exists():
+        for t in p.map(lambda y: Y.read(f"{Y.URL}/{y}/"), range(1974, 1993)):
+            for n in set(re.findall(r'href="(hm\d{10})\.jpg"', t.decode("latin1"))):
+                S.setdefault(n[2:8], []).append(n)
+        f.write_text(json.dumps(S))
+    return json.loads(f.read_text())
+
+
 def get(mag):
     (STORE / "film").mkdir(exist_ok=True, parents=True)
     (STORE / "field").mkdir(exist_ok=True)
@@ -69,26 +108,77 @@ def get(mag):
         for day, (v, when) in zip(L, p.map(O.measured, [(Path(mag) / f"{d[2:]}MA.Z").read_bytes() for d in L], L)):
             np.save(STORE / "field" / f"{day}.npy", v.astype(np.float32))
             L[day] = dict(use=L[day], when=str(when))
+    film_of(L)
+
+
+def kitt_peak(u):
+    """One file or page, no second try; a pause after each"""
+    closed_sites.check(u)
+    r = subprocess.run(["curl", "-sS", "-f", "-m", "300", "-A", "Python script fetching a list of files, two at a time", u], capture_output=True)
+    time.sleep(1)
+    if r.returncode:
+        raise RuntimeError(f"{u}: {r.stderr.decode()[:120]}")
+    return r.stdout
+
+
+def choose():
+    """More days: day -> use and file. Kitt Peak's list pages are read once, for the names of its magnetograms only"""
+    f = STORE / "kitt_peak.json"
+    if not f.exists():
+        with ThreadPoolExecutor(2) as p:
+            L = {n: k for k, t in zip(range(1, 45), p.map(lambda k: kitt_peak(f"{O.KP}512_cdrom/512_{k}/").decode("latin1"), range(1, 45))) for n in re.findall(r'href="(\d{6}MA\.Z)"', t)}
+        f.write_text(json.dumps(L))
+    has, have, out = json.loads(f.read_text()), listed(), {}
     with ThreadPoolExecutor(3) as p:
-        years = range(1974, 1993)
-        S = {}
-        for t in p.map(lambda y: Y.read(f"{Y.URL}/{y}/"), years):
-            for n in set(re.findall(r'href="(hm\d{10})\.jpg"', t.decode("latin1"))):
-                S.setdefault(n[2:8], []).append(n)
-        for q in L.values():
-            when, q["film"] = dt.datetime.fromisoformat(q["when"]), []
-            for k in range(-DAYS - 1, DAYS + 3):
-                f = S.get(f"{when + dt.timedelta(days=k):%y%m%d}")
-                if f:
-                    n = min(f, key=lambda n: abs(Y.seen(n) - when))
-                    if q["use"] == "check" or abs((Y.seen(n) - when).total_seconds()) <= NEAR * 3600:
-                        q["film"].append(n)
-        want = sorted({n for q in L.values() for n in q["film"] if not (STORE / "film" / f"{n}.jpg").exists()})
-        for n, b in zip(want, p.map(lambda n: Y.read(f"{Y.URL}/19{n[2:4]}/{n}.jpg"), want)):
-            if b:
-                (STORE / "film" / f"{n}.jpg").write_bytes(b)
-    (STORE / "days.json").write_text(json.dumps(L, indent=0))
-    print(len(L), "days,", len(list((STORE / "film").glob("*.jpg"))), "images; hours of the magnetograms", sorted({q["when"][11:13] for q in L.values()}))
+        S = film_list(p)
+    days, first = {}, {dt.datetime.strptime(d, "%Y%m%d").toordinal() // 28: dt.datetime.strptime(d, "%Y%m%d").toordinal() % 28 for d in have}
+    for n in has:
+        d = dt.datetime.strptime("19" + n[:6], "%Y%m%d")
+        if f"{d:%y%m%d}" in S or f"{d + dt.timedelta(1):%y%m%d}" in S:
+            s, k = divmod(d.toordinal(), 28)
+            if (7 <= k < 21) if s % 5 == 0 else not (s % 5 == 1 and k < 7 or s % 5 == 4 and k >= 21):
+                days.setdefault(s, {})[k] = n
+    for s, K in days.items():
+        c = first.get(s, 14)
+        got = [c] if s in first else []
+        for want in ((7, 20, 14) if s % 5 == 0 else (c - 7, c + 7, c + 14 if c < 14 else c - 14, c)):
+            if len(got) - (s in first) < (2 if s % 5 == 0 else 3):
+                free = [k for k in K if all(abs(k - g) >= MORE for g in got)]
+                if free:
+                    k = min(free, key=lambda k: abs(k - want))
+                    got.append(k)
+                    out["19" + K[k][:6]] = ("check" if s % 5 == 0 else "teach", has[K[k]], K[k])
+    return out
+
+
+def more():
+    L, C = json.loads((STORE / "days.json").read_text()), choose()
+    todo = [d for d in sorted(C) if not (STORE / "field" / f"{d}.npy").exists()]
+    print(len(C), "more days:", {u: sum(q[0] == u for q in C.values()) for u in ("teach", "check")}, "to fetch", len(todo), flush=True)
+    when = STORE / "when.json"
+    W = json.loads(when.read_text()) if when.exists() else {}
+
+    def one(d):
+        return O.measured(kitt_peak(f"{O.KP}512_cdrom/512_{C[d][1]}/{C[d][2]}"), d)
+    with ThreadPoolExecutor(2) as p:
+        for i, (d, q) in enumerate(zip(todo, [p.submit(one, d) for d in todo])):
+            try:
+                v, t = q.result()
+            except (ValueError, KeyError, TypeError, StopIteration) as e:
+                print(d, repr(e)[:100], flush=True)
+                continue
+            except RuntimeError:
+                p.shutdown(wait=False, cancel_futures=True)
+                raise
+            np.save(STORE / "field" / f"{d}.npy", v.astype(np.float32))
+            W[d] = str(t)
+            when.write_text(json.dumps(W))
+            if i % 50 == 0:
+                print(i, len(todo), d, flush=True)
+    for d in C:
+        if d in W:
+            L[d] = dict(use=C[d][0], when=W[d])
+    film_of(L)
 
 
 def lay_one(q):
@@ -130,12 +220,14 @@ def lay_one(q):
 
 def lay():
     (STORE / "pairs").mkdir(exist_ok=True)
-    L = json.loads((STORE / "days.json").read_text())
+    L, f = json.loads((STORE / "days.json").read_text()), STORE / "pairs.json"
+    R = json.loads(f.read_text()) if f.exists() else []
+    there = {(q["day"], q["film"]) for q in R}
     with ProcessPoolExecutor(4) as p:
-        R = list(p.map(lay_one, [(d, n, q["when"]) for d, q in L.items() for n in q["film"]], chunksize=4))
+        R += list(p.map(lay_one, [(d, n, q["when"]) for d, q in L.items() for n in q["film"] if (d, n) not in there], chunksize=4))
     for q in R:
         q["use"] = L[q["day"]]["use"]
-    (STORE / "pairs.json").write_text(json.dumps(R, indent=0))
+    f.write_text(json.dumps(R, indent=0))
     tell()
 
 
@@ -345,4 +437,4 @@ def spots():
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(get=get, lay=lay, tell=tell, train=train, pick=pick, maps=maps, score=score, spots=spots)[sys.argv[1]](*sys.argv[2:])
+    dict(get=get, more=more, lay=lay, tell=tell, train=train, pick=pick, maps=maps, score=score, spots=spots)[sys.argv[1]](*sys.argv[2:])
