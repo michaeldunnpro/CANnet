@@ -23,7 +23,8 @@ Fixed before any day kept aside was scored:
   and 105 days are left in place of 91. Neither sign of the field enters. The network gets the film upright.
 - Ways to teach, all from the current two networks, learning rate as in full_disk_extra.py: "plain" (1500 steps on the listed days), "bend" (the same, tiles also turned and
   stretched), "more" and "more_bend" (2500 steps on all days). The way is chosen on the teaching days alone: four folds by stretch (s % 5 = 1 to 4), each scored on its listed days
-  by a network (seed 0) that was not taught on that fold nor, for "more", within two weeks of its listed days, so that no region is seen in both. Of the last two only the one that follows the better of the first two is run. (A "short" way was planned first and
+  by a network (seed 0) that was not taught on that fold nor, for "more", within two weeks of its listed days, so that no region is seen in both. Of the last two only the one that follows the better of the first two is run,
+  and on folds 1 and 2 alone, to save an hour (settled while it was being taught, before any of its scores); it is taken if it does better there than the better of the first two. (A "short" way was planned first and
   dropped for "more", without having been run.)
 - Score: full_disk_map.score, share of the field over 30 G inside its edge with the right plus or minus, a day per stretch; mean over days, intervals by drawing days.
   Main comparison: "film" minus "before" (the current network) on single images. Teaching helps if the whole 95 % interval is above zero. Second: the same with the mean over days.
@@ -334,18 +335,22 @@ def fold_score(q):
 
 
 def pick():
-    S = {}
-    ways = ["before"] + [w for w in WAYS if all((STORE / "folds" / f"{w}_s0_without{k}.pt").exists() for k in (1, 2, 3, 4))]
+    """Folds scored before are kept; every way is set against the others on the days it was scored on"""
+    f = STORE / "folds.json"
+    S = json.loads(f.read_text()) if f.exists() else {}
     with ProcessPoolExecutor(4, get_context("spawn")) as p:
-        for w, r in p.map(fold_score, [(w, k) for w in ways for k in (1, 2, 3, 4)]):
+        todo = [(w, k) for w in ("before", *WAYS) for k in (1, 2, 3, 4) if w not in S and (w == "before" or (STORE / "folds" / f"{w}_s0_without{k}.pt").exists())]
+        for w, r in p.map(fold_score, todo):
             S.setdefault(w, {}).update(r)
-    rng, d = np.random.default_rng(0), sorted(S["before"])
-    J = rng.integers(0, len(d), (4000, len(d)))
-    for w in ways:
-        a = np.array([S[w][k] for k in d])
-        e = a - [S["before"][k] for k in d]
-        print(f"{w:8s} {len(d)} teaching days, not taught on them: {a.mean():.3f}, minus before {e.mean():+.3f} [{np.quantile(e[J].mean(1), .025):+.3f}, {np.quantile(e[J].mean(1), .975):+.3f}], better on {(e > 0).sum()}")
-    (STORE / "folds.json").write_text(json.dumps(S, indent=0))
+    f.write_text(json.dumps(S, indent=0))
+    rng = np.random.default_rng(0)
+    for w, r in S.items():
+        d = sorted(r)
+        J = rng.integers(0, len(d), (4000, len(d)))
+        print(f"{w}: {len(d)} teaching days, not taught on them: {np.mean(list(r.values())):.3f}")
+        for v in list(S)[:list(S).index(w)]:
+            e = np.array([r[k] - S[v][k] for k in d if k in S[v]])
+            print(f"   minus {v}: {e.mean():+.3f} [{np.quantile(e[J].mean(1), .025):+.3f}, {np.quantile(e[J].mean(1), .975):+.3f}], better on {(e > 0).sum()} of {len(e)}")
 
 
 def nets(arm):
@@ -421,10 +426,10 @@ def spots_start(arm):
 
 def spots():
     """The sunspots of 1957 to 1973, one image and the mean over days (full_disk_days.py get and lay first)"""
-    S = {}
-    for arm in ("before", "film"):
-        with ProcessPoolExecutor(4, get_context("spawn"), spots_start, (arm,)) as p:
-            S[arm] = [t for r in p.map(Y.network, [q["day"] for q in B.days()]) for t in r]
+    S = {"before": [{k: v if k == "day" else float(v) for k, v in t.items()} for t in csv.DictReader(Y.OUT.open())]}  # as in full_disk_days.py
+    with ProcessPoolExecutor(4, get_context("spawn"), spots_start, ("film",)) as p:
+        S["film"] = [t for r in p.map(Y.network, [q["day"] for q in B.days()]) for t in r]
+    assert [(t["day"], t["measured"], t["images"]) for t in S["before"]] == [(t["day"], t["measured"], t["images"]) for t in S["film"]]
     m, day = (np.array([t[k] for t in S["before"]]) for k in ("measured", "day"))
     ok = {arm + lab: np.sign([t[k] for t in S[arm]]) == m for arm in S for k, lab in (("one", ""), ("mean", " + days"))} | {k: np.array([t[k] for t in S["before"]]) == m for k in ("leading", "cut")}
     with TABLE.with_stem("full_disk_film_1957_1973").open("w", newline="") as f:
