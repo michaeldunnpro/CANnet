@@ -1,6 +1,6 @@
 """Which polarity lies where, from a full-disk H-alpha image: a network taught with SOHO/MDI, for views too narrow to tell.
 
-    python beyond_afm/solar_magnetograms/full_disk.py list         days for teaching, none within 14 days of any view used before
+    python beyond_afm/solar_magnetograms/full_disk.py list [2]     days for teaching, none within 14 days of any view used before
     python beyond_afm/solar_magnetograms/full_disk.py get          their images on one grid, into STORE (about 2 GB, not kept)
 
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria (cesar.kso.ac.at), one image near each magnetogram.
@@ -63,13 +63,15 @@ def one_day(d):
     return None if gap > 1800 else dict(day=f"{d:%Y%m%d}", gap=gap, sec=s(H[j][0]), ha=H[j][1], mdi=M[i])
 
 
-def listing():
+def listing(first=0):
+    """Every fifth day; first=2 adds the days between, to the list there is."""
     used = {dt.datetime.strptime(v[0], "%Y%m%d").date() for v in json.loads(VIEWS.read_text()).values()} | {dt.date(2007, 5, 12), dt.date(2007, 8, 27), dt.date(2008, 10, 15)}
-    days = [dt.date(2000, 1, 3) + dt.timedelta(5 * i) for i in range(824)]
+    days = [dt.date(2000, 1, 3) + dt.timedelta(5 * i + first) for i in range(824)]
     days = [d for d in days if min(abs((d - u).days) for u in used) > 14 and not dt.date(2008, 1, 1) < d < dt.date(2009, 9, 1)]  # hardly a sunspot then
     with ThreadPoolExecutor(4) as p:
         T = [t for t in p.map(one_day, days) if t]
-    LIST.write_text(json.dumps(T, indent=0))
+    old = json.loads(LIST.read_text()) if first else []
+    LIST.write_text(json.dumps(old + T, indent=0))
     print(len(days), "days asked,", len(T), "with both, median gap", np.median([t["gap"] for t in T]), "s")
 
 
@@ -132,13 +134,13 @@ def get_one(t):
         r = agree(ha, v)
         np.savez(o, ha=ha.astype(np.float16), v=v.astype(np.float16), r=r, b0=float(t["mdi"]["CRLT_OBS"]))
         return t["day"], r
-    except (RuntimeError, OSError, ValueError, KeyError) as e:
+    except (RuntimeError, OSError, ValueError, KeyError, EOFError) as e:
         return t["day"], repr(e)[:80]
 
 
 def main(a):
     if a[0] == "list":
-        listing()
+        listing(int(a[1]) if len(a) > 1 else 0)
     if a[0] == "get":
         STORE.mkdir(exist_ok=True)
         T = json.loads(LIST.read_text())
