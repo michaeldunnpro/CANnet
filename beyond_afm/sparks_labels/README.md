@@ -68,3 +68,23 @@ fully clean. The network features and scores that feed all versions come from ea
 they score, but some were trained with labels of movies held out here.
 
     python labels.py arrow; python labels.py fit --method lb_ctx lb_et; python labels.py score --methods lb_ctx lb_et; python labels.py table
+
+# Setting the threshold on a short labelled stretch of each movie
+
+## Plan, written before any result (24 Dec 2026, 17:00 UTC)
+
+Question: someone labels the opening stretch of a new movie. Does a spark threshold set on it do better on the rest of that movie
+than one threshold for all movies? The published labels stand in for that person.
+
+- **Split.** The opening 25 % of a movie's frames is the labelled stretch, the rest is scored. A labelled event belongs to the side of its
+  median frame; a candidate goes with the labelled event it overlaps, otherwise by its own peak.
+- **Threshold.** `lb_et` scores, held-out movies of the same 5 folds. The spark cut is the one with the best one-to-one F1 on the stretch's
+  counts plus the training movies' counts, scaled to stand for L events. L (0, 3, 10, 30, 100 or infinite = the common cut) is chosen on
+  the training movies. Few labels should then move the cut only a little.
+- **Compared with** the common cut, on the same remainder. Main number: spark F1, original labels, paired bootstrap over movies.
+- **Controls.** (a) The stretch of another movie of the fold in place of the movie's own; it should not help. (b) The best cut on the
+  remainder itself: the ceiling.
+- **Length.** Stretches of 10, 25 and 50 %, all scored on the last half, so that they can be compared.
+- **Second way to use the stretch.** Add it to the training movies (each candidate counted 5 times, fixed beforehand), keep the
+  common cut; then also with the movie's own cut.
+- Test movies once at the end, for the main version, with L the median over the folds.
