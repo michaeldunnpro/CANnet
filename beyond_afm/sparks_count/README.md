@@ -30,3 +30,12 @@ movies only; the same 5 outer and 3 inner folds as before):
 **Scores.** Main number: `c_mix` handed over as `cut`, one-to-one spark F1 over the 43 held-out movies, original labels, against `lb_et`
 (0.575), paired bootstrap over movies. A gain counts if the 95 % interval lies above zero. All other combinations are reported as side results. For
 the counts: spread of the log error, movies within 1.5 and within 2. The 9 test movies once at the end.
+
+## Second round, planned after the first results of the cut (24 Dec 2026, 23:58 UTC)
+
+First round, main number: `c_mix` as `cut` 0.582, +0.007 [-0.002, +0.019], not proven. Looking further, half and half of the detector's own count and
+the net's (w = 0.5 for all folds) gives +0.014 to +0.015 with intervals that touch zero, and `c_net` errs in other movies than the detector (correlation of
+the log errors 0.36), mostly too high where there are waves. So one more version, and then stop:
+- `c_net2`: `c_net` that also learns where waves and puffs are, ignores the regions the labellers left undefined, and trains 800 steps.
+- Handed over at a fixed w = 0.5, no choice left. This w was picked after seeing the first round on the same movies, so an interval above
+  zero would be encouraging and not a proof; the 9 test movies are looked at once.
