@@ -1,7 +1,7 @@
 """The network of full_disk_net.py taught on with photographic film: H-alpha of Mitaka, Tokyo, 1974 to 1992, against Kitt Peak's daily magnetograms.
 
-    python beyond_afm/solar_magnetograms/full_disk_teach_film.py get MAG            film round the days of kitt_peak_downloads.md; MAG: folder with their .Z files -> STORE
-    python beyond_afm/solar_magnetograms/full_disk_teach_film.py more               more days from Kitt Peak, two files at a time, and their film
+    python beyond_afm/solar_magnetograms/full_disk_teach_film.py get MAG [USE]      film round the days of kitt_peak_downloads.md; MAG: folder with their .Z files -> STORE
+    python beyond_afm/solar_magnetograms/full_disk_teach_film.py more [USE]         more days from Kitt Peak, two files at a time, and their film
     python beyond_afm/solar_magnetograms/full_disk_teach_film.py lay                film upright and field at the same time -> STORE/pairs
     python beyond_afm/solar_magnetograms/full_disk_teach_film.py train WAY SEED [FOLD]   the current network taught on -> data/full_disk_film/ (with FOLD: STORE/folds/)
     python beyond_afm/solar_magnetograms/full_disk_teach_film.py pick               which WAY is best on teaching days it was not taught on
@@ -55,7 +55,7 @@ import full_disk_days as Y
 import full_disk_film as F
 import full_disk_old_film as O
 
-STORE, OUT, TABLE = Path("/dev/shm/kp"), D.X.DATA / "full_disk_film", D.X.DATA / "full_disk_film.csv"
+STORE, OUT, TABLE = D.X.DATA / "kitt_peak", D.X.DATA / "full_disk_film", D.X.DATA / "full_disk_film.csv"
 NEAR, DAYS, TURN, LEAST, MORE = 36, 3, 30, .2, 4
 WAYS = dict(plain=(1500, False, False), bend=(1500, True, False), more=(2500, False, True), more_bend=(2500, True, True))  # steps, bent tiles, all days
 
@@ -103,10 +103,11 @@ def film_list(p):
     return json.loads(f.read_text())
 
 
-def get(mag):
+def get(mag, only=""):
+    """only: "check" or "teach", the days of one use alone"""
     (STORE / "film").mkdir(exist_ok=True, parents=True)
     (STORE / "field").mkdir(exist_ok=True)
-    L = listed()
+    L = {d: use for d, use in listed().items() if only in use}
     with ProcessPoolExecutor(4) as p:
         for day, (v, when) in zip(L, p.map(O.measured, [(Path(mag) / f"{d[2:]}MA.Z").read_bytes() for d in L], L)):
             np.save(STORE / "field" / f"{day}.npy", v.astype(np.float32))
@@ -154,8 +155,8 @@ def choose():
     return out
 
 
-def more():
-    L, C = json.loads((STORE / "days.json").read_text()), choose()
+def more(only=""):
+    L, C = json.loads((STORE / "days.json").read_text()), {d: q for d, q in choose().items() if only in q[0]}
     when = STORE / "when.json"
     W = json.loads(when.read_text()) if when.exists() else {}
     todo = sorted(set(C) - set(W))
