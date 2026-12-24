@@ -8,7 +8,7 @@ CLOSED = {
     "nispdata.nso.edu": ("/",),
     "bass2000.obspm.fr": ("/piwigo", "/bass2000/data/", "/cgi-bin/", "?"),
     "sdac.virtualsolar.org": ("/cgi/", "/cgi-bin/"),
-    "jsoc.stanford.edu": ("/cgi-bin/", "/SUM"),
+    "jsoc.stanford.edu": ("/cgi-bin/", "/SUM", "/data/"),
 }
 
 
