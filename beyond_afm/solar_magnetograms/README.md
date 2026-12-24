@@ -627,3 +627,11 @@ The same 81 views (second use; the network had been chosen on the unseen days ab
 
 Current minus first: all +.020 [-.015, +.055]; threads found both +.079 [+.014, +.158]; the missed-polarity views did not gain. 24 Sep 2006 and 7 July 2007 now come out
 right; 19 May 2007 and parts of AR10786 still do not, and AR10789 (one polarity, had been right) is now reversed. From the command, headers alone for the pointing: 7 July 2009 .949, 28 Apr 2007 .896.
+
+### The whole Sun from one image (`full_disk_map.py`)
+
+The network laid over the disk in overlapping tiles, for a day chosen by rule before any score: the latest one at least 14 days from every day taught, 1 November 2026,
+12:48 UTC (17 days). Input: Kanzelhöhe's H-alpha image alone. Check: SDO/HMI at the same time, inside .95 solar radii, field over 30 G (MDI's scale).
+Right plus or minus for .896 of the measured field; .631 if all is called leading. Where the network is 90 % sure or more (53 % of the field): .996.
+It was one of the better days: over 133 unseen days after 2010 the same score is .817 on average (median .835, 10 to 90 % of days .709 to .898; all leading .537),
+and .965 where the network is 90 % sure (47 % of the field). Strength on the map is only the usual field at that H-alpha brightness (r .44 with the measured one).
