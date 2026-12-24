@@ -172,10 +172,10 @@ def ruler(t):
     out["SOHO as before"] = M.score(o, soho, when, b0)["all"]
     out["SOHO laid"] = M.score(o, lay(ha, soho, b0, 0)[0], when, b0)["all"]
     folder = f"{KP}kpvt/daily/medres/{day[2:4]}.{day[4:6]}/"
-    f = re.findall(rf'href="({day[2:]}m[^"]*\.Z)"', ask(folder).decode("latin1"))
+    f = re.findall(rf'href="({day[2:]}mag\.Z)"', ask(folder).decode("latin1"))
     if f:
         v, at = later(ask(folder + f[0]), day)
-        v, turn, shift, clear = lay(ha, v, b0, (at - when).total_seconds() / 3600)
+        v, turn, shift, clear = lay(ha, v / np.sqrt(np.mean(v**2)) * np.sqrt(np.mean(soho**2)), b0, (at - when).total_seconds() / 3600)  # its files are not in gauss
         out |= {"Kitt Peak laid": M.score(o, v, when, b0)["all"], "turn": turn, "shift": shift, "clear": round(clear, 2), "share of plus and minus alike": float(np.mean((v * soho > 0)[(np.abs(soho) > 60) & (np.abs(v) > 60)]))}
     return out
 
@@ -187,7 +187,7 @@ def bridge():
     (STORE / "bridge.json").write_text(json.dumps(R, indent=0))
     for q in R:
         print({k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()})
-    B = [q for q in R if q.get("clear", 0) > .1]
+    B = [q for q in R if q.get("clear", 0) > .1 and np.isfinite(q["Kitt Peak laid"])]
     print(len(R), "days,", len(B), "with Kitt Peak:", {k: round(float(np.mean([q[k] for q in B])), 3) for k in ("SOHO as before", "SOHO laid", "Kitt Peak laid")})
 
 

@@ -659,4 +659,23 @@ stretches held out) .926 with it and flux, .925 with the miss added. From H-alph
 ### Old film
 
 Unseen days, whole disk: scans of photographic film, 1996 to 1999, .771 right (26 days; all leading .511), electronic cameras 2000 to 2010 .826 (141), 2011 to 2026 .817 (133);
-where the network is 90 % sure .964, .963, .965. The film archive goes back to 1973 with an image a day; before 1996 untested, since that needs Kitt Peak's magnetograms.
+where the network is 90 % sure .964, .963, .965. The film archive goes back to 1973 with an image a day.
+
+### Film of 1974 to 1993 (`full_disk_old_film.py`)
+
+The network knows 1996 to 2026 only. Check: Kitt Peak's daily magnetograms (512-channel magnetograph, 1 arcsec pixels, February 1974 to April 1993, `nispdata.nso.edu/ftp/512_cdrom`),
+2,878 days with a film image as well. One day per 28-day stretch; days, scoring and the rule for the leading sign were committed before any score (8dbd0b4). 206 of 234 stretches
+have a day with enough activity to lay the measured field on the film (the film is turned by 1 to 2 degrees on most days, at times by 10; laid by unsigned field alone).
+
+| | days | right | all called leading | where 90 % sure |
+|---|---|---|---|---|
+| **1974 to 1993** | 206 | **.776** [.761, .791] | .521 | .943 |
+| 1974 to 1976 | 13 | .751 | .502 | |
+| 1977 to 1986 | 122 | .765 | .519 | |
+| 1987 to 1993 | 71 | .800 | .530 | |
+
+Over half right on 202 of 206 days; .525 against the next stretch's field. Rulers: 14 film days of 1996 to 1999 score .801 with SOHO and .805 with Kitt Peak, laid the same way, and the two give the same sign at .96 of the
+strong places (median). Laying SOHO's field raises the 1996 to 1999 film days from .772 to .792 (26 days, 10 stretches), the number to compare .776 with. The years when the sunspot cycle turns over (1976, 1986, 1987)
+are weaker, .692 against .787: on 7 March 1987 the main group, 0 to 10 degrees north, comes out reversed, most likely a last one of the old cycle that the rule by date took for new. Not mended here, since it was seen in the test.
+Bright or dark edges of the film make false field near the Sun's edge. Strength is, as before, only the usual field at that brightness.
+NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
