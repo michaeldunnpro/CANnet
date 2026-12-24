@@ -18,3 +18,5 @@ fetched by program, although the `robots.txt` of these sites asks programs to st
 
 **Since 24 December 2026 the scripts stop with an error before they fetch anything from these sites** (`closed_sites.py`). The files can be fetched by hand in a browser. When an
 observatory has agreed to downloads by program, take its line out of that file.
+
+One exception, made by the person who runs it: `get_kitt_peak.py` fetches 164 listed Kitt Peak files from that person's own computer (kitt_peak_downloads.md). It is not for automated runs.

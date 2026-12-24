@@ -2,6 +2,8 @@
 
 164 files, about 3 MB each. Part 1 (80 files, about 240 MB) is enough for a first test. Part 2 (84 files) makes the teaching stronger.
 
+`get_kitt_peak.py` fetches the same files when a person starts it on their own computer: slowly, only these files, and it stops at a refusal. By hand:
+
 1. Open the folders below one after the other. The start page is <https://nispdata.nso.edu/ftp/512_cdrom/>.
 2. In each folder, click the files whose names are in the list. A name is the date (year, month, day) followed by `MA.Z`, so `740812MA.Z` is 12 August 1974.
 3. Keep the names. If your Mac unpacks a file and drops the `.Z`, that is fine.
