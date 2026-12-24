@@ -7,7 +7,7 @@
 Fixed before any score of this kind was seen on film (on the unseen days of 2015 to 2026 the mean had helped, see full_disk_extra.py; the same 541 spots were scored once before,
 with single images, in full_disk_before_1974.py):
 - One image a day, the one nearest to the hour of the middle image, from the days within 3 days of it, as in full_disk_extra.py. The network is the current one, unchanged.
-- Film is turned by an unknown angle. The turn of each neighbour is the one, within 20 degrees of upright, that lays its bright and dark patterns best on those of the middle image,
+- Film is turned by an unknown angle. The turn of each neighbour is the one, within 30 degrees of upright, that lays its bright and dark patterns best on those of the middle image,
   turned with the Sun. No spot and no polarity is used. A neighbour counts if that correlation is at least LEAST.
 - Log odds are averaged with equal weights, places out of view left out. Spots, times and shares as in full_disk_before_1974.py. Intervals by drawing days.
 """
@@ -85,9 +85,9 @@ def lay_one(f):
     m = ndimage.map_coordinates(m, [(2 * y[::2, ::2] + .5) / 4, (2 * x[::2, ::2] + .5) / 4], order=1)
     k = on[::2, ::2] & (np.hypot(*D.GRID)[::4, ::4] < .85)
     s = soft(np.mean([B.grid(a, d, P) for d in G], 0))
-    T = np.arange(-20, 20.1, .5)
+    T = np.arange(-30, 30.1, .5)
     r = [np.corrcoef(ndimage.rotate(s, -t1, reshape=False, order=1)[k], m[k])[0, 1] for t1 in T]
-    turn = float(T[int(np.argmax(r))])
+    turn = -float(T[int(np.argmax(r))])
     ha = np.mean([B.grid(a, d, P + turn) for d in G], 0).astype(np.float32)
     check = np.corrcoef(soft(ha)[k], m[k])[0, 1]
     np.savez_compressed(f.with_suffix(".npz"), ha=ha, b0=M.tilt(t), hours=hours, r=check, turn=turn)
