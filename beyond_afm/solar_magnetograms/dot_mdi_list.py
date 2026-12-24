@@ -15,6 +15,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+import closed_sites
 import dot as D
 import dot_regions as R
 
@@ -32,6 +33,7 @@ def ls(p):
 def mdi(day, days=1):
     """Second of the day, field integration (s) and file of the day's magnetograms; of several days from this one on, if asked: then each has its day."""
     u = f"{JSOC}/cgi-bin/ajax/jsoc_info?op=rs_list&ds=mdi.fd_M_96m_lev182%5B{day[:4]}.{day[4:6]}.{day[6:]}_00:00_TAI/{days}d%5D&key=DATE__OBS,QUALITY,CRPIX1,CRPIX2,CDELT1,CROTA2,CRLT_OBS,RSUN_OBS,INTERVAL&seg=data"
+    closed_sites.check(u)
     for k in range(6):
         try:
             j = json.loads(urllib.request.urlopen(u, timeout=60).read())

@@ -28,6 +28,7 @@ from scipy import ndimage
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "solar_bright_points")]
+import closed_sites  # noqa: E402
 import dot as D  # noqa: E402
 import dot_regions as R  # noqa: E402
 import polarity_mc as M  # noqa: E402
@@ -142,6 +143,7 @@ def tilt(day):
 
 def download(u):
     import urllib.request
+    closed_sites.check(u)
     for k in range(5):
         try:
             return urllib.request.urlopen(u, timeout=120).read()

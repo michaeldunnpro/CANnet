@@ -7,7 +7,14 @@ Read on 24 December 2026 unless noted. "Programs" is what the site's `robots.txt
 | Kanzelhöhe, `cesar.kso.ac.at` (H-alpha, 1973 to today) | non-profit; send a copy of papers before publishing (read earlier) | "H-alpha data were provided by the Kanzelhöhe Observatory, University of Graz, Austria" | asked to stay out, except `.php` pages |
 | NSO / Kitt Peak, `nispdata.nso.edu` (magnetograms 1974 to 2003, Sacramento Peak H-alpha) | "freely available with one restriction": the credit | "NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL" | asked to stay out altogether |
 | Meudon, `bass2000.obspm.fr` (H-alpha since 1909) | CC BY-NC-SA 4.0: science and education, not commercial, results built on it shared under the same licence; ask the providers before publishing | "We acknowledge Paris Observatory for the use of spectroheliograms", provided by BASS2000 | asked to stay out of `/piwigo*` (all images before 1980), `/bass2000/data/`, `/cgi-bin/` and every address with a `?` |
+| Mitaka (Tokyo), `solarwww.mtk.nao.ac.jp` (H-alpha 1957 to 2019) | free to use with credit, also for research; tell them before publishing an article | "Credit: NAOJ" | no `robots.txt` found |
+| Mount Wilson sunspot drawings 1917 on, `archive.org` (collection `mountwilsonobservatory`) | open to the public and to science; send papers to the UCLA group before publishing | that the study uses data from the synoptic program at the 150-Foot Solar Tower, operated by UCLA with funding from NASA, ONR and NSF, under agreement with the Mt. Wilson Institute | open, except `/control/` and `/report/` |
+| Stanford's JSOC, `jsoc.stanford.edu` (magnetograms of SOHO and SDO) | not read | not read | `/cgi-bin/` and `/SUM*` listed as closed, which are the search and the files used here; the same site offers that search for scripts, so this may be meant for search engines |
+| Virtual Solar Observatory, `sdac.virtualsolar.org` (lists of images) | not read | not read | `/cgi/vsoi` listed as closed, which is the search that programs are given; perhaps meant for search engines too |
 | Mount Wilson sunspot polarities 1917 to 2016, `historicalsolardata.org` | CC BY 4.0 according to the page of the ISSI team | not read | server down (error 521) |
 
-Downloads made before this was read: the H-alpha images of `full_disk*.py` and the magnetograms of `full_disk_old_film.py` were fetched by program, at most three at a time, although
-both sites' `robots.txt` asks programs to stay out. **Do not run the downloading commands of these scripts again before the observatories have agreed.** Nothing has been downloaded from Meudon's gallery.
+Downloads made before this was read: the H-alpha images of `full_disk*.py`, the magnetograms of `full_disk_old_film.py`, and the SOHO and SDO magnetograms and image lists were
+fetched by program, although the `robots.txt` of these sites asks programs to stay out of those folders. Nothing has been downloaded from Meudon's gallery.
+
+**Since 24 December 2026 the scripts stop with an error before they fetch anything from these sites** (`closed_sites.py`). The files can be fetched by hand in a browser. When an
+observatory has agreed to downloads by program, take its line out of that file.

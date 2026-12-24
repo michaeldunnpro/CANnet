@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+import closed_sites
 import dot_mdi as X
 import dot_mdi_list as DL
 
@@ -43,6 +44,7 @@ BODY = ('<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.
 
 def images(a, b):
     """Kanzelhoehe's H-alpha images between two times: (time, address)."""
+    closed_sites.check(VSO)
     q = BODY.format(f"{a:%Y%m%d%H%M%S}", f"{b:%Y%m%d%H%M%S}").encode()
     for k in range(4):
         r = subprocess.run(["curl", "-s", "-m", "80", "-H", "Content-Type: text/xml", "-H", 'SOAPAction: "http://virtualsolar.org/VSO/VSOi#Query"', "--data-binary", "@-", VSO],
@@ -155,6 +157,7 @@ def every(first="20000101", last="20101031"):
 
 
 def fetch(u):
+    closed_sites.check(u)
     for k in range(4):
         r = subprocess.run(["curl", "-sS", "-f", "-m", "120", u], capture_output=True)
         if r.returncode == 0:

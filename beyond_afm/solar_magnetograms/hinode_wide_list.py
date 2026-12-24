@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
+import closed_sites
 import extra_hours
 import more_hours as MH
 from dot_mdi_list import mdi
@@ -33,6 +34,7 @@ BODY = ('<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.
 
 
 def frames(day, wave):
+    closed_sites.check(VSO)
     b = BODY.format(f"{day:%Y%m%d}", f"{day + dt.timedelta(1):%Y%m%d}", *WAVES[wave]).encode()
     for _ in range(3):
         r = subprocess.run(["curl", "-s", "-m", "80", "-H", "Content-Type: text/xml", "-H", 'SOAPAction: "http://virtualsolar.org/VSO/VSOi#Query"', "--data-binary", "@-", VSO],
