@@ -9,6 +9,7 @@ share of real releases among unlabelled candidates is
 
     python arrow.py null [--jobs 3]     # -> events/<sid>_null.npz
     python arrow.py share               # -> physics_arrow.csv
+    python arrow.py decoy               # -> physics_decoy.csv: how many detections would noise alone give
 """
 import argparse
 import json
@@ -34,12 +35,46 @@ def null_one(sid):
     t0 = time.time()
     Z = -R.Zc(sid)
     S = smooth(Z + R.OFF)
-    L, seeds = ev.basins(S, peaks3d(dog(Z), 0.25))
-    from scipy import ndimage
-    n = int(L.max())
-    pk = np.array(ndimage.maximum_position(S, L, np.arange(1, n + 1)), int).reshape(-1, 3)
-    np.savez(f, sim=R.sim_scores(Z, pk, json.load(open(R.PHYS))) if n else np.zeros((0, len(R.SFEATS))), peak=S[tuple(pk.T)], pts=pk)
-    return sid, f"{n} upside-down candidates ({time.time() - t0:.0f} s)"
+    D = dog(Z)
+    L, seeds = ev.basins(S, peaks3d(D, 0.25))
+    foot, pk = ev.footprint(S, Z + R.OFF, D, L, seeds)
+    np.savez(f, foot=foot, prop=ev.propagation(S, pk), sim=R.sim_scores(Z, pk, json.load(open(R.PHYS))) if len(pk) else np.zeros((0, len(R.SFEATS))),
+             peak=S[tuple(pk.T)], pts=pk, skew=float(((Z - Z.mean()) ** 3).mean() / Z.std() ** 3))
+    return sid, f"{len(pk)} upside-down candidates ({time.time() - t0:.0f} s)"
+
+
+def cmd_decoy(a):
+    """Target-decoy count (Elias & Gygi 2007): a decider on footprint, propagation and simulated-event features,
+    trained on the labelled movies of the other folds, is run on each held-out movie and on the same movie
+    upside down. Whatever it calls a spark there is noise, so at every cut decoys / detections estimates the
+    share of detections that are noise, whoever labelled them."""
+    import cv43
+    import events as ev
+    import pandas as pd
+    E = cv43.load_all()
+    N = {s: np.load(R.EV / f"{s}_null.npz") for s in ALL}
+    rows = []
+    for k in range(5):
+        tr, te = cv43.split(k)
+        for seed in range(3):
+            X = np.concatenate([ev.features(E[s], "foot+prop+sim") for s in tr])
+            y = np.concatenate([ev.train_labels(E[s], "plain") for s in tr])
+            m = ev.make_model("gb", seed).fit(X[y >= 0], y[y >= 0])
+            for s in te:
+                e, n = E[s], N[s]
+                for decoy, F, lab, arrow, h in ((0, ev.features(e, "foot+prop+sim"), e["label"], e["sim"][:, R.SFEATS.index("s_arrow_rel")], np.exp(e["foot"][:, 0])),
+                                                (1, np.concatenate([n["foot"], n["prop"], n["sim"]], 1), np.zeros(len(n["foot"])), n["sim"][:, R.SFEATS.index("s_arrow_rel")], n["peak"])):
+                    if len(F):
+                        P = m.predict_proba(F)
+                        rows.append(pd.DataFrame(dict(sid=s, i=np.arange(len(F)), decoy=decoy, seed=seed, p=P[:, 1], top=P.argmax(1), lab=lab, arrow=arrow, h=h)))
+    D = pd.concat(rows).groupby(["sid", "decoy", "i"], as_index=False).mean()
+    D.to_csv(OUT / "physics_decoy.csv", index=False)
+    print("cut  detections  labelled sparks  unlabelled  decoys  decoys/detections  arrow: labelled unlabelled decoy")
+    for c in (0.3, 0.5, 0.7, 0.8, 0.9, 0.95, 0.98):
+        d = D[(D.p >= c) & (D.top == 1)]
+        t, z = d[d.decoy == 0], d[d.decoy == 1]
+        print(f"{c}  {len(t)}  {(t.lab == 1).sum()}  {(t.lab == 0).sum()}  {len(z)}  {len(z) / max(len(t), 1):.3f}  "
+              f"{t[t.lab == 1].arrow.mean():.3f} {t[t.lab == 0].arrow.mean():.3f} {z.arrow.mean():.3f}")
 
 
 def cmd_share(a):
@@ -86,8 +121,8 @@ def cmd_share(a):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["null", "share"])
+    p.add_argument("cmd", choices=["null", "share", "decoy"])
     p.add_argument("--jobs", type=int, default=3)
     p.add_argument("--ids", nargs="*")
     a = p.parse_args()
-    R.pool_run(null_one, a) if a.cmd == "null" else cmd_share(a)
+    R.pool_run(null_one, a) if a.cmd == "null" else (cmd_share if a.cmd == "share" else cmd_decoy)(a)
