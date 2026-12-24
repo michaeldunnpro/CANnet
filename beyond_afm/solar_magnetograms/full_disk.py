@@ -3,6 +3,9 @@
     python beyond_afm/solar_magnetograms/full_disk.py every [first [last]]     every day of 2000 to 2010 with field, none within 14 days of any view used before:
                                                                                images on one grid, into STORE (about 4 GB, not kept), and the list of them
 
+    python beyond_afm/solar_magnetograms/full_disk.py more                     1996 to 1999 and Nov 2010 to 2026 as well: the observatory's one image per day, every third day,
+                                                                               field from SOHO/MDI, after 2010 from SDO/HMI (another 4 GB)
+
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria (cesar.kso.ac.at), one image near each magnetogram.
 Grid: the disk seen from Earth, north up, west right, STEP solar radii per pixel, so that the Sun is always 800 pixels wide.
 """
@@ -173,7 +176,7 @@ def halpha(b):
     x0, y0, R = h["CENTER_X"] - 1, h["CENTER_Y"] - 1, h["SOLAR_R"]
     t = np.radians(h["ANGLE"])  # the camera is not turned to solar north
     y, x = R * (np.cos(t) * GRID[0] + TURN * np.sin(t) * GRID[1]), R * (np.cos(t) * GRID[1] - TURN * np.sin(t) * GRID[0])
-    q = ndimage.map_coordinates(ndimage.gaussian_filter(a, .5), [y0 + y, x0 + x], order=1)
+    q = ndimage.map_coordinates(ndimage.gaussian_filter(a, .5 * max(R / 480, 1)), [y0 + y, x0 + x], order=1)
     r = np.hypot(*GRID)
     k = np.minimum((r * 40).astype(int), 39)
     med = np.array([np.median(q[k == i]) for i in range(40)])
@@ -187,7 +190,12 @@ def field(b, m):
     with fits.open(io.BytesIO(b)) as z:
         a = np.nan_to_num(np.asarray(z[-1].data, np.float32))
     ro, k = np.radians(float(m["CROTA2"])), float(m["RSUN_OBS"]) / float(m["CDELT1"])
-    a = ndimage.gaussian_filter(a, .6)
+    if a.shape[0] > 2000:  # HMI: four times finer than MDI, and reads 1.4 times less field (Liu et al. 2012)
+        a = 1.4 * a.reshape(2048, 2, 2048, 2).mean((1, 3))
+        k, m = k / 2, dict(m, CRPIX1=(float(m["CRPIX1"]) + .5) / 2, CRPIX2=(float(m["CRPIX2"]) + .5) / 2)
+        a = ndimage.gaussian_filter(a, 1.2)
+    else:
+        a = ndimage.gaussian_filter(a, .6)
     y, x = GRID * k
     v = ndimage.map_coordinates(a, [float(m["CRPIX2"]) - 1 + np.cos(ro) * y - np.sin(ro) * x, float(m["CRPIX1"]) - 1 + np.cos(ro) * x + np.sin(ro) * y], order=1)
     return np.where(np.hypot(*GRID) < .98, v, 0).astype(np.float32)
@@ -200,9 +208,85 @@ def agree(ha, v):
     return float(np.corrcoef(a, b)[0, 1])
 
 
+def synoptic(y):
+    """The observatory's image of each day of a year: date -> time, address"""
+    d = f"https://cesar.kso.ac.at/{'hafilm' if y < 2000 else 'halpha3s'}/FITS/synoptic/{y}/"
+    out = {}
+    for f in re.findall(r'href="(kanz_halph_fd_(\d{8})_(\d{6})[^"]*fts[^"]*)"', fetch(d).decode()):
+        out[dt.datetime.strptime(f[1], "%Y%m%d").date()] = (dt.datetime.strptime(f[1] + f[2], "%Y%m%d%H%M%S"), d + f[0])
+    return out
+
+
+def hmi(t):
+    u = f"{DL.JSOC}/cgi-bin/ajax/jsoc_info?op=rs_list&ds=hmi.M_720s%5B{t:%Y.%m.%d_%H:%M:%S}_TAI/12m%5D&key=QUALITY,CRPIX1,CRPIX2,CDELT1,CROTA2,CRLT_OBS,RSUN_OBS&seg=magnetogram"
+    j = json.loads(X.download(u))
+    if not j.get("count") or not j["segments"][0]["values"][0].endswith(".fits"):
+        return None
+    m = {k["name"]: k["values"][0] for k in j["keywords"]}
+    return dict(m, sec=t.hour * 3600 + t.minute * 60 + t.second, url=DL.JSOC + j["segments"][0]["values"][0])
+
+
+def more_one(t, u, cpu, only_images=False):
+    day = f"{t:%Y%m%d}"
+    h, sec = STORE / f"h_{day}.npy", t.hour * 3600 + t.minute * 60 + t.second
+    try:
+        if not h.exists():
+            with KSO:
+                b = fetch(u)
+            np.save(h, cpu.submit(halpha, b).result()[0].astype(np.float16))
+        if only_images:
+            return None
+        with SOHO:
+            if t.year < 2000:
+                M = [m for m in DL.mdi(day) if abs(m["sec"] - sec) < 2400]
+                m = min(M, key=lambda m: abs(m["sec"] - sec)) if M else None
+            else:
+                m = hmi(t)
+            b = X.download(m["url"]) if m else None
+        if m is None:
+            return dict(day=day, drop="no pair")
+        v = cpu.submit(field, b, m).result()
+        if not active(v):
+            h.unlink()
+            return dict(day=day, drop="no field")
+        ha = np.load(h)
+        r = agree(ha.astype(np.float32), v)
+        if r > GOOD:
+            np.save(STORE / f"{day}.npy", np.stack([ha, v.astype(np.float16)]))
+        h.unlink()
+        return dict(day=day, gap=abs(m["sec"] - sec), ha=u, mdi=m, r=round(r, 3), b0=float(m["CRLT_OBS"]))
+    except (RuntimeError, OSError, ValueError, KeyError, EOFError, TypeError) as e:
+        return dict(day=day, drop=repr(e)[:80])
+
+
+def more(only_images=""):
+    used = {dt.datetime.strptime(v[0], "%Y%m%d").date() for v in json.loads(VIEWS.read_text()).values()}
+    old = {t["day"]: t for t in json.loads(LIST.read_text())}
+    J, last = [], dt.date(1990, 1, 1)
+    for y in (*range(1996, 2000), *range(2010, 2027)):
+        for d, (t, u) in sorted(synoptic(y).items()):
+            if d >= dt.date(2010, 11, 1) or dt.date(1996, 5, 1) <= d < dt.date(2000, 1, 1):
+                if (d - last).days >= 3 and min(abs((d - k).days) for k in used) > 14 and not dt.date(2018, 6, 1) < d < dt.date(2020, 10, 1):  # hardly a sunspot then
+                    J.append((t, u))
+                    last = d
+    keep = lambda q: q.get("drop") in ("no pair", "no field") or "r" in q and (q["r"] <= GOOD or (STORE / f"{q['day']}.npy").exists())  # noqa: E731
+    J = [j for j in J if not keep(old.get(f"{j[0]:%Y%m%d}", {}))]
+    random.Random(0).shuffle(J)
+    print(len(J), "days to ask", flush=True)
+    with ThreadPoolExecutor(6) as p, ProcessPoolExecutor(2, get_context("spawn")) as cpu:
+        for i, q in enumerate(as_completed([p.submit(more_one, *j, cpu, bool(only_images)) for j in J])):
+            q = q.result()
+            if q:
+                old[q["day"]] = q
+            if i % 20 == 0:
+                print(i, q and (q["day"], q.get("drop") or q["r"]), flush=True)
+                LIST.write_text(json.dumps([old[k] for k in sorted(old)], indent=0))
+    LIST.write_text(json.dumps([old[k] for k in sorted(old)], indent=0))
+    print("done")
+
+
 def main(a):
-    if a[0] == "every":
-        every(*a[1:])
+    dict(every=every, more=more)[a[0]](*a[1:])
 
 
 if __name__ == "__main__":

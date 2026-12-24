@@ -1,7 +1,7 @@
 """The network of full_disk.py: H-alpha of a whole region -> which polarity lies where, plus and minus included.
 
-    python beyond_afm/solar_magnetograms/full_disk_net.py train NAME SEED STEPS [WIDTH [DAYS]]     on the days of full_disk.py, into data/NAME/
-    python beyond_afm/solar_magnetograms/full_disk_net.py check NAME [NAME ...]                    on the held-out days, side by side
+    python beyond_afm/solar_magnetograms/full_disk_net.py train NAME SEED STEPS [bend|days|regions]     on the days of full_disk.py, into data/NAME/
+    python beyond_afm/solar_magnetograms/full_disk_net.py check NAME [NAME ...]                           on the held-out days, side by side
 
 Images cannot tell plus from minus (polarity_fresh.py), but the sunspot cycle can: every region is turned to one standard form, the southern
 half mirrored to the north and signs taken against the usual leading polarity of that cycle and half (Hale's law). The network says how likely
@@ -20,13 +20,14 @@ from torch import nn
 import full_disk as D
 
 SIZE, KEEP = 192, D.X.DATA / "full_disk_net"
-WIDTH = 32
+WIDTH, BEND = 32, False
 
 
 def cycle(when, lat):
-    """Leading sign (Hale), as in signed.py; lat may be an array."""
-    turns = (when.year > 2008) + ((when.year == 2008) & (np.abs(lat) >= 20))
-    return np.where(lat >= 0, 1, -1) * (1 - 2 * turns)
+    """Leading sign (Hale): plus in the north in cycle 23, turned over from cycle to cycle. A new cycle starts at high latitudes. lat may be an array."""
+    y, high = when.year + (when.month - 1) / 12, np.abs(lat) >= 20
+    n = 22 + np.where(high, y >= 1996, y >= 1997) + np.where(high, y >= 2008, y >= 2009) + np.where(high, y >= 2019, y >= 2020.5)
+    return np.where(lat >= 0, 1, -1) * np.where(n % 2, 1, -1)
 
 
 def latitude(y, x, b0):
@@ -35,13 +36,21 @@ def latitude(y, x, b0):
     return np.degrees(np.arcsin(np.clip(y * np.cos(b) + z * np.sin(b), -1, 1)))
 
 
-def tile(ha, i, j, south, b0, size=SIZE):
+def cut(v, i, j, size, bend=None):
+    """Square round pixel (i, j), zero outside the image; bend: 2 x 2 matrix that turns and stretches it"""
+    g = size // 2 + (0 if bend is None else size // 4)
+    out = np.zeros((2 * g, 2 * g), np.float32)
+    a, b, c, d = max(i - g, 0), min(i + g, v.shape[0]), max(j - g, 0), min(j + g, v.shape[1])
+    out[a - i + g:b - i + g, c - j + g:d - j + g] = v[a:b, c:d]
+    if bend is None:
+        return out
+    return D.ndimage.affine_transform(out, bend, g - .5 - bend @ np.full(2, size / 2 - .5), (size, size), order=1)
+
+
+def tile(ha, i, j, south, b0, size=SIZE, bend=None):
     """Channels round grid pixel (i, j), standard form: H-alpha at 2.4 arcsec folded into 4 channels, |latitude|, west position"""
     h = size // 2
-    a = np.zeros((size, size), np.float32)
-    i0, j0 = i - h, j - h
-    s = np.s_[max(i0, 0):min(i0 + size, ha.shape[0]), max(j0, 0):min(j0 + size, ha.shape[1])]
-    a[s[0].start - i0:s[0].stop - i0, s[1].start - j0:s[1].stop - j0] = ha[s]
+    i0, j0, a = i - h, j - h, cut(ha, i, j, size, bend)
     y, x = (np.mgrid[i0:i0 + size, j0:j0 + size] - D.HALF + .5) * D.STEP
     lat = latitude(y, x, b0)
     on = a > 0
@@ -52,11 +61,8 @@ def tile(ha, i, j, south, b0, size=SIZE):
     return np.stack(f + [lat[::2, ::2] / 30, x[::2, ::2], on[::2, ::2]]).astype(np.float32)
 
 
-def truth(v, i, j, south, when, b0, size=SIZE):
-    h = size // 2
-    s = np.zeros((size, size), np.float32)
-    a, b, c, d = max(i - h, 0), min(i + h, v.shape[0]), max(j - h, 0), min(j + h, v.shape[1])
-    s[a - i + h:b - i + h, c - j + h:d - j + h] = v[a:b, c:d]
+def truth(v, i, j, south, when, b0, size=SIZE, bend=None):
+    h, s = size // 2, cut(v, i, j, size, bend)
     s = s * cycle(when, latitude((i - D.HALF + .5) * D.STEP, (j - D.HALF + .5) * D.STEP, b0))
     s = s[::-1] if south else s
     return s.reshape(h, 2, h, 2).mean((1, 3)).astype(np.float32)
@@ -114,7 +120,11 @@ class Tiles:
         p = int(np.searchsorted(c, rng.random() * c[-1]))
         i, j = (int(np.clip(u * 8 + rng.integers(-24, 25), 60, v.shape[0] - 60)) for u in divmod(p, n))
         south = latitude((i - D.HALF + .5) * D.STEP, (j - D.HALF + .5) * D.STEP, b0) < 0
-        x, y = tile(ha, i, j, south, b0), truth(v, i, j, south, when, b0)
+        m = None
+        if jitter and BEND and rng.random() < .8:  # turned by up to 12 degrees, stretched by up to 20 % either way
+            c, s, k = rng.uniform(-.21, .21), rng.uniform(.85, 1.2, 2), rng.uniform(-.1, .1)
+            m = np.array([[np.cos(c), -np.sin(c)], [np.sin(c), np.cos(c)]]) @ np.array([[s[0], k], [0, s[1]]])
+        x, y = tile(ha, i, j, south, b0, bend=m), truth(v, i, j, south, when, b0, bend=m)
         if jitter:
             x[:4] = x[:4] * rng.uniform(.7, 1.4) + rng.uniform(-.2, .2) * x[6]
         return x, y
@@ -145,14 +155,20 @@ def predict(net, X):
         return torch.cat([net(x).float() for x in X.split(32)])
 
 
-def train(name, seed, steps, width=WIDTH, most=0, batch=16):
-    """most: only that many of the days, taken at random (smaller sets lie inside larger ones)"""
+def train(name, seed, steps, way="", batch=16):
+    """way: "bend", turned and stretched copies; "days", a random half of the days; "regions", half of the 28-day stretches, all days of each"""
+    global BEND
+    BEND = way == "bend"
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     T = [t for t in days() if t[3] == "teach"]
-    T = Tiles([T[k] for k in np.random.default_rng(0).permutation(len(T))[:most or None]])
+    if way == "days":
+        T = [T[k] for k in np.random.default_rng(0).permutation(len(T))[:len(T) // 2]]
+    if way == "regions":
+        T = [t for t in T if t[1].toordinal() // 28 % 5 < 3]
+    T = Tiles(T)
     XV, YV, _ = held_out(2)
-    net = Net(width)
+    net = Net()
     print(len(T.Q), "days for training,", len(XV) // 2, "held out,", sum(p.numel() for p in net.parameters()), "weights", flush=True)
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=.02)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, 4e-3, total_steps=steps)
@@ -212,6 +228,6 @@ def check(names):
 
 if __name__ == "__main__":
     if sys.argv[1] == "train":
-        train(sys.argv[2], *(int(v) for v in sys.argv[3:]))
+        train(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), *sys.argv[5:])
     else:
         check(sys.argv[2:])
