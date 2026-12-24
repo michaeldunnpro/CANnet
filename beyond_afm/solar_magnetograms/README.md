@@ -626,4 +626,4 @@ The same 81 views (second use; the network had been chosen on the unseen days ab
 | threads found one, both are there, 13 | 10 | .501 | .695 | .690 |
 
 Current minus first: all +.020 [-.015, +.055]; threads found both +.079 [+.014, +.158]; the missed-polarity views did not gain. 24 Sep 2006 and 7 July 2007 now come out
-right; 19 May 2007 and parts of AR10786 still do not, and AR10789 (one polarity, had been right) is now reversed.
+right; 19 May 2007 and parts of AR10786 still do not, and AR10789 (one polarity, had been right) is now reversed. From the command, headers alone for the pointing: 7 July 2009 .949, 28 Apr 2007 .896.
