@@ -16,7 +16,7 @@ Read on 24 December 2026 unless noted. "Programs" is what the site's `robots.txt
 Downloads made before this was read: the H-alpha images of `full_disk*.py`, the magnetograms of `full_disk_old_film.py`, and the SOHO and SDO magnetograms and image lists were
 fetched by program, although the `robots.txt` of these sites asks programs to stay out of those folders. Nothing has been downloaded from Meudon's gallery.
 
-**Since 24 December 2026 the scripts stop with an error before they fetch anything from these sites** (`closed_sites.py`). The files can be fetched by hand in a browser. When an
-observatory has agreed to downloads by program, take its line out of that file.
-
-One exception, made by the person who runs it: `get_kitt_peak.py` fetches 164 listed Kitt Peak files from that person's own computer (kitt_peak_downloads.md). It is not for automated runs.
+**How this project handles it, decided by its owner on 24 December 2026:** fetching chosen files for a study is fine, as nobody archives a site here, but politely: a few files at a
+time, only what is needed, no second try after a refusal, folders that answer 403 stay closed, hidden links on list pages are never followed. `closed_sites.py` says once per run what a
+site asks. For a few hours on that day the scripts stopped before these sites instead; the first 164 Kitt Peak files of `kitt_peak_downloads.md` were fetched in that time by the owner, with
+`get_kitt_peak.py`.

@@ -21,8 +21,10 @@ Fixed before any day kept aside was scored:
   with the Sun to the time of the film. An image counts if full_disk.agree is over LEAST, if no mirror image of the field matches within .1, and if there is an active region.
   LEAST is below full_disk.GOOD because this film is paler: on the teaching days 96 % of the images that count then lie within 4 degrees of upright, as with GOOD (98 %),
   and 105 days are left in place of 91. Neither sign of the field enters. The network gets the film upright.
-- Ways to teach, all from the current two networks, learning rate as in full_disk_extra.py: "plain" (1500 steps), "bend" (1500 steps, tiles also turned and stretched), "short"
-  (600 steps). The way is chosen on the teaching days alone: four folds by stretch (s % 5 = 1 to 4), each scored by a network (seed 0) that was not taught on it.
+- Ways to teach, all from the current two networks, learning rate as in full_disk_extra.py: "plain" (1500 steps on the listed days), "bend" (the same, tiles also turned and
+  stretched), "more" and "more_bend" (2500 steps on all days). The way is chosen on the teaching days alone: four folds by stretch (s % 5 = 1 to 4), each scored on its listed days
+  by a network (seed 0) that was not taught on that fold nor, for "more", within two weeks of its listed days, so that no region is seen in both. Of the last two only the one that follows the better of the first two is run. (A "short" way was planned first and
+  dropped for "more", without having been run.)
 - Score: full_disk_map.score, share of the field over 30 G inside its edge with the right plus or minus, a day per stretch; mean over days, intervals by drawing days.
   Main comparison: "film" minus "before" (the current network) on single images. Teaching helps if the whole 95 % interval is above zero. Second: the same with the mean over days.
 - Third: the 541 sunspots of 1957 to 1973 of full_disk_before_1974.py, film without any magnetogram, with the same networks. Those spots were scored three times before.
@@ -54,7 +56,7 @@ import full_disk_old_film as O
 
 STORE, OUT, TABLE = Path("/dev/shm/kp"), D.X.DATA / "full_disk_film", D.X.DATA / "full_disk_film.csv"
 NEAR, DAYS, TURN, LEAST, MORE = 36, 3, 30, .2, 4
-WAYS = dict(plain=(1500, False), bend=(1500, True), short=(600, False))
+WAYS = dict(plain=(1500, False, False), bend=(1500, True, False), more=(2500, False, True), more_bend=(2500, True, True))  # steps, bent tiles, all days
 
 
 def listed():
@@ -94,7 +96,7 @@ def film_list(p):
     f, S = STORE / "film.json", {}
     if not f.exists():
         for t in p.map(lambda y: Y.read(f"{Y.URL}/{y}/"), range(1974, 1993)):
-            for n in set(re.findall(r'href="(hm\d{10})\.jpg"', t.decode("latin1"))):
+            for n in set(re.findall(r'href="(hm\d{6}(?:[01]\d|2[0-3])[0-5]\d)\.jpg"', t.decode("latin1"))):  # a few names hold no valid time
                 S.setdefault(n[2:8], []).append(n)
         f.write_text(json.dumps(S))
     return json.loads(f.read_text())
@@ -153,10 +155,10 @@ def choose():
 
 def more():
     L, C = json.loads((STORE / "days.json").read_text()), choose()
-    todo = [d for d in sorted(C) if not (STORE / "field" / f"{d}.npy").exists()]
-    print(len(C), "more days:", {u: sum(q[0] == u for q in C.values()) for u in ("teach", "check")}, "to fetch", len(todo), flush=True)
     when = STORE / "when.json"
     W = json.loads(when.read_text()) if when.exists() else {}
+    todo = sorted(set(C) - set(W))
+    print(len(C), "more days:", {u: sum(q[0] == u for q in C.values()) for u in ("teach", "check")}, "to fetch", len(todo), flush=True)
 
     def one(d):
         return O.measured(kitt_peak(f"{O.KP}512_cdrom/512_{C[d][1]}/{C[d][2]}"), d)
@@ -165,7 +167,8 @@ def more():
             try:
                 v, t = q.result()
             except (ValueError, KeyError, TypeError, StopIteration) as e:
-                print(d, repr(e)[:100], flush=True)
+                print(d, repr(e)[:100], flush=True)  # some headers of 1986 give no time
+                W[d] = ""
                 continue
             except RuntimeError:
                 p.shutdown(wait=False, cancel_futures=True)
@@ -176,7 +179,7 @@ def more():
             if i % 50 == 0:
                 print(i, len(todo), d, flush=True)
     for d in C:
-        if d in W:
+        if W.get(d):
             L[d] = dict(use=C[d][0], when=W[d])
     film_of(L)
 
@@ -213,9 +216,11 @@ def lay_one(q):
     big = np.repeat(np.repeat(v, 2, 0), 2, 1)
     r = D.agree(ha, big)
     out |= dict(time=str(t), b0=b0, hours=round(hours, 2), turn=turn, r=round(r, 3), clear=round(float(clear), 3), grey=[round(d["grey"]) for d in G])
-    np.save(STORE / "pairs" / f"{day}_{n}.npy", np.stack([ha, big]).astype(np.float16))
     why = "no match" if not r > LEAST else "no clear match" if not clear > .1 else "no active region" if not D.active(big) else ""
-    return out | (dict(drop=why) if why else {})
+    if why:
+        return out | dict(drop=why)
+    np.save(STORE / "pairs" / f"{day}_{n}.npy", np.stack([ha, big]).astype(np.float16))
+    return out
 
 
 def lay():
@@ -240,11 +245,11 @@ def tell():
               {w: sum(q.get("drop") == w for q in Q) for w in {q["drop"] for q in Q if "drop" in q}}, "turn, percentiles", np.percentile([q["turn"] for q in ok], [2, 10, 50, 90, 98]), "match", np.median([q["r"] for q in ok]))
 
 
-def pairs(use, folds=(0, 1, 2, 3, 4)):
-    """Usable pairs of each day, the nearest in time first"""
-    out = {}
+def pairs(use, folds=(0, 1, 2, 3, 4), every=True):
+    """Usable pairs of each day, the nearest in time first; every: with the days added later"""
+    out, first = {}, listed()
     for q in json.loads((STORE / "pairs.json").read_text()):
-        if q["use"] == use and "drop" not in q and abs(q["hours"]) <= NEAR and dt.datetime.strptime(q["day"], "%Y%m%d").toordinal() // 28 % 5 in folds:
+        if q["use"] == use and (every or q["day"] in first) and "drop" not in q and abs(q["hours"]) <= NEAR and dt.datetime.strptime(q["day"], "%Y%m%d").toordinal() // 28 % 5 in folds:
             out.setdefault(q["day"], []).append(q)
     return {d: sorted(Q, key=lambda q: abs(q["hours"])) for d, Q in out.items()}
 
@@ -263,7 +268,9 @@ def train(way, seed, fold=None, batch=16):
     N.BEND = WAYS[way][1]
     torch.manual_seed(seed)
     folds = [k for k in (1, 2, 3, 4) if fold is None or k != int(fold)]
-    H = N.Tiles([(file(q), dt.datetime.fromisoformat(q["time"]).date(), q["b0"], "") for Q in pairs("teach", folds).values() for q in Q])
+    number = lambda d: dt.datetime.strptime(d, "%Y%m%d").toordinal()  # noqa: E731
+    left = [number(d) for d, use in listed().items() if fold is not None and use == "teach" and number(d) // 28 % 5 == int(fold)]
+    H = N.Tiles([(file(q), dt.datetime.fromisoformat(q["time"]).date(), q["b0"], "") for d, Q in pairs("teach", folds, WAYS[way][2]).items() if all(abs(number(d) - k) >= 14 for k in left) for q in Q])
     rng, net = np.random.default_rng(seed), N.nets()[seed]
     name = f"{way}_s{seed}" + ("" if fold is None else f"_without{fold}")
     print(name, len(H.Q), "images", flush=True)
@@ -323,7 +330,7 @@ def fold_score(q):
     torch.set_num_threads(1)
     way, k = q
     nets = N.nets()[:1] if way == "before" else load([STORE / "folds" / f"{way}_s0_without{k}.pt"])
-    return way, {d: rate(Q[0], nets)["all"] for d, Q in pairs("teach", (k,)).items()}
+    return way, {d: rate(Q[0], nets)["all"] for d, Q in pairs("teach", (k,), False).items()}
 
 
 def pick():
@@ -387,24 +394,24 @@ def score():
                 s, w = s + F.back(get_map(q), main["b0"], h), w + F.back(np.ones_like(o), main["b0"], h)
             for lab, m, n in (("", o, 1), (" + days", s / w, 1 + len(other))):
                 r = M.score(m, v, t, main["b0"])
-                T.append(dict(day=d, film=main["film"], hours=main["hours"], turn=main["turn"], match=main["r"], arm=arm + lab, images=n, right=round(r["all"], 4), all_leading=round(r["all_leading"], 4),
+                T.append(dict(day=d, stretch=dt.datetime.strptime(d, "%Y%m%d").toordinal() // 28, film=main["film"], hours=main["hours"], turn=main["turn"], match=main["r"], arm=arm + lab, images=n, right=round(r["all"], 4), all_leading=round(r["all_leading"], 4),
                               sure_share=round(r["sure 0.9"][0], 4), right_where_sure=round(r["sure 0.9"][1], 4)))
     with TABLE.open("w", newline="") as f:
         w = csv.DictWriter(f, T[0], lineterminator="\n")
         w.writeheader()
         w.writerows(T)
-    days = sorted({q["day"] for q in T})
-    J = np.random.default_rng(0).integers(0, len(days), (4000, len(days)))
-    A = {a: np.array([next(q["right"] for q in T if q["day"] == d and q["arm"] == a) for d in days]) for a in dict.fromkeys(q["arm"] for q in T)}
+    S = sorted({q["stretch"] for q in T})
+    J = np.random.default_rng(0).integers(0, len(S), (4000, len(S)))
+    A = {a: np.array([np.mean([q["right"] for q in T if q["stretch"] == s and q["arm"] == a]) for s in S]) for a in dict.fromkeys(q["arm"] for q in T)}
     ci = lambda e: "[%+.3f, %+.3f]" % tuple(np.quantile(e[J].mean(1), (.025, .975)))  # noqa: E731
-    print(len(days), "days kept aside; all leading %.3f; images a day %.1f" % (np.mean([q["all_leading"] for q in T if q["arm"] == "before"]), np.mean([q["images"] for q in T if q["arm"].endswith("days")])))
+    print(len({q["day"] for q in T}), "days kept aside in", len(S), "stretches; all leading %.3f; images a day %.1f" % (np.mean([q["all_leading"] for q in T if q["arm"] == "before"]), np.mean([q["images"] for q in T if q["arm"].endswith("days")])))
     for a, r in A.items():
         Q = [q for q in T if q["arm"] == a]
         print(f"{a:15s} {r.mean():.3f} {ci(r)}  more than 90 % sure: {np.mean([q['sure_share'] for q in Q]):.2f} of the field, {np.nanmean([q['right_where_sure'] for q in Q]):.3f} right")
     for a, b in (("film", "before"), ("before + days", "before"), ("film + days", "before + days"), ("film + days", "before")):
         if a in A:
             e = A[a] - A[b]
-            print(f"{a} minus {b}: {e.mean():+.3f} {ci(e)}, better on {(e > 0).sum()} of {len(e)}")
+            print(f"{a} minus {b}: {e.mean():+.3f} {ci(e)}, better in {(e > 0).sum()} of {len(e)}")
 
 
 def spots_start(arm):
