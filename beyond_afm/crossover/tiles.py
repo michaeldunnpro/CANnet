@@ -274,7 +274,15 @@ def cmd_gaps(a):
     for gap in (1, 2, 4, 8, "still"):
         C = {}
         for m in ("varied", "yesno"):
-            C[m] = np.mean([[curve_at(z["R"], z["G"], w, area) for w in W] for z in (np.load(TMP / f"rg_{m}_s{s}_{gap}.npz") for s in (0, 1))], 0)
+            runs = []
+            for s in (0, 1):
+                z = np.load(TMP / f"rg_{m}_s{s}_{gap}.npz")
+                R, G = z["R"], z["G"]
+                R = R[np.argsort(-R[:, 0])]
+                far = np.searchsorted(np.cumsum(R[:, 1] == 0), 4 * a.n * area)  # marks beyond 4 false per tile never set a cut
+                R = R[:far]
+                runs.append([curve_at(R, G, w, area) for w in W])
+            C[m] = np.mean(runs, 0)
         D = C["varied"] - C["yesno"]
         lo, hi = np.percentile(D[1:], [2.5, 97.5], axis=0)
         for k, b in enumerate((1.0, 0.5, 0.25, 0.1)):

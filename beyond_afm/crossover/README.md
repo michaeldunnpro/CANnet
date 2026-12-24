@@ -21,6 +21,17 @@ on them is weaker evidence than a win on fresh data; where fresh data can be mad
 
 ## Results (24 Dec 2026)
 
+| Idea | AFM | Colloids | Dusty plasma | Sparks |
+|---|---|---|---|---|
+| 1. Tiles of the training size | | no difference | | |
+| 2. Strength instead of yes/no | much worse | no better | better than yes/no, below plain LoG | |
+| 3. Trees over scores, neighbours, header | no proven gain | not run | no gain | |
+| 4. A second image | no gain | | | |
+| 5. Deciding marks together (Monte Carlo) | **gain** | no better than merging | nothing | nothing |
+| 6. Training on uneven frame spacing | | **gain when frames are 4 or more apart**, small loss at 1 | | |
+
+Trees on the colloids were planned and not run: they had given nothing on the two datasets with real labels.
+
 ### 5. Deciding marks together: helps the AFM, nothing else
 
 The AFM sees the same two defects in every bias image, so a mark's neighbours are the marks at the same place 0.1 and 0.2 V away. The
@@ -91,3 +102,23 @@ Each net was trained twice with each target (10 epochs, same tiles); the interva
 - **AFM, strict rule** (`real.py afm`): mean sightings 70.6 against 118.6 on Dataset 2 [-67.0, -28.4] and 77.8 against 96.4 on Dataset 1 [-39.0, -0.8]. The strength nets' false marks
   are background features 30 to 50 binned px from any defect (biases late in the sweep). They are rated as strong as a middling defect, above the faint ones. A yes/no net
   learns that a bright patch of the wrong shape is no defect; a strength net gives it a middle value. On the Sun strength was the question itself, here it is not.
+- **Colloids, synthetic** (`real.py colloids`): recall at 1 / 0.1 false per tile .884 / .704 against .893 / .740; after merging marks closer than 3 px .885 / .723 against .890 / .739. Placing is a little finer
+  (0.312 against 0.336 px). No intervals were worked out for these.
+
+### 6. Training on uneven spacing: makes the colloid net robust to skipped frames
+
+The colloid nets see the frames before and after. Two were trained with those frames 1 to 8 frames away (`strength.py train colloids --mode varied`), two with 1 frame as before.
+Recall at 0.1 false per 64 x 64 px on 60 new synthetic frames, runs averaged (`tiles.py spacing`, `gaps`); right, the real video (`tiles.py realgaps`, 24 frames): share of the 15,174 marks of the four nets' mean map found again,
+where each net may place as many marks.
+
+| Neighbour frames | mixed | next door only | difference | real: mixed | real: next door only | difference |
+|---|---|---|---|---|---|---|
+| 1 frame away | .773 | .793 | -.021 [-.039, -.009] | .963 | .963 | .000 [-.003, +.004] |
+| 2 | .757 | .750 | +.007 [-.008, +.019] | .953 | .948 | +.005 [+.002, +.008] |
+| 4 | .734 | .682 | +.052 [+.035, +.070] | .943 | .922 | +.021 [+.017, +.025] |
+| 8 | .698 | .571 | +.127 [+.109, +.146] | .931 | .869 | +.062 [+.058, +.066] |
+| centre frame three times | .637 | .645 | -.008 [-.022, +.003] | .956 | .951 | +.005 [+.003, +.007] |
+
+- The net trained on next-door frames does worse with frames 8 apart than with no neighbours at all (.571 against .645). The mixed one always gains from them on synthetic frames.
+- The real-video reference is the nets' own marks at spacing 1, not truth. By it, repeating the centre frame is as good as frames 4 or more apart for both kinds of net, so there the mixed training protects from harm rather than adding particles.
+- The magnetogram case was the same fault: images 2 to 3 minutes apart shown to nets that had learned from 1 minute.
