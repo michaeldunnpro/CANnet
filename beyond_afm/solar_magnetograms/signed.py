@@ -4,8 +4,10 @@
 
   --g, --ca  as for predict.py, which gives the strength; here Ca II H is needed
   --ha       the H-alpha image nearest in time (at most 5 minutes away), within 0.36 A of the line centre
+  --disk     better than --ha, which is then not needed: a full-disk H-alpha image of Kanzelhoehe Observatory from the same day
+             (cesar.kso.ac.at, halpha1a/ to 2004, halpha2a/ 2005 to 2010, folder processed/), at most 1.4 days away
   --out      FITS file: first the field in percent (|Stokes V| of the continuum) with its sign, plus = towards us; nan where no sign was given.
-             STRENGTH the predicted strength everywhere; AGREEMENT how many of the six runs gave a patch the same sign (1 = all);
+             STRENGTH the predicted strength everywhere; AGREEMENT how many of the six runs gave a patch the same sign (1 = all), with --disk how sure the network is;
              HAS_CA where Ca II H covers the field. A picture is saved beside it (.png).
 
 How: every magnetic patch gets a sign by a Monte Carlo (polarity_mc.py with polarity_fix.py's rule) from the direction of the H-alpha threads
@@ -19,6 +21,9 @@ sign. Where both polarities are FOUND, plus and minus are the right way round in
 --refined adds two more pieces of physics (polarity_refine.py) and is a second opinion for that case: it mended five of nine such views it was
 tuned around, but on new places it added a wrong second polarity in two views and mended none. It also hangs on
 small changes in the input: 28 Apr 2007 came out right in the tuning test and not from this command.
+With --disk a network that sees 460 arcsec round the view gives plus and minus (full_disk_net.py, taught on other days). Plus and minus right for 87 % of the
+field over 45 places, against 71 % without; where one polarity was missed 70 % against 50 %. No gain where both had been found (78 against 80 %). A region whose
+polarities lie the wrong way round for its cycle can come out reversed as a whole (July 2005 did).
 Checked for 2004 to 2010, at most 45 degrees from the disk centre.
 """
 import argparse

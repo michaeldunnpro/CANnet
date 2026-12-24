@@ -568,3 +568,29 @@ All 85 films together: +.023 [-.007, +.054]. So the earlier rule stays the defau
 opinion. Run through the command, whose
 strength map differs by a hair from the tested one, 28 Apr 2007 gets one polarity again (.66 instead of .91): the right pattern scores only 4 units
 (316.9 against 312.5) above one polarity and one or two of the twelve runs find it, so part of the gain above hangs on chance. A view alone hardly tells "truly one polarity" from "second one missed": the balance term guesses, and it guessed wrong on new places.
+
+## The rest of the region from a full-disk image (`full_disk.py`, `full_disk_net.py`, `full_disk_views.py`): one-sided views settled more often
+
+A narrow view hardly tells "one polarity" from "second one missed". A full-disk H-alpha image of the same day shows the whole region. Images: Kanzelhöhe
+Observatory (University of Graz, Austria; their policy asks to be named, and to be contacted before use), 1 megapixel, 2.2 arcsec per pixel, 2000 to 2010.
+
+**Network.** U-Net (0.5 million weights) on 460 arcsec of H-alpha, 4.8 arcsec output: how likely the field has the leading sign of its cycle and hemisphere (Hale);
+the south is mirrored to the north. Taught with SOHO/MDI on 484 days of 2000 to 2010, none within 14 days of any view used here; 109 other days (every fifth 28-day stretch)
+held out: .776 of the field with the right plus or minus, .521 if all is called leading. More days helped (.734 with half of them). Two runs averaged.
+
+**On the 81 views** with an image within 1.4 days (45 places, never used in teaching; comparisons and settings of the joint way written down first).
+Share of the measured flux with the right plus or minus, places weighted alike:
+
+| views | places | threads + Hale | network alone | old sides, network's plus | both in one Monte Carlo |
+|---|---|---|---|---|---|
+| all, 81 | 45 | .712 | .869 | .844 | .874 |
+| threads found one polarity, 45 | 28 | .632 | .901 | .844 | .899 |
+| ... and both are there, 13 | 10 | .501 | .695 | .556 | .680 |
+| threads found both, 36 | 25 | .796 | .784 | .803 | .800 |
+
+Network minus threads: all +.156 [+.059, +.264]; one polarity missed +.195 [+.016, +.358] (grouping into sides alone: .814 against .650, +.164 [+.057, +.263]);
+both found -.012 [-.123, +.111], so no gain there. Joining the two adds nothing over the network, so `signed.py --disk` uses the network alone.
+Control, all pixels with predicted field: .856; H-alpha blanked .549; H-alpha mirrored east to west .438. So the image carries it.
+
+It still fails in places: AR10786 (July 2005) comes out as a whole reversed or mixed, 19 May 2007 and 11 Aug 2007 reversed. Places of the views come from the match with
+MDI's unsigned field; in the command they come from the headers: 7 July 2009 .95 (threads .52), 28 Apr 2007 .90 (.65), field around the patches included.
