@@ -70,3 +70,28 @@ stripes that pass as sparks. `unlabelled.py rescore` writes the 448 to review (`
 Share of the top 6,000 marks confirmed by the other cameras: 0.830 along paths, 0.827 without (+0.003 [+0.001, +0.005]).
 Marks the other cameras do not confirm still persist in 7 of 8 neighbouring frames: 100 / 98.9 / 95.4 / 62 / 4.5 % for
 ranks 1-2000 / 2001-4000 / 4001-5000 / 5001-6000 / 6001-8000 (chance 16 %). The stereo check misses real particles.
+
+### Idea 4: the network with diffusion built in, against its twin without physics
+Same scoring as the table above. `ph_net` adds the physics network's scores to the yardstick, `ph_plain` the twin's, `ph_all`
+release + simulation + physics network.
+
+| Method | Sparks | Waves | Puffs |
+|---|---|---|---|
+| `gb_fccp`, the yardstick | 0.548 (0.558) | 0.549 (0.643) | 0.355 (0.413) |
+| `ph_net` | 0.558 (0.570) | 0.532 (0.583) | 0.347 (0.420) |
+| `ph_plain` | 0.547 (0.558) | 0.389 (0.470) | 0.377 (0.446) |
+| `ph_all` | 0.558 (0.570) | 0.558 (0.618) | 0.335 (0.425) |
+
+`ph_net` against the yardstick: sparks +0.011 [-0.01, +0.03], waves -0.018 [-0.11, +0.06], puffs -0.007 [-0.04, +0.02].
+Against `ph_plain`: sparks +0.011 [-0.01, +0.03], waves +0.143 [-0.09, +0.34], puffs -0.030 [-0.07, +0.01]. All within chance.
+
+### The 9 test movies, once
+`ph_net` has the best one-to-one spark score, so it is the pick. Pooled cuts, one-to-one (Dotti et al.'s rule), scored by `cv43.py score --final`:
+
+| Method | Sparks | Waves | Puffs |
+|---|---|---|---|
+| `ph_net` | 0.506 (0.509) | 0.923 (0.923) | 0.364 (0.471) |
+| `gb_fccp`, refitted the same day | 0.509 (0.512) | 0.875 (0.941) | 0.355 (0.426) |
+
+No difference is beyond chance (9 movies, a handful of waves). The pooled cuts are medians over cross-validation folds that
+include these 9 movies, so this compares two systems; it is not a clean test of either.
