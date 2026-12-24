@@ -592,5 +592,38 @@ Network minus threads: all +.156 [+.059, +.264]; one polarity missed +.195 [+.01
 both found -.012 [-.123, +.111], so no gain there. Joining the two adds nothing over the network, so `signed.py --disk` uses the network alone.
 Control, all pixels with predicted field: .856; H-alpha blanked .549; H-alpha mirrored east to west .438. So the image carries it.
 
-It still fails in places: AR10786 (July 2005) comes out as a whole reversed or mixed, 19 May 2007 and 11 Aug 2007 reversed. Places of the views come from the match with
+*(This was the first network, taught on 484 days. The current one follows.)* It failed in places: AR10786 (July 2005) comes out as a whole reversed or mixed, 19 May 2007 and 11 Aug 2007 reversed. Places of the views come from the match with
 MDI's unsigned field; in the command they come from the headers: 7 July 2009 .95 (threads .52), 28 Apr 2007 .90 (.65), field around the patches included.
+
+### Taught on many more days: 1996 to 2026
+
+The observatory also keeps one good image per day, 1973 to today (`hafilm/FITS/synoptic`, `halpha3s/FITS/synoptic`). `full_disk.py every` takes every day of 2000 to
+October 2010 (1,554 usable of 2,705), `full_disk.py more` every third day of 1996 to 1999 and November 2010 to 2026 (1,474 of 1,909; field from SOHO/MDI, then SDO/HMI).
+Together 3,028 days, none within 14 days of a view. Stricter check: the middle 14 days of every fifth 28-day stretch, 14 days or more from any day taught.
+Share of the field with the right plus or minus, stretches weighted alike:
+
+| network, two runs averaged | days taught | 2000 to 2010, 142 days | other years, 159 days |
+|---|---|---|---|
+| all called leading | | .550 | .532 |
+| first network | 484 | .796 | .762 |
+| every day of 2000 to 2010 | 1,113 | .811 | |
+| ... turned and stretched copies as well | 1,113 | .810 | .786 |
+| all years, turned and stretched copies | 2,129 | .823 | .801 |
+| ... mean of nine tiles shifted by up to 77 arcsec (**current**) | 2,129 | **.833** | **.812** |
+
+Current minus first: +.037 [+.027, +.047], better in 17 of 18 stretches; other years +.050 [+.038, +.061], 42 of 46. Half the days (556) or half the regions (550)
+cost .016 and .010 against 1,113 (single runs), so each doubling brings about one point in a hundred, whichever way. Turned copies: +.006 [+.001, +.013] for one
+run, none for two averaged; kept, since longer training otherwise starts to memorise. The network knows when it is unsure: where it gives 90 % or more (54 % of the
+field) it is right for 95 %. The errors are mostly in weak, scattered field.
+
+The same 81 views (second use; the network had been chosen on the unseen days above):
+
+| views | places | threads + Hale | first network | current |
+|---|---|---|---|---|
+| all, 81 | 45 | .712 | .869 | .889 |
+| both polarities there, 42 | 25 | .711 | .795 | .827 |
+| threads found both, 36 | 25 | .796 | .784 | .863 |
+| threads found one, both are there, 13 | 10 | .501 | .695 | .690 |
+
+Current minus first: all +.020 [-.015, +.055]; threads found both +.079 [+.014, +.158]; the missed-polarity views did not gain. 24 Sep 2006 and 7 July 2007 now come out
+right; 19 May 2007 and parts of AR10786 still do not, and AR10789 (one polarity, had been right) is now reversed.

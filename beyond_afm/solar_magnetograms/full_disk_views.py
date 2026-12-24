@@ -216,12 +216,13 @@ def compare(*names):
     with get_context("spawn").Pool(4) as p:
         A = pd.DataFrame(p.map(compare_one, [(t, names) for t in T], chunksize=4)).set_index("name")
     Q = pd.read_csv(X.OUT / "full_disk_views.csv")
-    A = A.join(Q[Q.way == "old"].set_index("name")[["region", "case", "one", "absolute"]].rename(columns=dict(absolute="old"))).dropna()
+    A = A.join(Q[Q.way == "old"].set_index("name")[["region", "case", "one", "absolute"]].rename(columns=dict(absolute="old")))
+    A = A.join(Q[Q.way == "net"].set_index("name").absolute.rename("first test")).dropna()
     for lab, k in (("all views", A.one > 0), ("mixed", A.one <= .8), ("nearly one polarity", A.one > .8), ("old way finds both", A.case == "both"), ("old way finds one, view mixed", (A.case == "one") & (A.one <= .8))):
-        m = A[k].groupby("region")[["old", *names]].mean()
+        m = A[k].groupby("region")[["old", "first test", *names]].mean()
         print(f"{lab}: {int(k.sum())} views, {len(m)} places;", m.mean().round(3).to_dict(), "side right in", (m > .5).sum().to_dict())
-        for n in names[1:]:
-            F.report((A[n] - A[names[0]])[k], A.region[k], f"   {n} minus {names[0]}")
+        for n, b in [(n, "first test") for n in names] + [(names[-1], "old")]:
+            F.report((A[n] - A[b])[k], A.region[k], f"   {n} minus {b}")
     A.to_csv(X.OUT / "full_disk_compare.csv")
 
 

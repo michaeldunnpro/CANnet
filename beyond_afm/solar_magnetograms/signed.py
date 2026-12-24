@@ -21,9 +21,9 @@ sign. Where both polarities are FOUND, plus and minus are the right way round in
 --refined adds two more pieces of physics (polarity_refine.py) and is a second opinion for that case: it mended five of nine such views it was
 tuned around, but on new places it added a wrong second polarity in two views and mended none. It also hangs on
 small changes in the input: 28 Apr 2007 came out right in the tuning test and not from this command.
-With --disk a network that sees 460 arcsec round the view gives plus and minus (full_disk_net.py, taught on other days). Plus and minus right for 87 % of the
-field over 45 places, against 71 % without; where one polarity was missed 70 % against 50 %. No gain where both had been found (78 against 80 %). A region whose
-polarities lie the wrong way round for its cycle can come out reversed as a whole (July 2005 did).
+With --disk a network that sees 460 arcsec round the view gives plus and minus (full_disk_net.py, taught on 2,129 other days of 1996 to 2026). Plus and minus
+right for 89 % of the field over 45 places, against 71 % without; where one polarity was missed 69 % against 50 %, where both had been found 86 % against 80 %.
+A region whose polarities lie the wrong way round for its cycle can come out reversed as a whole (July 2005 and 19 May 2007 did).
 Checked for 2004 to 2010, at most 45 degrees from the disk centre.
 """
 import argparse
