@@ -161,7 +161,7 @@ def cmd_train(a):
         T = bump_maps(a.domain, S, X.shape[-1], strength=strong)
         lossf = strength_loss if strong else focal_heat_loss
         lr = 3e-3
-    X, T = torch.from_numpy(np.asarray(X, np.float16)), torch.from_numpy(T)
+    X, T = torch.from_numpy(np.nan_to_num(np.clip(np.asarray(X, np.float32), -6e4, 6e4)).astype(np.float16)), torch.from_numpy(T)
     net = build("unet", in_ch=3, out_ch=1, base=8, depth=4, groups=8, seed=a.seed).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
     steps = a.epochs * (len(X) // 16)
