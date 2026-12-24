@@ -23,6 +23,11 @@ and they are combined in two ways:
      well as each spot grown by --bg-margin-px, so the spots' tails do not leak
      into it
 
+--joint (off by default) looks at the whole sweep once more after that: a faint
+mark that the U-Net let go becomes a spot if marks at the same place at the
+neighbouring biases back it up (unet/joint.py). It only adds spots, and spots.csv
+gets a column `joint` that is 1 for them.
+
 For every image the frames at the neighbouring biases of the same dataset are
 found automatically (the ends of a sweep repeat the end frame), so pass the
 whole dataset even if --bias picks a few images. Flip averaging, hysteresis
@@ -66,6 +71,7 @@ from data import flip, pad_to_multiple, prepare, prepare_pair, prepare_stack  # 
 import numpy_unet  # noqa: E402
 
 import common as cm  # noqa: E402
+import joint as joint_sweep  # noqa: E402
 import sort_spots as ss  # noqa: E402
 import tracking  # noqa: E402
 
@@ -103,6 +109,11 @@ def parse_args(argv=None):
     g.add_argument("--halo-support", type=float, default=C.HALO_SUPPORT,
                    help="keep a spot only if at least this fraction of its pixels is inside a halo "
                         "region (0 = no rejection; the halo still shapes the background)")
+    g = p.add_argument_group("deciding the sweep together")
+    g.add_argument("--joint", action="store_true",
+                   help="also keep faint spots that the images at neighbouring biases back up (unet/joint.py); "
+                        "only adds spots, marked 1 in the joint column of spots.csv")
+    g.add_argument("--joint-settings", default=str(joint_sweep.SETTINGS), help=argparse.SUPPRESS)
     p.add_argument("--track-gate-scale", type=float, default=tracking.GATE_SCALE,
                    help="tracking: link spots at neighbouring biases if their centres are within "
                         "scale x (sum of their radii); see tracking.py")
@@ -478,6 +489,22 @@ def main(argv=None):
             flat_cache[id(im)] = cm.flatten_and_detect(im, cm.default_fwhm_nm(im))
         return flat_cache[id(im)]
 
+    maps, backed = {}, {}  # --joint: maps of every image, marks decided over the whole sweep
+    if args.joint:
+        q = joint_sweep.load(args.joint_settings)
+        for src in dict.fromkeys(im.source for im in images):
+            ims = [im for im in images if im.source == src]
+            why = joint_sweep.usable(ims, q) if sweep and b == 2 else "needs a neighbouring-bias model with input bin 2"
+            if why:
+                print(f"--joint left out for {src}: {why}")
+                continue
+            for im in ims:
+                maps[id(im)] = run_model(net, flat_of(im)[0], b, device, not args.no_tta, None,
+                                         [flat_of(j)[0] for j in neighbours[id(im)]], all_channels=joint)
+            core = {k: v[0] if joint else v for k, v in maps.items()}
+            marks = joint_sweep.decide([(im.bias, prepare(flat_of(im)[0], b), core[id(im)][::b, ::b]) for im in ims], q)
+            backed.update({id(im): m for im, m in zip(ims, marks)})
+
     if args.bias:
         images = [im for im in images if any(abs(im.bias - v) < 0.051 for v in args.bias)]
     if not images:
@@ -488,7 +515,9 @@ def main(argv=None):
         flat, dets, _ = flat_of(img)
         diff = ss.trace_retrace_diff(img) if net.config["in_ch"] == 2 and not sweep else None
         stack = [flat_of(im)[0] for im in neighbours[id(img)]] if sweep else None
-        if joint:
+        if id(img) in maps:
+            prob, prob_h = maps[id(img)] if joint else (maps[id(img)], None)
+        elif joint:
             prob, prob_h = run_model(net, flat, b, device, not args.no_tta, diff, stack, all_channels=True)
         else:
             prob = run_model(net, flat, b, device, not args.no_tta, diff, stack)
@@ -500,6 +529,9 @@ def main(argv=None):
             halo = hysteresis(prob_h, args.halo_threshold, min(args.threshold_low, args.halo_threshold),
                               args.min_area_px) > 0
             lab, rejected, n_rej = halo_filter(lab, halo, args.halo_support)
+        n_own = int(lab.max())
+        if id(img) in backed:
+            lab, _ = joint_sweep.add_spots(lab, prob, backed[id(img)], b, args.min_area_px)
         if not sweep:
             flat_cache.pop(id(img), None)
         refs = [] if args.no_compare else classical(img, flat, dets, fwhm, sargs)
@@ -522,6 +554,7 @@ def main(argv=None):
                        max_prob=float(prob[reg].max()), mean_prob=float(prob[reg].mean()),
                        touches_edge=bool(reg[0].any() or reg[-1].any() or reg[:, 0].any() or reg[:, -1].any()),
                        halfmax_good="", iou_halfmax="")
+            row["joint"] = int(k > n_own)
             row.update(region_current(img, reg))
             row.update(background_nA=bgc["background_nA"], unc_total_background_nA=bgc["unc_total_background_nA"])
             best = max(refs, key=lambda mr: cm.iou(reg, mr[1]), default=None)
@@ -538,6 +571,7 @@ def main(argv=None):
         currents = ", ".join(f"{r['mean_current_nA']:.3g} ± {r['unc_total_nA']:.2g}" for r in rows[start:])
         print(f"  {img.name}: {lab.max()} spot(s)"
               + (f" ({n_rej} without halo support dropped)" if n_rej else "")
+              + (f" ({lab.max() - n_own} added by --joint)" if lab.max() > n_own else "")
               + (f", sizes {sizes} nm, mean current {currents} nA" if sizes else "")
               + f"; background {bgc['background_nA']:.3g} ± {bgc['unc_total_background_nA']:.2g} nA")
         if n_img < args.max_figures:
@@ -567,7 +601,8 @@ def main(argv=None):
     with open(quant / "spots.csv", "w", newline="") as fh:
         keys = ["image", "source", "bias", "track_id", "x_nm", "y_nm", "area_nm2", "eq_diam_nm",
                 *(["halo_eq_diam_nm"] if halo_net is not None else []),
-                "mean_current_nA", "unc_total_nA", "background_nA", "unc_total_background_nA"]
+                "mean_current_nA", "unc_total_nA", "background_nA", "unc_total_background_nA",
+                *(["joint"] if args.joint else [])]
         w = csv.DictWriter(fh, keys, extrasaction="ignore")
         w.writeheader()
         for r in rows:
@@ -582,7 +617,8 @@ def main(argv=None):
     n_unmatched = sum(1 for r in rows if r["iou_halfmax"] == "")
     print(f"{len(rows)} predicted spots in {len(images)} image(s), {n_unmatched} without a classical match"
           + (f"; {sum(r['n_rejected'] for r in bg_rows)} more dropped without halo support"
-             if halo_net is not None else ""))
+             if halo_net is not None else "")
+          + (f"; {sum(r['joint'] for r in rows)} added by --joint" if args.joint else ""))
     for t in sorted(track_summary, key=lambda t: -t["n_spots"])[:8]:
         print(f"  {t['source']} track {t['track_id']}: {t['n_spots']}/{t['n_images']} images, "
               f"{t['bias_min']:+.2f}..{t['bias_max']:+.2f} V at ({t['x_nm']:.1f}, {t['y_nm']:.1f}) nm")

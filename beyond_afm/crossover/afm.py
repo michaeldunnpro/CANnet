@@ -182,7 +182,9 @@ def load_table(strict):
     """The table; strict: a hit must lie within 3 net px of where the defect is in the neighbouring frames, instead of within 10 net px
     of its catalogue place. With 40 marks per frame a noise mark lies within 10 net px of a defect about every second time.
     Place in a frame: median over the 10 nearest other frames in which LoG + CNN + U-Net map finds the defect by itself (over the cut that
-    lets 4 false marks through). Marks further than that are false marks, also for training."""
+    lets 4 false marks through). Marks further than that are false marks, also for training, except where the program itself draws a spot
+    (U-Net probability >= 0.5, defect -2): from -2 to -1.6 V the defects are rings whose marks sit up to 9 net px off. Those are neither hits
+    nor false marks. This exception came last: without it the ring marks counted as false and the gain of deciding together was overstated."""
     T = pd.read_pickle(OUT / "afm_table.pkl")
     if not strict:
         return T
@@ -197,11 +199,12 @@ def load_table(strict):
             q = sure[(sure.defect == k) & (sure.frame != f)]
             q = q.iloc[np.argsort(np.abs(q.frame.values - f), kind="stable")[:10]]
             far[g.index] = np.hypot(g.y - q.y.median(), g.x - q.x.median())
-        t["defect"] = np.where(far <= PLACE, t.defect, -1)
+        drawn = (t.defect.values >= 0) & (far > PLACE) & (t.unet_here.values >= 0)
+        t["defect"] = np.where(far <= PLACE, t.defect, np.where(drawn, -2, -1))
         best = pd.Series(far)[far <= PLACE].groupby([t.frame[far <= PLACE], t.defect[far <= PLACE]]).idxmin()
-        t["label"] = np.where(far <= PLACE, -1, 0)
+        t["label"] = np.where((far <= PLACE) | drawn, -1, 0)
         t.loc[best.values, "label"] = 1
-        print(f"D{d}: defects marked within {PLACE:g} net px of their place: {len(best)}", flush=True)
+        print(f"D{d}: defects marked within {PLACE:g} net px of their place: {len(best)}; {drawn.sum()} ring marks left out", flush=True)
         out.append(t)
     return pd.concat(out, ignore_index=True)
 
@@ -223,7 +226,7 @@ def found(t, score, w=None):
     f, df = t.frame.values, t.defect.values
     hit = pd.Series(score[df >= 0]).groupby([f[df >= 0], df[df >= 0]]).max()
     hs, hw = hit.values, w[hit.index.get_level_values(0).values]
-    fs, fw = score[df < 0], w[f[df < 0]]
+    fs, fw = score[df == -1], w[f[df == -1]]
     o = np.argsort(-fs)
     c = np.cumsum(fw[o])
     out = []

@@ -7,6 +7,7 @@
   python afm.py run "Dataset 2" --per-frame --threshold 0.6   # extra flags go to unet/predict.py
   python afm.py run 2 --weights out/train/unet_k3_fp0_s0/weights.npz        # your own weights
   python afm.py run 2 --no-halo          # spot (core) model alone, without the halo model
+  python afm.py run 2 --joint            # also keep faint spots that the neighbouring biases back up (on trial)
   python afm.py map 1 2                  # one drift model + "true" defect areas for datasets recorded
                                          # on the same scan window (Dataset 1 + 2) -> out/defect_map/
   python afm.py map 3 4                  # same for the 10 nm zooms (any zoom the U-Net works at)

@@ -33,6 +33,7 @@ One row per U-Net spot per bias image.
 | `halo_eq_diam_nm` | the same for the halo around the spot (spots that share a halo share its size) |
 | `mean_current_nA`, `unc_total_nA` | mean current inside the region and its 1σ uncertainty |
 | `background_nA`, `unc_total_background_nA` | that image's background current (as in `background.csv`) |
+| `joint` | only with `--joint`: 1 = added because the neighbouring biases back it up (its size is not reliable) |
 
 ### `quant/background.csv`
 

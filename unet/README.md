@@ -78,6 +78,7 @@ python afm.py run "Dataset 2"                                    # bundled weigh
 python afm.py run 2 --per-frame --weights out/train/unet_k3_fp0_s0/weights.npz
 python afm.py run 2 --torch --device mps                         # PyTorch, e.g. on Apple Metal
 python afm.py run 2 --no-halo                                    # core model alone
+python afm.py run 2 --joint                                      # also keep faint spots backed up by neighbouring biases
 ```
 
 `afm.py run` calls `predict.py`. For each bias it:
@@ -100,6 +101,21 @@ python afm.py run 2 --no-halo                                    # core model al
 - *Noise:* pixel noise and line streaks, measured on half the Trace − Retrace map.
 - *Repeat:* the standard error of the same mean over the frames at that bias. It is 0 with
   `--per-frame`.
+
+**`--joint` (off by default, on trial).** After the steps above, `joint.py` looks at the whole sweep
+once more. A faint mark counts as a spot if the marks at the same place 0.1 and 0.2 V away back it
+up, to a joint probability of 99 %. The method is a small Monte Carlo with a fixed seed.
+
+- It only adds spots, before the background is measured. The other spots stay as they are. Added
+  spots have `joint` = 1 in `spots.csv`.
+- It adds little, because the U-Net already finds nearly everything. With the settings learned on the
+  other dataset it added 2 spots to Dataset 2 and none to Dataset 1. With `--per-frame` it added 6
+  and none. All 8 sit within 6 nm of a defect.
+- The added spots sit where the defect hardly differs from the background. Use them to say
+  that a defect is there and to keep its track whole. Do not read a size from them.
+- It was learned on two defects per dataset, at 0.34 nm per pixel. It leaves itself out, and says so,
+  for other pixel sizes (Datasets 3 and 4) and for sweeps of fewer than three biases.
+- `beyond_afm/crossover/program.py` learns and tests the settings.
 
 **Backends.** `--backend numpy` (default) runs `numpy_unet.py` on `.npz` weights.
 `--torch` uses PyTorch on CPU, CUDA or Metal. The two differ by ≤ 1.4e-6 in probability and give
