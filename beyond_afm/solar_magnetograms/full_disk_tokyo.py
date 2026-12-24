@@ -2,6 +2,7 @@
 
     python beyond_afm/solar_magnetograms/full_disk_tokyo.py list            days with a magnetic map -> data/full_disk_tokyo.json
     python beyond_afm/solar_magnetograms/full_disk_tokyo.py get [N]         images of the days on the grid -> STORE/DAY.npy (N seconds at most, then call again)
+    python beyond_afm/solar_magnetograms/full_disk_tokyo.py between [N]     H-alpha alone for every other day within 5 days of a held-out one -> STORE/between/DAY.npy
 
 The Solar Flare Telescope takes, on the same day: H-alpha, the wings of the line (+-0.5 angstrom), calcium K, white light (530 nm) and maps of the circular polarisation of the iron
 line at 1564.8 nm, which is the field. Used are the observatory's own pictures (JPEG), as for the old film. In the magnetic picture one step of grey is about one gauss at 4.6 arcsec
@@ -95,20 +96,27 @@ def grey(b):
     return np.asarray(Image.open(io.BytesIO(b)).convert("RGB"), np.float32).mean(2)
 
 
+def disk(k, b, t):
+    """A picture with sky added round it, so that the sky fills more than half, and its disk"""
+    a = grey(b)
+    a = np.pad(a, 300, constant_values=np.median(a[:40, :40]))
+    E = [q for q in B.disks(a) if q["off"] < .01 and q["kept"] >= .5]
+    if len(E) != 1:  # flares and prominences at the limb: the disk's usual place, which hardly moves
+        n = a.shape[0] / 2
+        m = np.s_[int(n) - 300:int(n) + 300]
+        E = [dict(y=n, x=n, r=USUAL[k][t > dt.datetime(2023, 4, 1)] * radius(t), grey=float(np.median(a[m, m])), off=-1, kept=0)]
+    return a, E[0]
+
+
 def lay(day, urls, raw):
     """All pictures of a day on the grid (north up, solar radii): four brightnesses over the usual one times 100, and the field plus 128"""
     warnings.filterwarnings("ignore")
     out, info = [], dict(day=day)
     t0 = when(urls["ha"].rsplit("/", 1)[1])
     for k in KINDS[:4]:
-        a = grey(raw[k])
-        a = np.pad(a, 300, constant_values=np.median(a[:40, :40]))  # so that the sky fills more than half
-        E = [q for q in B.disks(a) if q["off"] < .01 and q["kept"] >= .5]
-        if len(E) != 1:  # flares and prominences at the limb: the disk's usual place, which hardly moves
-            n = a.shape[0] / 2
-            E = [dict(y=n, x=n, r=USUAL[k][day > "20230401"] * radius(t0), grey=float(np.median(a[int(n) - 300:int(n) + 300, int(n) - 300:int(n) + 300])), off=-1, kept=0)]
-        info[k] = dict(url=urls[k], **{q: round(v, 4) for q, v in E[0].items()})
-        out.append(np.clip(B.grid(a, E[0], 0) * 100, 0, 255))
+        a, e = disk(k, raw[k], t0)
+        info[k] = dict(url=urls[k], **{q: round(v, 4) for q, v in e.items()})
+        out.append(np.clip(B.grid(a, e, 0) * 100, 0, 255))
     a = grey(raw["field"])
     if a.shape != (600, 600):
         return dict(day=day, drop="other size of map")
@@ -178,5 +186,34 @@ def get(seconds=100):
     print(len(log) - len(d), "days ready,", len(d), "dropped", {k: d.count(k) for k in set(d)}, "left", len(set(todo) - set(log)), f"{time.time() - t0:.0f} s")
 
 
+def alone(day, u, b):
+    warnings.filterwarnings("ignore")
+    t = when(u.rsplit("/", 1)[1])
+    np.save(STORE / "between" / f"{day}.npy", np.clip(B.grid(*disk("ha", b, t), 0) * 100, 0, 255).round().astype(np.uint8))
+    return dict(day=day, time=str(t), url=u)
+
+
+def between(seconds=100):
+    (STORE / "between").mkdir(exist_ok=True)
+    f, t0, L = STORE / "between.json", time.time(), json.loads((STORE / "log.json").read_text())
+    log = json.loads(f.read_text()) if f.exists() else {}
+    C = [dt.datetime.strptime(d, "%Y%m%d") for d, q in L.items() if "drop" not in q and use(dt.datetime.strptime(d, "%Y%m%d").date()) == "check"]
+    todo = sorted({f"{c + dt.timedelta(days=k):%Y%m%d}" for c in C for k in range(-5, 6)} - {d for d, q in L.items() if "drop" not in q} - set(log))
+
+    def one(day):
+        if time.time() - t0 > float(seconds):
+            return None
+        u, noon = f"{BASE}/ha-mtkft1/image/{day[:4]}/{day}/today/", dt.datetime.strptime(day, "%Y%m%d") + dt.timedelta(hours=2)
+        q = min((q for q in names(u) if re.search(r"_i_000_\w_today", q)), key=lambda q: abs(when(q) - noon), default=None)
+        b = fetch(u + q) if q else b""
+        return cpu.submit(alone, day, u + q, b).result() if b else dict(day=day, drop="none")
+    with ThreadPoolExecutor(3) as p, ProcessPoolExecutor(1, get_context("spawn")) as cpu:
+        for q in p.map(one, todo):
+            if q:
+                log[q["day"]] = q
+    f.write_text(json.dumps(log, indent=0))
+    print(sum("drop" not in q for q in log.values()), "days ready,", sum("drop" in q for q in log.values()), "without H-alpha, left", len(set(todo) - set(log)), f"{time.time() - t0:.0f} s")
+
+
 if __name__ == "__main__":
-    dict(list=listing, get=get)[sys.argv[1]](*sys.argv[2:])
+    dict(list=listing, get=get, between=between)[sys.argv[1]](*sys.argv[2:])

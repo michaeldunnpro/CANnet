@@ -38,7 +38,7 @@ import full_disk_tokyo as T
 ARMS = dict(before=(), ha=(), calcium=(2,), white=(3,), wing=(1,), all=(2, 3, 1), signs=("signs",))
 OUT, STEPS, DAYS, NEAR, EDGE, LEAST = D.X.DATA / "full_disk_extra", 1500, 3, .04, .9, 30
 GAIN = {0: 5, 1: 5, 2: 5, 3: 8}
-PLUS = 1  # +1 if white is plus in the magnetic pictures, see white()
+PLUS = 1  # white is plus in the magnetic pictures: on 40 teaching days it falls where the current network says plus for .75 of the field (white())
 R = np.hypot(*D.GRID)
 
 
@@ -207,7 +207,7 @@ def score():
     hour = {q["day"]: dt.datetime.fromisoformat(q["time"]) for q in json.loads((T.STORE / "log.json").read_text()).values() if "time" in q}
     on, row = F.halves(R) < EDGE, []
     K = T.STORE / "maps"
-    O = {arm: {q[0]: np.load(K / arm / f"{q[0]}.npy").astype(np.float32) for q in Q} for arm in ARMS if (K / arm).exists()}
+    O = {arm: {q[0]: np.load(K / arm / f"{q[0]}.npy").astype(np.float32) for q in Q} for arm in ARMS if len(list(K.glob(f"{arm}/*.npy"))) == len(Q)}
     for day, when, b0 in Q:
         a = np.load(T.STORE / f"{day}.npy")
         v = field(a)
@@ -216,7 +216,7 @@ def score():
         w = np.abs(v) * (np.abs(v) > LEAST)
         near = [q for q in Q if q[0] != day and abs((q[1] - when).days) <= DAYS]
         for arm in O:
-            for lab in ("", " + days") if arm not in ("signs", "before") else ("",):
+            for lab in ("", " + days") if arm != "signs" else ("",):
                 o = O[arm][day]
                 if lab:
                     S = [(F.back(O[arm][q[0]], b0, (hour[q[0]] - hour[day]).total_seconds() / 3600), F.back(np.ones_like(o), b0, (hour[q[0]] - hour[day]).total_seconds() / 3600)) for q in near]
@@ -229,6 +229,7 @@ def score():
         c.writeheader()
         c.writerows({k: round(float(v), 1) if isinstance(v, (float, np.floating)) else v for k, v in q.items()} for q in row)
     print(len(Q), "days,", len({q["stretch"] for q in row}), "stretches")
+    ruler = "ha" if "ha" in O else "before"
     for lab, keep in (("all days", lambda q: True), ("since 2021", lambda q: q["day"] > "20201209")):
         share = {}
         for arm in dict.fromkeys(q["arm"] for q in row):
@@ -241,9 +242,9 @@ def score():
         B = rng.integers(0, len(S), (4000, len(S)))
         ci = lambda d: f"[{np.quantile(d[B].mean(1), .025):+.3f}, {np.quantile(d[B].mean(1), .975):+.3f}]"  # noqa: E731, B023
         for n, d in share.items():
-            if ", all leading" in n and n != "ha, all leading" or "share sure" in n and "days" in n:
+            if ", all leading" in n and n != f"{ruler}, all leading" or "share sure" in n and "days" in n:
                 continue
-            first = "ha, away from spots" if "away" in n else "ha, where sure" if "where" in n else "ha, share sure" if "share" in n else "ha"
+            first = ruler + (n[n.index(","):] if "," in n else "")
             e = d - share[first]
             print(f"{n:32s} {d.mean():.3f} {ci(d)}" + ("" if n == first or "leading" in n else f"   minus {first}: {e.mean():+.3f} {ci(e)}, better in {(e > 0).sum()} of {len(e)}"))
 
