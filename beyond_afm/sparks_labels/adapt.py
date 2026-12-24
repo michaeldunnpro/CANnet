@@ -242,9 +242,9 @@ def nets_part(job):
     return k, out
 
 
-def strictness(final=False):
+def strictness(final=False, name="lb_et"):
     """Added after the first results. Can a movie's strictness be seen without labels, and what would knowing the
-    number of its labelled sparks be worth? Held-out scores of lb_et."""
+    number of its labelled sparks be worth? Held-out scores of lb_et, or of --method."""
     import pandas as pd
     from scipy.stats import spearmanr
     from sklearn.ensemble import ExtraTreesRegressor
@@ -255,8 +255,8 @@ def strictness(final=False):
     info = pd.read_csv(lb.OUT / "labels_info.csv", dtype={"fold": str})
     P, cut, fold = {}, {}, {}
     for k in ["final"] if final else range(cv43.K):
-        _, RH = cv43.load_fold("lb_et", k)
-        c = info[(info.method == "lb_et") & (info.fold == str(k))].iloc[0]
+        _, RH = cv43.load_fold(name, k)
+        c = info[(info.method == name) & (info.fold == str(k))].iloc[0]
         for s in RH:
             P[s], cut[s], fold[s] = RH[s], (c.c1, c.c2, c.c3), k
     ids = sorted(P)
@@ -310,7 +310,7 @@ def main():
     E = cv43.load_all()
     lb.E = E
     if a.cmd == "strictness":
-        return strictness(a.final)
+        return strictness(a.final, a.method[0] if len(a.method) == 1 else "lb_et")
     t0 = time.time()
     folds = ["final"] if a.final else list(range(cv43.K))
     got = {}

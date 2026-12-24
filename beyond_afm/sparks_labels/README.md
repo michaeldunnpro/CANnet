@@ -154,3 +154,46 @@ Neural net (`n_*`, 3 seeds averaged) on the same candidate features:
 
 A gain counts if the 95 % interval over `lb_et` lies above zero. The headline is again the automatic choice per fold. Test movies once.
 Expectation: self-training mostly repeats what the base already believes, so strictness may stay out of reach.
+
+## Results (24 Dec 2026, night)
+
+Spark F1, one-to-one, original labels, 43 movies, cuts chosen on training movies. `labels.py table --ref ...` gives every row.
+
+| Adapted version | Sparks | Against its own unadapted base | Against `lb_et` (0.575) |
+|---|---|---|---|
+| Net, goes on filling in hidden features on the new movie (`n_ttt`) | 0.587 | +0.000 [-0.010, +0.009] | +0.011 [-0.012, +0.029] |
+| Net, taught with its own confident guesses (`n_self`) | 0.547 | **-0.041 [-0.070, -0.008]** | -0.028 [-0.057, +0.003] |
+| Net, made surer of itself (`n_tent`) | 0.591 | +0.003 [-0.002, +0.010] | +0.016 [-0.012, +0.041] |
+| Net that reads the whole movie first (`n_read`) | 0.584 | -0.003 [-0.026, +0.020] | +0.009 [-0.024, +0.037] |
+| Trees, taught with their own confident guesses (`a_self`) | 0.574 | +0.008 [-0.002, +0.019] | -0.001 [-0.018, +0.016] |
+| Same, guessed sparks must win forwards (`a_selfarrow`) | 0.569 | +0.003 [-0.014, +0.018] | -0.006 [-0.027, +0.012] |
+| Trees, similar movies count more (`a_near`) | 0.566 | -0.000 [-0.017, +0.015] | -0.010 [-0.029, +0.005] |
+| Trees with a backwards model of the movie itself (`a_back`) | 0.581 | +0.015 [+0.001, +0.027] | +0.006 [-0.012, +0.020] |
+| Trees with ranks within the movie (`a_rank`) | 0.591 | +0.025 [-0.002, +0.047] | +0.015 [-0.009, +0.036] |
+| Average of trees and reading nets | 0.595 | | +0.020 [-0.007, +0.043] |
+| **Automatic choice per fold** | **0.571** | | **-0.004 [-0.023, +0.012]** |
+
+Test movies, once: `lb_et` 0.519, `a_rank` 0.521 (+0.002 [-0.064, +0.040]), average of trees and all nets 0.497 (-0.023 [-0.056, +0.006]),
+plain nets 0.495, `n_tent` 0.496. The small lead of the nets in cross-validation does not hold there.
+
+Only `a_back` beats its own base beyond chance, barely, and it is one of nine comparisons. No version beats `lb_et` beyond chance.
+
+**Why** (`adapt.py strictness`, added after the first results). How far the expected number of sparks lies above the labelled number is
+the movie's strictness. Guessed from what the movie looks like, by models taught on the other folds: rank correlation -0.12 to +0.32 in four
+tries, R2 +0.08 at best. The movie itself hardly shows how strictly it was labelled, so there is little to adapt to.
+
+**One number per movie is worth a lot** (same command). The cut of each movie is set so that the detector finds as many sparks as are labelled:
+
+| The number is right within | Sparks, 43 movies | Difference to 0.575 | 9 test movies (0.519) |
+|---|---|---|---|
+| exactly | 0.625 | +0.050 [+0.029, +0.069] | 0.568 [-0.011, +0.155] |
+| a factor of 1.5 | 0.612 | +0.037 [+0.020, +0.054] | 0.557 [-0.019, +0.127] |
+| a factor of 2 | 0.589 | +0.014 [-0.006, +0.032] | 0.541 [-0.033, +0.101] |
+
+On the average of trees and reading nets the exact number gives 0.595 -> 0.652 and a factor of 1.5 gives 0.630.
+
+Limits: the count comes from the labels themselves, so it stands for the labeller's own idea of a spark; nobody has yet counted by eye. The error of the
+count is simulated (evenly spread on a log scale, 50 draws). It is a different kind of result: a person gives one number for each movie.
+The check was added after the results of the plan. The test cuts are medians over folds that include the test movies.
+Departures: `n_joint` (the unadapted base of `n_ttt`) was not named in the plan; `n_tent` and two averages were scored on the test movies besides the
+versions the automatic choice picked, and `a_near`, picked in one fold, was not.
