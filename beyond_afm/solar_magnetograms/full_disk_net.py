@@ -99,6 +99,8 @@ def days():
             s, k = divmod(when.toordinal(), 28)
             s %= 5
             use = ("check" if 7 <= k < 21 else "") if s == 0 else "" if (s == 1 and k < 7) or (s == 4 and k >= 21) else "teach"
+            if use == "check" and not dt.date(2000, 1, 1) <= when < dt.date(2010, 11, 1):
+                use = "other years"  # other cameras, after 2010 other sunspot cycles and SDO/HMI's field
             out.append((f, when, t["b0"], use))
     return out
 
@@ -115,11 +117,15 @@ class Tiles:
             if w.max() > 4:
                 self.Q.append((q[0], q[1], b0, when, np.cumsum(w ** .5 * (w > 2)).astype(np.float32), v.shape[0] // 8 + (v.shape[0] % 8 > 0)))
 
-    def draw(self, k, rng, jitter=True):
-        ha, v, b0, when, c, n = self.Q[k]
+    def place(self, k, rng):
+        _, v, b0, _, c, n = self.Q[k]
         p = int(np.searchsorted(c, rng.random() * c[-1]))
         i, j = (int(np.clip(u * 8 + rng.integers(-24, 25), 60, v.shape[0] - 60)) for u in divmod(p, n))
-        south = latitude((i - D.HALF + .5) * D.STEP, (j - D.HALF + .5) * D.STEP, b0) < 0
+        return i, j, latitude((i - D.HALF + .5) * D.STEP, (j - D.HALF + .5) * D.STEP, b0) < 0
+
+    def draw(self, k, rng, jitter=True):
+        ha, v, b0, when, _, _ = self.Q[k]
+        i, j, south = self.place(k, rng)
         m = None
         if jitter and BEND and rng.random() < .8:  # turned by up to 12 degrees, stretched by up to 20 % either way
             c, s, k = rng.uniform(-.21, .21), rng.uniform(.85, 1.2, 2), rng.uniform(-.1, .1)
@@ -142,8 +148,8 @@ def right(o, y):
     return (w * ((o > 0) == (y > 0))).sum((1, 2)) / s, (w * (y > 0)).sum((1, 2)) / s
 
 
-def held_out(per=4):
-    H = Tiles([t for t in days() if t[3] == "check"])
+def held_out(per=4, use="check"):
+    H = Tiles([t for t in days() if t[3] == use])
     rng = np.random.default_rng(1)
     B = [H.draw(k, rng, False) for k in range(len(H.Q)) for _ in range(per)]
     return torch.from_numpy(np.stack([b[0] for b in B])), torch.from_numpy(np.stack([b[1] for b in B])), np.repeat([q[3].toordinal() // 28 for q in H.Q], per)
@@ -153,6 +159,22 @@ def predict(net, X):
     net.eval()
     with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16):
         return torch.cat([net(x).float() for x in X.split(32)])
+
+
+LOOKS = ((0, 0), (16, 0), (-16, 0), (0, 16), (0, -16), (32, 32), (-32, -32), (32, -32), (-32, 32))
+
+
+def look(nets, ha, i, j, south, b0, looks=LOOKS):
+    """Log odds for the leading sign round (i, j), standard form, a value per two pixels: mean over networks and over tiles shifted by a few pixels"""
+    X = torch.from_numpy(np.stack([tile(ha, i - p if south else i + p, j + q, south, b0) for p, q in looks]))
+    n = SIZE // 2
+    A, W = np.zeros((n, n), np.float32), np.zeros((n, n), np.float32)
+    for (p, q), o in zip(looks, torch.stack([predict(m, X) for m in nets]).mean(0).numpy()):
+        p, q = p // 2, q // 2
+        k = np.s_[max(p, 0):n + min(p, 0), max(q, 0):n + min(q, 0)]
+        A[k] += o[max(-p, 0):n - max(p, 0), max(-q, 0):n - max(q, 0)]
+        W[k] += 1
+    return A / W
 
 
 def train(name, seed, steps, way="", batch=16):
@@ -209,21 +231,28 @@ def nets(folder=KEEP):
 
 def check(names):
     """Plus and minus right per 28-day stretch, stretches weighted alike; differences against the first name, bootstrap over stretches."""
-    X, Y, S = held_out()
-    rng, R = np.random.default_rng(0), {}
-    mean = lambda q, k: np.array([q[(S == s) & k].mean() for s in np.unique(S[k])])  # noqa: E731
-    for n in names:
-        q = [predict(m, X) for m in nets(D.X.DATA / n)]
-        P = torch.stack(q).mean(0)
-        a, one = (v.numpy() for v in right(P, Y))
-        k = (one > .2) & (one < .8)
-        R[n] = a
-        print(f"{n}: {len(X)} tiles, {len(np.unique(S))} stretches; right {mean(a, k | ~k).mean():.3f} (single runs {[round(float(mean(right(v, Y)[0].numpy(), k | ~k).mean()), 3) for v in q]}),"
-              f" all leading {mean(one, k | ~k).mean():.3f}; both polarities there: {int(k.sum())} tiles {mean(a, k).mean():.3f}; loss {loss(P, Y).item():.3f}")
-    for n in names[1:]:
-        d = mean(R[n] - R[names[0]], S > 0)
-        b = [rng.choice(d, len(d)).mean() for _ in range(4000)]
-        print(f"   {n} minus {names[0]}: {d.mean():+.3f} [{np.quantile(b, .025):+.3f}, {np.quantile(b, .975):+.3f}], better in {(d > 0).sum()} of {len(d)}")
+    for use in ("check", "other years"):
+        H, rng = Tiles([t for t in days() if t[3] == use]), np.random.default_rng(1)
+        if not H.Q:
+            continue
+        P = [(k, *H.place(k, rng)) for k in range(len(H.Q)) for _ in range(4)]
+        Y = torch.from_numpy(np.stack([truth(H.Q[k][1], i, j, south, H.Q[k][3], H.Q[k][2]) for k, i, j, south in P]))
+        S = np.array([H.Q[k][3].toordinal() // 28 for k, *_ in P])
+        one = right(Y, Y)[1].numpy()
+        k, rng, R = (one > .2) & (one < .8), np.random.default_rng(0), {}
+        mean = lambda q, k: np.array([q[(S == s) & k].mean() for s in np.unique(S[k])])  # noqa: E731, B023
+        print(f"== {'2000 to 2010' if use == 'check' else use}: {len(P)} tiles, {len(np.unique(S))} stretches, all leading {mean(one, k | ~k).mean():.3f}")
+        for n in names:
+            m = nets(D.X.DATA / n)
+            for lab, looks in (("", LOOKS[:1]), (" nine looks", LOOKS)):
+                O = torch.from_numpy(np.stack([look(m, H.Q[k][0], i, j, south, H.Q[k][2], looks) for k, i, j, south in P]))
+                R[n + lab] = a = right(O, Y)[0].numpy()
+                print(f"{n}{lab}: right {mean(a, k | ~k).mean():.3f}; both polarities there: {int(k.sum())} tiles {mean(a, k).mean():.3f}; loss {loss(O, Y).item():.3f}", flush=True)
+        first = next(iter(R))
+        for n in list(R)[1:]:
+            d = mean(R[n] - R[first], S > 0)
+            b = [rng.choice(d, len(d)).mean() for _ in range(4000)]
+            print(f"   {n} minus {first}: {d.mean():+.3f} [{np.quantile(b, .025):+.3f}, {np.quantile(b, .975):+.3f}], better in {(d > 0).sum()} of {len(d)}")
 
 
 if __name__ == "__main__":

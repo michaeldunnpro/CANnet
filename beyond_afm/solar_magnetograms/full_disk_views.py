@@ -32,6 +32,7 @@ import polarity_mc as M
 import polarity_refine as R
 
 LAMBDA, SEEDS = (0.1, 0.3, 1.0), range(700, 704)
+LOOKS = 9  # tiles averaged (full_disk_net.py); the first test, "signs" and "score", had 1
 FILE = X.DATA / "full_disk_views.json"
 OUT = X.OUT / "full_disk_views.npz"
 
@@ -114,13 +115,10 @@ def leaning(t, nets):
 
 def log_odds(ha, r, c, lat, time, b0, nets):
     """ha: full-disk image on its grid; r, c: places on it; b0 in degrees"""
-    import torch
     import full_disk_net as N
     i, j = int(round(r.mean())), int(round(c.mean()))
     south = lat < 0
-    x = N.tile(ha, i, j, south, b0)
-    with torch.no_grad():
-        o = np.mean([n(torch.from_numpy(x[None]))[0].numpy() for n in nets], 0)
+    o = N.look(nets, ha, i, j, south, b0, N.LOOKS[:LOOKS])
     o = (o[::-1] if south else o) * float(N.cycle(time, lat))
     h = N.SIZE // 2
     return ndimage.map_coordinates(o, [(r - i + h - .5) / 2, (c - j + h - .5) / 2], order=1, mode="nearest").astype(np.float32)

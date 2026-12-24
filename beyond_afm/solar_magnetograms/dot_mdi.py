@@ -145,7 +145,9 @@ def download(u):
     for k in range(5):
         try:
             return urllib.request.urlopen(u, timeout=120).read()
-        except OSError:
+        except OSError as e:
+            if getattr(e, "code", 0) == 404:
+                break
             time.sleep(4 * k + 3)
     raise RuntimeError(f"no answer from {u}")
 
