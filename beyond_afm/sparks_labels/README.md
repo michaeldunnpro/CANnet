@@ -88,3 +88,36 @@ than one threshold for all movies? The published labels stand in for that person
 - **Second way to use the stretch.** Add it to the training movies (each candidate counted 5 times, fixed beforehand), keep the
   common cut; then also with the movie's own cut.
 - Test movies once at the end, for the main version, with L the median over the folds.
+
+## Results (24 Dec 2026, evening)
+
+Spark F1, one-to-one, original labels, on the part of each movie after the stretch. Differences to the common cut, 95 % intervals.
+All rows: `python stretch.py run` -> `stretch_table.txt`, `stretch_table_test.txt`.
+
+| First 25 % labelled, the other 75 % scored (43 movies, 1,039 sparks) | Sparks | Difference |
+|---|---|---|
+| One cut for all movies | 0.576 | |
+| Cut set on the movie's own stretch | 0.589 | +0.013 [-0.005, +0.030] |
+| Control: cut set on another movie's stretch | 0.583 | +0.007 [-0.007, +0.018] |
+| **Detector also taught with the movie's own stretch** | **0.621** | **+0.045 [+0.030, +0.065]** |
+| Control: taught with another movie's stretch | 0.574 | -0.002 [-0.010, +0.007] |
+| Taught, and cut set on the stretch | 0.612 | +0.036 [+0.011, +0.064] |
+| Best cut on the scored part itself (ceiling) | 0.622 | +0.046 [-0.001, +0.084] |
+
+| Taught detector, other checks | Common cut | Taught | Difference |
+|---|---|---|---|
+| Gap: scored from 35 % on | 0.572 | 0.614 | +0.042 [+0.025, +0.063] |
+| First 25 % labelled, last half scored | 0.570 | 0.606 | +0.035 [+0.016, +0.055] |
+| First 10 % labelled, last half scored | 0.570 | 0.590 | +0.020 [+0.002, +0.036] |
+| 9 test movies, first 25 % labelled | 0.477 | 0.522 | +0.045 [+0.013, +0.077] |
+
+- **Setting the cut does little; teaching the detector works.** A best cut found on one part of a movie does not carry over: with the first
+  half labelled, the last half gains +0.005 [-0.025, +0.030]. So most of the 0.645 ceiling above was fitting a cut to its own score.
+- Of the 33 movies with at least 5 sparks left to score, 21 got better and 7 worse. The 8 movies with no spark in their stretch
+  gained too (0.667 to 0.703): the model also learns what was passed over.
+- **Puffs** do not gain (+0.007 [-0.042, +0.048]), and with a 10 % stretch they get worse (-0.069 [-0.141, -0.013]). On the test movies
+  they fall from 0.500 to 0.442 [-0.199, +0.005]. Waves: +0.116 [-0.033, +0.324].
+- The stretch holds a median of 5 labelled sparks, and 25 % is a median of 250 frames. All events in it are labelled, puffs and waves too.
+
+Departures from the plan: the gap, the control and the 10 % stretch for the taught detector were added after its first result; the test
+movies were scored for every version, not only the main one. The test cuts are medians over folds that include the test movies.
