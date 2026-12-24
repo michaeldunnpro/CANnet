@@ -35,3 +35,36 @@ Rules.
 - Many variants are looked at, so the headline number comes from **automatic choice**: in each fold the variant with the best
   spark score on the training movies is applied to the held-out ones.
 - The 9 test movies are scored once at the end, for the variant that the cross-validation picks.
+
+## Results (24 Dec 2026)
+
+One-to-one F1, 43 held-out movies, difference to the yardstick with its 95 % interval. All versions: `labels_table.csv`.
+
+| Version | Sparks, original labels | Sparks, unlabelled set aside | Puffs | Waves |
+|---|---|---|---|---|
+| Yardstick (`gb_fccp`, 3 seeds) | 0.548 | 0.613 | 0.355 | 0.549 |
+| 1. Likely missing labels left out (`lb_drop`) | 0.525, -0.022 [-0.037, -0.006] | 0.597, -0.017 [-0.031, +0.001] | 0.338 | 0.500 |
+| 1. The same, counted less (`lb_soft`) | 0.540, -0.008 [-0.016, -0.000] | 0.608, -0.005 [-0.013, +0.004] | 0.315 | 0.506 |
+| 2. Whole-movie context, boosting (`lb_ctx`, 3 seeds) | 0.569, +0.021 [-0.015, +0.055] | 0.630, +0.016 [-0.018, +0.051] | 0.410 | 0.525 |
+| 2+4. The same, extremely randomised trees (`lb_et`) | 0.575, +0.028 [+0.002, +0.052] | 0.635, +0.022 [-0.006, +0.049] | 0.437, +0.082 [+0.017, +0.142] | 0.456 |
+| 1+2+4. The same, likely missing labels left out (`lb_etdrop`) | 0.552, +0.005 [-0.018, +0.026] | 0.624, +0.011 [-0.013, +0.035] | 0.406 | 0.441 |
+| 3. Second look (`lb_2nd`, 3 seeds) | 0.565, +0.017 [-0.025, +0.054] | 0.626, +0.013 [-0.032, +0.052] | 0.389 | 0.582 |
+| 4. Average of 2, 3 and 4 | 0.575, +0.027 [-0.007, +0.058] | 0.640, +0.026 [-0.009, +0.059] | 0.423 | 0.554 |
+| **Automatic choice** (headline) | **0.570, +0.022 [-0.009, +0.053]** | 0.630, +0.017 [-0.017, +0.050] | 0.433, +0.078 [+0.015, +0.136] | 0.494, -0.055 [-0.202, +0.140] |
+
+Test movies, once, for `lb_et` (yardstick in brackets): sparks 0.519 (0.509), +0.010 [-0.021, +0.059]; puffs 0.472 (0.355),
++0.117 [+0.006, +0.207]; waves 0.769 (0.875); sparks with the unlabelled set aside 0.575 (0.575).
+
+- **The spark score rose a little, within chance.** Only one version (`lb_et`) clears zero, and only just; with another random
+  seed it does not (+0.027 [-0.002, +0.053]). The automatic choice does not clear it either.
+- **Puffs improved** in cross-validation and on the test movies.
+- **Leaving likely missing labels out of training hurt**, on both scores.
+- **One cut does not suit all movies.** With each movie's own best cut, found on its own labels, `lb_et` would reach 0.645 instead
+  of 0.575. This is a ceiling, not a method, and somewhat flattering, since the cut is fitted to the movie it is scored on.
+
+Departures from the plan: position in the recording (`lb_etpos`, no gain) and the second seed of `lb_et` were added after the
+first results. The test cuts are medians over folds that include the test movies (as in rounds 6, 7 and 14), so that test is not
+fully clean. The network features and scores that feed all versions come from earlier rounds; those nets did not see the movie
+they score, but some were trained with labels of movies held out here.
+
+    python labels.py arrow; python labels.py fit --method lb_ctx lb_et; python labels.py score --methods lb_ctx lb_et; python labels.py table
