@@ -175,6 +175,37 @@ SETS = {
 }
 
 
+PLACE = 3.0  # net px (6 px at full resolution)
+
+
+def load_table(strict):
+    """The table; strict: a hit must lie within 3 net px of where the defect is in the neighbouring frames, instead of within 10 net px
+    of its catalogue place. With 40 marks per frame a noise mark lies within 10 net px of a defect about every second time.
+    Place in a frame: median over the 10 nearest other frames in which LoG + CNN + U-Net map finds the defect by itself (over the cut that
+    lets 4 false marks through). Marks further than that are false marks, also for training."""
+    T = pd.read_pickle(OUT / "afm_table.pkl")
+    if not strict:
+        return T
+    out = []
+    for d in (1, 2):
+        t = T[T.data == d].reset_index(drop=True)
+        s = t.cnn8ctxprob
+        sure = t[(s > np.sort(s[t.defect < 0])[::-1][4]) & (t.defect >= 0)]
+        sure = sure.sort_values("cnn8ctxprob").groupby(["frame", "defect"]).last().reset_index()
+        far = np.full(len(t), np.inf)
+        for (f, k), g in t[t.defect >= 0].groupby(["frame", "defect"]):
+            q = sure[(sure.defect == k) & (sure.frame != f)]
+            q = q.iloc[np.argsort(np.abs(q.frame.values - f), kind="stable")[:10]]
+            far[g.index] = np.hypot(g.y - q.y.median(), g.x - q.x.median())
+        t["defect"] = np.where(far <= PLACE, t.defect, -1)
+        best = pd.Series(far)[far <= PLACE].groupby([t.frame[far <= PLACE], t.defect[far <= PLACE]]).idxmin()
+        t["label"] = np.where(far <= PLACE, -1, 0)
+        t.loc[best.values, "label"] = 1
+        print(f"D{d}: defects marked within {PLACE:g} net px of their place: {len(best)}", flush=True)
+        out.append(t)
+    return pd.concat(out, ignore_index=True)
+
+
 def fit_predict(tr, te, cols, seeds=5):
     from sklearn.ensemble import ExtraTreesClassifier
     k = tr.label.values >= 0
@@ -216,7 +247,7 @@ def boot(t, a, b, n=2000):
 
 
 def cmd_trees(a):
-    T = pd.read_pickle(OUT / "afm_table.pkl")
+    T = load_table(a.strict)
     res, S = [], {}
     for train, test in ((1, 2), (2, 1)):
         tr, te = (T[T.data == d].reset_index(drop=True) for d in (train, test))
@@ -230,14 +261,15 @@ def cmd_trees(a):
             res.append(dict(test=f"D{test}", method=name, **{f"at{fp}": v for fp, v in zip(FPS, r)}, mean=r[-1], lo=lo, hi=hi))
             print(f"test D{test}  {name:28s}" + " ".join(f"{v:5.0f}" for v in r[:-1]) + f"  mean {r[-1]:6.1f}  against LoG + CNN + U-Net map [{lo:+.1f}, {hi:+.1f}]", flush=True)
         S[test] = sc
-    pd.DataFrame(res).to_csv(OUT / "afm_trees.csv", index=False)
-    pickle.dump(S, open(OUT / "afm_scores.pkl", "wb"))
+    pd.DataFrame(res).to_csv(OUT / f"afm_trees{a.strict * '_strict'}.csv", index=False)
+    pickle.dump(S, open(OUT / f"afm_scores{a.strict * '_strict'}.pkl", "wb"))
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=["table", "trees"])
     p.add_argument("--threads", type=int, default=1)
+    p.add_argument("--strict", action="store_true", help="trees: hits within 3 net px of the defect's place in the neighbouring frames")
     a = p.parse_args(argv)
     {"table": cmd_table, "trees": cmd_trees}[a.cmd](a)
 

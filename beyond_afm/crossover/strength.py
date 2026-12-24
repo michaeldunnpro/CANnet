@@ -9,6 +9,7 @@ Twins with the same images, steps, optimiser and width (8 channels):
                   (heat8 of archstudy: heatmap of the in-sheet particles only, the older design, trained longer)
     colloids      yesno        heatmap of the in-focus particles (archstudy's heat8, trained again here)
                   strength     strength map of the in-focus particles
+                  varied       yesno, with the neighbour frames 1 to 8 frames away in training (idea 6)
     cafm          yesno        half-max regions, BCE + Dice (the repo's U-Net recipe)
                   strength     strength inside the half-max regions
 
@@ -151,8 +152,12 @@ def cmd_train(a):
         lossf = strength_loss if strong else lambda z, t: seg(z[:, None], t[:, None])
         lr = 6e-3
     else:
-        X = np.load(A.out_dir(a.domain) / "X_train.npy", mmap_mode="r")
-        S = spots(a.domain, "train")
+        if a.mode == "varied":  # idea 6: the yes/no net, taught with neighbour frames at uneven spacing
+            from tiles import varied_tiles
+            X, S = varied_tiles()
+        else:
+            X = np.load(A.out_dir(a.domain) / "X_train.npy", mmap_mode="r")
+            S = spots(a.domain, "train")
         T = bump_maps(a.domain, S, X.shape[-1], strength=strong)
         lossf = strength_loss if strong else focal_heat_loss
         lr = 3e-3
@@ -190,7 +195,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=["data", "train"])
     p.add_argument("domain", choices=["dusty_plasma", "colloids", "cafm"])
-    p.add_argument("--mode", default="strength", choices=["strength", "yesno"])
+    p.add_argument("--mode", default="strength", choices=["strength", "yesno", "varied"])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--epochs", type=int, default=10)
     a = p.parse_args(argv)

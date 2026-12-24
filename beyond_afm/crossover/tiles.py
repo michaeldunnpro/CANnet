@@ -84,6 +84,42 @@ def big_frames(n, seed=77, step=1.0):
     return X, M
 
 
+def _varied_shard(job):
+    k, n = job
+    ms = colloid("make_synthetic")
+    v = ms.load_frames()
+    bg = ndimage.gaussian_filter(np.median(255 - v, 0), 5)
+    bg = (bg - np.median(bg)).astype(np.float32)
+    X, M = [], []
+
+    class R:
+        def __init__(self, r, step):
+            self.r, self.step = r, step
+
+        def __getattr__(self, q):
+            return getattr(self.r, q)
+
+        def uniform(self, a=0.0, b=1.0, size=None):
+            return self.r.uniform(a, b, size) * (self.step if (a, b) == (0.3, 0.9) else 1)
+    for i in range(n):
+        r = np.random.default_rng([770, k, i])
+        fr, _, meta, _ = ms.make_one(bg, R(r, np.exp(r.uniform(0, np.log(2.83)))))
+        X.append(np.stack(fr))
+        M.append(np.array([(s["y"], s["x"], s["depth"]) for s in meta["spots"]], np.float32).reshape(-1, 3))
+    return scaled(np.stack(X).astype(np.float32)).astype(np.float16), M
+
+
+def varied_tiles(n=2000):
+    """Idea 6, training side: n tiles as the colloid generator makes them, but the particles' steps between frames are 1 to 2.83
+    times longer (log-uniform per tile), as if the neighbour frames were 1 to 8 frames away."""
+    f = TMP / f"colloid_varied_{n}.npz"
+    if not f.exists():
+        X, M = zip(*(_varied_shard((k, 250)) for k in range(n // 250)))
+        np.savez(f, X=np.concatenate(X), M=np.array([m for q in M for m in q] + [None], dtype=object))
+    z = np.load(f, allow_pickle=True)
+    return z["X"], list(z["M"])[:-1]
+
+
 def scaled(x):
     """prepare() of unet/data.py without the binning, over the last two axes."""
     from data import robust_std
@@ -210,7 +246,7 @@ def cmd_spacing(a):
     import torch
     torch.set_num_threads(a.threads)
     rows = []
-    for step in (1.0, 1.41, 2.0, 2.83):  # Brownian steps grow with the square root of the spacing: 1, 2, 4, 8 frames
+    for step in a.steps:  # Brownian steps grow with the square root of the spacing: 1, 2, 4, 8 frames
         X, meta = big_frames(a.n, step=step)
         for n, net in nets(a.nets).items():
             floor = 0.3 if n.startswith("strength") else -4.0
@@ -221,7 +257,7 @@ def cmd_spacing(a):
                 c = curve_at(R, G, np.ones(len(meta)), (BIG / 64) ** 2)
                 rows.append(dict(net=n, spacing=round(step ** 2), how=how, r1=c[0], r05=c[1], r025=c[2], r01=c[3]))
                 print(n, how, step, np.round(c, 3), flush=True)
-    pd.DataFrame(rows).to_csv(OUT / "spacing_synth.csv", index=False)
+    pd.DataFrame(rows).to_csv(OUT / f"spacing_synth{a.tag}.csv", index=False)
 
 
 def cmd_video(a):
@@ -266,6 +302,7 @@ def main(argv=None):
     p.add_argument("--n", type=int, default=60)
     p.add_argument("--frames", type=int, default=300)
     p.add_argument("--threads", type=int, default=1)
+    p.add_argument("--steps", type=float, nargs="+", default=[1.0, 1.41, 2.0, 2.83], help="spacing: how much further the particles move")
     p.add_argument("--tag", default="")
     a = p.parse_args(argv)
     {"synth": cmd_synth, "spacing": cmd_spacing, "video": cmd_video}[a.cmd](a)

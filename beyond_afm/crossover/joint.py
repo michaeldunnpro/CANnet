@@ -11,6 +11,8 @@ r (0, .05, .1, .2, .35, .5, 1) and g (0, .5, 1) are chosen by average precision 
     python beyond_afm/crossover/joint.py sparks       # classes spark / wave / puff of touching basins; 43-movie cross-validation
     python beyond_afm/crossover/joint.py marks        # colloids and dusty plasma: two marks on one particle, spacing
     python beyond_afm/crossover/joint.py afm          # the same defect at the next bias
+    python beyond_afm/crossover/joint.py afm_checks   # is the sampling needed, or does a plain average over the neighbouring biases do?
+    python beyond_afm/crossover/joint.py afm_place    # do the added sightings sit where the defect is, or on noise nearby?
 """
 import argparse
 import ctypes
@@ -207,7 +209,7 @@ def afm_graph(t):
 def cmd_afm(a):
     sys.path.insert(0, str(HERE))
     import afm
-    T = pd.read_pickle(OUT / "afm_table.pkl")
+    T = afm.load_table(a.strict)
     lo = lambda v: 1 / (1 + np.exp(-v))  # noqa: E731
     rows, keep = [], {}
     for train, test in ((1, 2), (2, 1)):
@@ -237,16 +239,141 @@ def cmd_afm(a):
                 rows.append(dict(test=f"D{test}", scores=name, how=how, r=r, g=g, **{f"at{k}": v for k, v in zip(afm.FPS, f)}, mean=f[-1], lo=lo_, hi=hi_))
                 print(f"  {how:12s}" + " ".join(f"{v:4.0f}" for v in f[:-1]) + f"  mean {f[-1]:.1f}  [{lo_:+.1f}, {hi_:+.1f}]", flush=True)
             keep[test, name] = (pe, s)
-    pd.DataFrame(rows).to_csv(OUT / "joint_afm.csv", index=False)
-    pickle.dump(keep, open(OUT / "joint_afm.pkl", "wb"))
+    pd.DataFrame(rows).to_csv(OUT / f"joint_afm{a.strict * '_strict'}.csv", index=False)
+    pickle.dump(keep, open(OUT / f"joint_afm{a.strict * '_strict'}.pkl", "wb"))
+
+
+def cmd_afm_checks(a):
+    """Controls for the AFM gain, same marks and scores (hand-feature trees, LoG + CNN + U-Net map):
+    plain average   the mark's log-odds averaged with the best mark within 4 or 7 px in the frames 0.1 V (0.2 V) away
+    one term left out of the Monte Carlo; a stronger pull than the first grid allowed; neighbours from shuffled biases (should not help)."""
+    import warnings
+    warnings.filterwarnings("ignore")
+    sys.path.insert(0, str(HERE))
+    import afm
+    global RS
+    T = afm.load_table(a.strict)
+    lo = lambda v: 1 / (1 + np.exp(-v))  # noqa: E731
+    logit = lambda p: np.log(np.clip(p, 1e-5, 1 - 1e-5) / (1 - np.clip(p, 1e-5, 1 - 1e-5)))  # noqa: E731
+    rows = []
+
+    def average(t, z, reach, steps, wt):
+        from scipy.spatial import cKDTree
+        b = np.round(t.bias.values * 10).astype(int)
+        s, n = z.copy(), np.ones(len(t))
+        tree = {k: (np.flatnonzero(b == k), cKDTree(t[["y", "x"]].values[b == k])) for k in np.unique(b)}
+        floor = np.quantile(z, 0.5)
+        for i in range(len(t)):
+            for d in range(-steps, steps + 1):
+                if d == 0 or b[i] + d not in tree:
+                    continue
+                idx, tr = tree[b[i] + d]
+                j = tr.query_ball_point(t[["y", "x"]].values[i], reach)
+                s[i] += wt * (z[idx[j]].max() if j else floor)
+                n[i] += wt
+        return s / n
+    for train, test in ((1, 2), (2, 1)):
+        tr, te = (T[T.data == d].reset_index(drop=True) for d in (train, test))
+        blk = (np.round(tr.bias.values * 10).astype(int) + 20) // 8
+        y = np.where(tr.label == 1, 1, np.where(tr.label == 0, 0, -1))
+        for name in ("LoG + CNN + U-Net map", "trees: hand features"):
+            if name.startswith("LoG"):
+                pt, pe = lo(tr.cnn8ctxprob.values), lo(te.cnn8ctxprob.values)
+            else:
+                pt = np.zeros(len(tr))
+                for j in np.unique(blk):
+                    pt[blk == j] = afm.fit_predict(tr[blk != j], tr[blk == j], afm.SETS[name], 2)
+                pe = afm.fit_predict(tr, te, afm.SETS[name])
+            Ut, Ue = calibrated(np.c_[1 - pt, pt], y, np.c_[1 - pt, pt]), calibrated(np.c_[1 - pt, pt], y, np.c_[1 - pe, pe])
+            S = {"alone": pe}
+            best = max(((mean_ap(np.c_[pt, average(tr, logit(pt), *c)], y, (1,)), c) for c in
+                        [(r, s, w) for r in (4, 7) for s in (1, 2) for w in (0.5, 1.0)]), key=lambda v: v[0])
+            S["plain average"] = average(te, logit(pe), *best[1])
+            print(name, "plain average: reach, steps, weight", best[1], round(best[0], 4))
+            gt, ge = afm_graph(tr), afm_graph(te)
+            psi = gt.table(y, 2, 16)
+            def mc(G, H, psi, rs, tag):
+                global RS
+                RS = rs
+                (r, g), _ = choose(G, Ut, y, psi, (1,), f"  {tag}")
+                q = H.sample(Ue, psi, r, g, keep=400, chains=4)
+                return np.log(q[:, 1] + 1e-12) - np.log(q[:, 0] + 1e-12)
+            first = (0.05, 0.1, 0.2, 0.35, 0.5, 1.0)
+            S["Monte Carlo"] = mc(gt, ge, psi, first, "Monte Carlo")
+            S["Monte Carlo, pull up to 4"] = mc(gt, ge, psi, first + (1.5, 2.0, 3.0, 4.0), "stronger pull")
+            for tag, k in (("only the frames at the same bias", range(4, 8)), ("only other biases", range(8, 16)), ("only marks in the same frame", range(4))):
+                p = psi * np.isin(np.arange(16), list(k))[:, None, None]
+                S[f"Monte Carlo, {tag}"] = mc(gt, ge, p, first, tag)
+            def shuffled(t, seed=5):
+                u = np.unique(t.bias.round(3))
+                m = dict(zip(u, np.random.default_rng(seed).permutation(u)))
+                yx = np.random.default_rng(seed).integers(0, 128, (int(t.frame.max()) + 1, 2))  # and every frame moved at random
+                q = t.assign(bias=t.bias.round(3).map(m))
+                q["y"], q["x"] = (t.y + yx[t.frame, 0]) % 128, (t.x + yx[t.frame, 1]) % 128
+                return q
+            a_, b_ = afm_graph(shuffled(tr)), afm_graph(shuffled(te))
+            S["Monte Carlo, frames moved at random"] = mc(a_, b_, a_.table(y, 2, 16), first, "moved")
+            for how, q in S.items():
+                f = afm.found(te, q)
+                r = dict(test=f"D{test}", scores=name, how=how, **{f"at{k}": v for k, v in zip(afm.FPS, f)}, mean=f[-1])
+                for b in ("alone", "plain average"):
+                    r[f"lo vs {b}"], r[f"hi vs {b}"] = afm.boot(te, q, S[b])
+                rows.append(r)
+                print(f"D{test} {name[:12]} {how:50s}" + " ".join(f"{v:4.0f}" for v in f[:-1]) + f" mean {f[-1]:.1f}  vs alone [{r['lo vs alone']:+.1f}, {r['hi vs alone']:+.1f}]"
+                      f"  vs average [{r['lo vs plain average']:+.1f}, {r['hi vs plain average']:+.1f}]", flush=True)
+    pd.DataFrame(rows).to_csv(OUT / f"joint_afm_checks{a.strict * '_strict'}.csv", index=False)
+
+
+def cmd_afm_place(a):
+    """Are the added sightings real? With 40 marks per frame a noise mark often lies within the 20 px (10 net px) that count as a hit.
+    A defect's true place in a frame = running median, over the 10 nearest other frames in which U-Net map and CNN find it on their own
+    (LoG + CNN + U-Net map over the cut of 4 false marks), of the marks' positions. Residual of a noise mark: up to 10 net px, median 7."""
+    sys.path.insert(0, str(HERE))
+    import afm
+    T = pd.read_pickle(OUT / "afm_table.pkl")
+    keep = pickle.load(open(OUT / "joint_afm.pkl", "rb"))
+    rows = []
+
+    def over(t, s, fp=4):
+        f = np.sort(s[t.defect.values < 0])[::-1]
+        return s > f[fp]
+    for test in (2, 1):
+        t = T[T.data == test].reset_index(drop=True)
+        base = keep[test, "LoG + CNN + U-Net map"][0]
+        sure = t.assign(s=base)[over(t, base) & (t.defect >= 0)].sort_values("s").groupby(["frame", "defect"]).last().reset_index()
+        def place(fr, d):
+            q = sure[(sure.defect == d) & (sure.frame != fr)]
+            q = q.iloc[np.argsort(np.abs(q.frame.values - fr), kind="stable")[:10]]
+            return q.y.median(), q.x.median()
+        marks = t[t.defect >= 0]
+        every = np.array([np.hypot(*(np.array(place(r.frame, r.defect)) - (r.y, r.x))) for r in marks.itertuples()])
+        for name in ("LoG + CNN + U-Net map", "trees: hand features", "+ neighbouring biases"):
+            alone, mc = keep[test, name]
+            hits = {}
+            for how, s in (("alone", alone), ("Monte Carlo", mc)):
+                g = t.assign(s=s)[over(t, s) & (t.defect >= 0)].sort_values("s").groupby(["frame", "defect"]).last().reset_index()
+                hits[how] = {(r.frame, r.defect): (np.hypot(*(np.array(place(r.frame, r.defect)) - (r.y, r.x))), r.bias, r.alog_here) for r in g.itertuples()}
+            new = [v for k, v in hits["Monte Carlo"].items() if k not in hits["alone"]]
+            lost = [v for k, v in hits["alone"].items() if k not in hits["Monte Carlo"]]
+            old = [v for k, v in hits["alone"].items()]
+            med = lambda L: np.median([v[0] for v in L]) if L else np.nan  # noqa: E731
+            near3 = {h: sum(v[0] <= 3 for v in H.values()) for h, H in hits.items()}
+            rows.append(dict(test=f"D{test}", scores=name, alone=len(old), added=len(new), lost=len(lost), residual_alone=med(old), residual_added=med(new),
+                             added_within_3=sum(v[0] <= 3 for v in new), within3_alone=near3["alone"], within3_mc=near3["Monte Carlo"],
+                             strength_alone=np.median([v[2] for v in old]), strength_added=np.median([v[2] for v in new]) if new else np.nan))
+            print(rows[-1], flush=True)
+            print("   added (bias V, residual net px, own LoG strength):", [(round(v[1], 1), round(v[0], 1), round(v[2], 1)) for v in sorted(new, key=lambda v: v[1])])
+        print(f"D{test}: residual of every mark within the hit radius: quartiles {np.percentile(every, [25, 50, 75]).round(1)}")
+    pd.DataFrame(rows).to_csv(OUT / "joint_afm_place.csv", index=False)
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["sparks", "marks", "afm"])
+    p.add_argument("cmd", choices=["sparks", "marks", "afm", "afm_checks", "afm_place"])
     p.add_argument("--jobs", type=int, default=2)
+    p.add_argument("--strict", action="store_true", help="afm, afm_checks: see afm.load_table")
     a = p.parse_args(argv)
-    {"sparks": cmd_sparks, "marks": cmd_marks, "afm": cmd_afm}[a.cmd](a)
+    {"sparks": cmd_sparks, "marks": cmd_marks, "afm": cmd_afm, "afm_checks": cmd_afm_checks, "afm_place": cmd_afm_place}[a.cmd](a)
 
 
 if __name__ == "__main__":
