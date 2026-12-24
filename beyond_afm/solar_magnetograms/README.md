@@ -679,3 +679,25 @@ strong places (median). Laying SOHO's field raises the 1996 to 1999 film days fr
 are weaker, .692 against .787: on 7 March 1987 the main group, 0 to 10 degrees north, comes out reversed, most likely a last one of the old cycle that the rule by date took for new. Not mended here, since it was seen in the test.
 Bright or dark edges of the film make false field near the Sun's edge. Strength is, as before, only the usual field at that brightness.
 NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
+
+### Film of 1957 to 1973, checked with sunspots (`full_disk_before_1974.py`)
+
+Before 1974 nobody kept daily magnetograms, but Mount Wilson measured plus or minus in each sunspot and wrote it on the day's drawing. H-alpha: film from Mitaka, Tokyo. 25 days, two a
+year by a fixed rule (`before_1974_days.md`); 562 polarities read by eye off the drawings (`before_1974_spots.txt`) and the scoring committed before any score (4e4f472); 541 spots count.
+The network is the same as above. `full_disk_net.cycle` now also knows cycle 19 (nothing changes from 1966 on).
+
+| share of spots with the measured sign | all 541 | mean of leading and following | sure 70 % (445) | sure 90 % (265) |
+|---|---|---|---|---|
+| **network, from H-alpha alone** | **.730** [.657, .794] | .728 | .771 | .868 |
+| all called leading (Hale's law) | .519 [.478, .564] | .500 | .515 | .555 |
+| each group of the drawing cut in half, west leading, east following | .791 [.758, .821] | .790 | .796 | .838 |
+
+So it holds on film 23 to 39 years older than anything it was taught on, .731 before 1963 and .730 after 1965, but at the spots themselves the plain rule does better (network minus rule
+-.061 [-.136, -.002]). The rule needs people to draw and group the spots, and says nothing about the field between them. These shares are of spots and not of the field, so they cannot be
+set beside the .776 of 1974 to 1993: spots of both signs stand close together in a group, and the drawing's own places are good to about .01 solar radii.
+Worst day: 19 October 1971, .30 of 30 spots; the network gave the whole large group one sign, the known failure. Reversed groups (14 October 1973) go wrong for network and rule alike, as
+both take the usual leading sign. Scratched or unevenly lit film makes false field, mostly near the Sun's edge.
+The film is lined up by how far H-alpha is from its usual brightness at the spots, up or down. First tried with brightness alone, which left four days turned by 2.5 to 8.5 degrees;
+changed before any score. The place on the full circle is then found within 2.5 degrees of upright on 23 days; 19 October 1971 is turned by 19, and 17 April 1967 (4 spots) is not clear.
+H-alpha credit: NAOJ. The polarities are from the synoptic program at the 150-Foot Solar Tower, operated by UCLA with funding from NASA, ONR and NSF, under agreement with the Mt. Wilson
+Institute.
