@@ -41,6 +41,7 @@ import predict as P  # noqa: E402
 G = M.G
 RULE = (0.5, 0.2)
 SEEDS = range(400, 406)
+DISK, UNSURE = X.DATA / "full_disk_net", 0.7
 USUAL, NEAR = (12, -2), 8  # H-alpha's place against its header, pixels of 0.16 arcsec (rows, columns), and how far it may be from that
 LEAST = 0.1  # share of the lesser polarity below which only one counts as found
 
@@ -156,9 +157,38 @@ def signs(p, g, ha, when, lat, refined=False):
         west = max(f, key=f.get)  # what is seen is taken for the leading polarity
     else:
         west = max((1, -1), key=lambda q: np.average(x[s == q], weights=w[s == q]))
-    d, (i, j) = ndimage.distance_transform_edt(k.L == 0, return_indices=True)  # field the patches left out goes with the nearest one
-    L = np.where((d * G < FILL) & (np.nan_to_num(ndimage.gaussian_filter(np.nan_to_num(p), 1.0)) > WEAK), k.L[i, j], 0)
-    return np.concatenate([[0], s * west * leading(when, lat)])[L], np.concatenate([[0], (A == s).mean(0)])[L], min(f.values())
+    return *spread(k.L, p, s * west * leading(when, lat), (A == s).mean(0)), min(f.values())
+
+
+def spread(patch, p, s, a):
+    """Signs and agreement per patch -> maps; field the patches left out goes with the nearest one"""
+    d, (i, j) = ndimage.distance_transform_edt(patch == 0, return_indices=True)
+    L = np.where((d * G < FILL) & (np.nan_to_num(ndimage.gaussian_filter(np.nan_to_num(p), 1.0)) > WEAK), patch[i, j], 0)
+    return np.concatenate([[0], s])[L], np.concatenate([[0], a])[L]
+
+
+def disk_signs(p, g, disk, folder, hg, when, x, y, r, b0):
+    """Plus and minus from the whole region in a full-disk H-alpha image (full_disk_net.py)."""
+    import full_disk as D
+    import full_disk_net as N
+    import full_disk_views as V
+    nets = N.nets(Path(folder))
+    if not nets:
+        sys.exit(f"no full-disk networks (s0.pt, s1.pt) in {folder}; give their place with --disk-weights")
+    ha, h = D.halpha(Path(disk).read_bytes())
+    days = (P.when({"DATE_OBS": h["DATE_OBS"].rstrip("Z")}) - when).total_seconds() / 86400
+    if abs(days) > 1.4:
+        sys.exit(f"{disk}: {abs(days):.1f} days from the view; tested up to 1.4")
+    q = V.log_odds(ha, *V.places(x, y, 0.0, r, b0, p.shape, days), when, np.degrees(b0), nets)
+    L, m = M.whole_spots(*M.patches(p), ndimage.gaussian_filter(np.where(np.isfinite(g), g, 1), 2) < 0.8)
+    if m < 1:
+        sys.exit("no magnetic patch in this field: nothing to give a sign to")
+    n, w = np.arange(1, m + 1), np.nan_to_num(p)
+    u = np.array(ndimage.sum(w, L, n))
+    q = np.array(ndimage.sum(w * q, L, n)) / u
+    s, sure = np.where(q > 0, 1.0, -1.0), 1 / (1 + np.exp(-np.abs(q)))
+    u = u / u.sum()
+    return *spread(L, p, s, sure), float(min(u[s > 0].sum(), u[s < 0].sum())), float((u * sure).sum())
 
 
 def picture(out, v, hg, title):
@@ -176,79 +206,94 @@ def picture(out, v, hg, title):
     plt.close(fig)
 
 
-def signed(g_files, ca_file, ha_file, weights=P.WEIGHTS, refined=False):
+def signed(g_files, ca_file, ha_file=None, weights=P.WEIGHTS, refined=False, disk=None, disk_weights=DISK):
     """-> signed field, strength, agreement (0.107 arcsec), where Ca II H exists, G band header, dict of notes"""
     from astropy.io import fits
     from round9 import rsun_arcsec
-    with fits.open(ha_file) as z:
-        q = next((q for q in z if q.data is not None and q.data.ndim == 2), None)
-        if q is None:
-            sys.exit(f"{ha_file}: no 2-D image in this file")
-        h, hh = q.data.astype(np.float32), q.header
-    if "6563" not in str(hh.get("WAVE", "6563")):
-        sys.exit(f"{ha_file}: this is a \"{hh['WAVE']}\" image, not H-alpha")
-    if abs(float(hh.get("WAVEOFF", 0))) > 360:
-        sys.exit(f"{ha_file}: H-alpha {hh['WAVEOFF']} mA from the line centre; the threads show only near it")
+    if not disk:
+        with fits.open(ha_file) as z:
+            q = next((q for q in z if q.data is not None and q.data.ndim == 2), None)
+            if q is None:
+                sys.exit(f"{ha_file}: no 2-D image in this file")
+            h, hh = q.data.astype(np.float32), q.header
+        if "6563" not in str(hh.get("WAVE", "6563")):
+            sys.exit(f"{ha_file}: this is a \"{hh['WAVE']}\" image, not H-alpha")
+        if abs(float(hh.get("WAVEOFF", 0))) > 360:
+            sys.exit(f"{ha_file}: H-alpha {hh['WAVEOFF']} mA from the line centre; the threads show only near it")
     keep = {}
     p, ok, hg, gaps = P.predict(g_files, ca_file, weights, keep=keep)
     if abs(float(hg.get("CROTA1", hg.get("SAT_ROT", 0)) or 0)) > 5:
         sys.exit("the images are turned against solar north; west must be to the right")
-    gap = abs((P.when(hh) - P.when(hg)).total_seconds())
-    if gap > 300:
-        print(f"note: the H-alpha image is {gap:.0f} s away from the G band image; tested up to 300 s")
-    pp, gg, ca, ha = grids(p, keep["g"][1], keep["ca"], ok, hg, h, hh)
-    if not np.isfinite(ha).mean() > 0.5:
-        sys.exit(f"{ha_file}: the H-alpha image does not cover the G band image")
-    ha, clear = halpha_shift(ca, ha)
-    if not clear:
-        print("note: H-alpha could not be lined up clearly; its usual offset was used")
+    if not disk:
+        gap = abs((P.when(hh) - P.when(hg)).total_seconds())
+        if gap > 300:
+            print(f"note: the H-alpha image is {gap:.0f} s away from the G band image; tested up to 300 s")
+        pp, gg, ca, ha = grids(p, keep["g"][1], keep["ca"], ok, hg, h, hh)
+        if not np.isfinite(ha).mean() > 0.5:
+            sys.exit(f"{ha_file}: the H-alpha image does not cover the G band image")
+        ha, clear = halpha_shift(ca, ha)
+        if not clear:
+            print("note: H-alpha could not be lined up clearly; its usual offset was used")
+    else:
+        pp, gg, *_ = grids(p, keep["g"][1], keep["ca"], ok, hg, np.ones((8, 8), np.float32), dict(CDELT1=1, CDELT2=1, CRPIX1=1, CRPIX2=1, CRVAL1=0, CRVAL2=0))
+        clear = True
     when = P.when(hg)
     x, y = (hg["CRVAL" + k] + (hg["NAXIS" + k] / 2 + 0.5 - hg["CRPIX" + k]) * hg["CDELT" + k] for k in "12")
     b0 = np.radians(7.25 * np.sin(2 * np.pi * (when.timetuple().tm_yday - 158) / 365.25))  # tilt of the Sun's axis towards us
     r = rsun_arcsec(when.date())
     lat = float(np.degrees(np.arcsin(np.clip(y / r * np.cos(b0) + keep["mu"] * np.sin(b0), -1, 1))))
-    S, A, small = signs(pp, gg, ha, when, lat, refined)
+    sure = None
+    if disk:
+        S, A, small, sure = disk_signs(pp, gg, disk, disk_weights, hg, when, x, y, r, b0)
+    else:
+        S, A, small = signs(pp, gg, ha, when, lat, refined)
     s = float(hg["CDELT1"])
     H, W = p.shape
     i, j = (np.clip(np.round((np.arange(n) + .5) * 2 * s / G - .5 * s / G).astype(int), 0, m - 1) for n, m in zip((H, W), S.shape))
     S, A = S[np.ix_(i, j)], A[np.ix_(i, j)]
     both = small >= LEAST
-    if not both:
-        print(f"WARNING: only one polarity was found (the other holds {small:.0%} of the field). Plus or minus is then hardly better than a guess, and a second polarity may have been missed." + ("" if refined else " --refined gives a second opinion."))
+    if disk and sure < UNSURE:
+        print(f"WARNING: the network is unsure about this view ({sure:.0%} on average).")
+    if not both and not disk:
+        print(f"WARNING: only one polarity was found (the other holds {small:.0%} of the field). Plus or minus is then hardly better than a guess, and a second polarity may have been missed." + ("" if refined else " Give a full-disk H-alpha image with --disk: it sees the rest of the region."))
     if abs(lat) < 5:
         print(f"note: {abs(lat):.0f} degrees from the equator; a region that belongs to the other hemisphere would come out reversed")
     if keep["mu"] < 0.7:
         print(f"note: signs were only tested nearer the disk centre (mu 0.7 or more; here {keep['mu']:.2f})")
-    return np.where(S != 0, p * S, np.nan), p, A, ok, hg, dict(both=both, small=small, lat=lat, gaps=gaps, clear=clear)
+    return np.where(S != 0, p * S, np.nan), p, A, ok, hg, dict(both=both, sure=sure, small=small, lat=lat, gaps=gaps, clear=clear)
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--g", nargs="+", required=True, help="one to three G band images")
     a.add_argument("--ca", required=True, help="Ca II H image")
-    a.add_argument("--ha", required=True, help="H-alpha image")
+    a.add_argument("--ha", help="H-alpha image of the view; not needed with --disk")
+    a.add_argument("--disk", help="better: full-disk H-alpha image of Kanzelhoehe Observatory (.fts.gz), nearest in time")
+    a.add_argument("--disk-weights", type=Path, default=DISK)
     a.add_argument("--out", default="signed_magnetogram.fits")
     a.add_argument("--weights", type=Path, default=P.WEIGHTS)
     a.add_argument("--refined", action="store_true", help="second opinion where only one polarity is found (filaments and balance added; 5 to 15 minutes; not better on places it had not seen)")
     a.add_argument("--no-picture", action="store_true")
     a = a.parse_args()
+    if not (a.ha or a.disk):
+        sys.exit("give --disk (better) or --ha")
     if len(a.g) > 3:
         sys.exit("--g takes at most three images")
     if not a.weights.exists():
         sys.exit(f"no network weights at {a.weights}; give their place with --weights")
     from astropy.io import fits
-    v, p, A, ok, hg, n = signed(a.g, a.ca, a.ha, a.weights, a.refined)
+    v, p, A, ok, hg, n = signed(a.g, a.ca, a.ha, a.weights, a.refined, a.disk, a.disk_weights)
     h = P.header(hg, a.g + [a.ca])
     del h["COMMENT"]
-    h["BOTHPOL"] = (n["both"], "both polarities found; if F, do not trust the sign")
+    h["BOTHPOL"] = (n["both"], "both polarities found" + ("" if a.disk else "; if F, do not trust the sign"))
     h["LESSPOL"] = (round(float(n["small"]), 3), "share of the lesser polarity")
-    h["COMMENT"] = "PREDICTED field, percent of the continuum, sign from H-alpha threads and Hale's law."
-    h["RULE"] = ("refined" if a.refined else "standard", "how the relative signs were found")
+    h["COMMENT"] = "PREDICTED field, percent of the continuum, sign from " + ("a full-disk H-alpha image." if a.disk else "H-alpha threads and Hale's law.")
+    h["RULE"] = ("full disk" if a.disk else "refined" if a.refined else "standard", "how the relative signs were found")
     h["COMMENT"] = "Not a measurement. nan: no sign given. See signed.py for how far to trust it."
     fits.HDUList([fits.PrimaryHDU(v.astype(np.float32), h), fits.ImageHDU(p.astype(np.float32), name="STRENGTH"), fits.ImageHDU(A.astype(np.float32), name="AGREEMENT"),
                   fits.ImageHDU(ok.astype(np.uint8), name="HAS_CA")]).writeto(a.out, overwrite=True)
     if not a.no_picture:
-        picture(a.out, v, hg, f"Predicted field with sign, {hg['DATE_OBS'][:19]}" + ("" if n["both"] else "\nONLY ONE POLARITY FOUND: sign not reliable"))
+        picture(a.out, v, hg, f"Predicted field with sign, {hg['DATE_OBS'][:19]}" + ("" if n["both"] or a.disk else "\nONLY ONE POLARITY FOUND: sign not reliable"))
     f = np.abs(v[np.isfinite(v)])
     print(f"{a.out}: plus {f[v[np.isfinite(v)] > 0].sum() / f.sum():.0%}, minus {f[v[np.isfinite(v)] < 0].sum() / f.sum():.0%} of the field; latitude {n['lat']:.0f}")
 

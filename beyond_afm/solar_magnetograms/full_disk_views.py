@@ -72,8 +72,13 @@ def disk_places(t, shape, sub, days):
     b0, rs = np.radians(float(m["CRLT_OBS"])), float(m["RSUN_OBS"])
     la, lo = np.radians(t["lat"]), np.radians(t["lon"])
     x0, y0 = rs * np.cos(la) * np.sin(lo) + fit["dx"], rs * (np.sin(la) * np.cos(b0) - np.cos(la) * np.cos(lo) * np.sin(b0)) + fit["dy"]
+    return places(x0, y0, fit["angle"], rs, b0, shape, days, sub)
+
+
+def places(x0, y0, angle, rs, b0, shape, days, sub=1):
+    """x0, y0: solar west and north of the view's middle, rs: the Sun's radius (arcsec); b0: tilt of its axis (radians); days from the view to the full-disk image"""
     v, u = ((np.mgrid[:shape[0], :shape[1]] - (np.array(shape)[:, None, None] - 1) / 2) * M.G)[:, ::sub, ::sub]
-    c, s = np.cos(np.radians(fit["angle"])), np.sin(np.radians(fit["angle"]))
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
     x, y = (x0 + c * u - s * v) / rs, (y0 + s * u + c * v) / rs
     z = np.sqrt(np.maximum(1 - x * x - y * y, 0))
     lat, lon = np.arcsin(np.clip(y * np.cos(b0) + z * np.sin(b0), -1, 1)), np.arctan2(x, z * np.cos(b0) - y * np.sin(b0))
@@ -101,17 +106,21 @@ def get():
 
 def leaning(t, nets):
     """Network's log odds for plus on the view's pixels"""
-    import torch
-    import full_disk_net as N
     q = np.load(D.STORE / f"view_{t['name']}.npz")
     shape = np.load(X.OUT / f"{t['name']}.npz")["p"].shape
-    r, c, lat = disk_places(t, shape, 1, float(q["days"]))
+    return log_odds(q["ha"].astype(np.float32), *disk_places(t, shape, 1, float(q["days"])), when(t), float(t["mdi"]["CRLT_OBS"]), nets)
+
+
+def log_odds(ha, r, c, lat, time, b0, nets):
+    """ha: full-disk image on its grid; r, c: places on it; b0 in degrees"""
+    import torch
+    import full_disk_net as N
     i, j = int(round(r.mean())), int(round(c.mean()))
     south = lat < 0
-    x = N.tile(q["ha"].astype(np.float32), i, j, south, float(t["mdi"]["CRLT_OBS"]))
+    x = N.tile(ha, i, j, south, b0)
     with torch.no_grad():
         o = np.mean([n(torch.from_numpy(x[None]))[0].numpy() for n in nets], 0)
-    o = (o[::-1] if south else o) * float(N.cycle(when(t), lat))
+    o = (o[::-1] if south else o) * float(N.cycle(time, lat))
     h = N.SIZE // 2
     return ndimage.map_coordinates(o, [(r - i + h - .5) / 2, (c - j + h - .5) / 2], order=1, mode="nearest").astype(np.float32)
 

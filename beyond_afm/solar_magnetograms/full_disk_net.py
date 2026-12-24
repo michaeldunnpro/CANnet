@@ -169,9 +169,9 @@ def train(seed, epochs, per=4, batch=16):
     torch.save({k: v.half() for k, v in net.state_dict().items()}, KEEP / f"s{seed}.pt")
 
 
-def nets():
+def nets(folder=KEEP):
     out = []
-    for f in sorted(KEEP.glob("s*.pt")):
+    for f in sorted(folder.glob("s*.pt")):
         n = Net()
         n.load_state_dict({k: v.float() for k, v in torch.load(f).items()})
         out.append(n.eval())
