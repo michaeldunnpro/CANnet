@@ -18,3 +18,66 @@ Rules: settings are chosen on training data only. Two training runs of every net
 movies. A gain counts if its 95 % interval lies above zero; anything else is reported as no gain. Real-data tests that have no
 truth (the colloid video) are reported, not used to choose. The real test sets have been looked at in earlier rounds, so a win
 on them is weaker evidence than a win on fresh data; where fresh data can be made (synthetic) new seeds are used.
+
+## Results (24 Dec 2026)
+
+### 5. Deciding marks together: helps the AFM, nothing else
+
+The AFM sees the same two defects in every bias image, so a mark's neighbours are the marks at the same place 0.1 and 0.2 V away. The
+pull between them is a table learned on the other data set (`joint.py`), sampled by `gibbs.c`. Sightings found, by the
+number of false marks allowed in all images of the test data set together:
+
+| Test | Scores | Decided | 0 | 1 | 2 | 4 | 16 | marked at all | mean gain, 95 % interval |
+|---|---|---|---|---|---|---|---|---|---|
+| Dataset 2 | trees, hand features | one image at a time | 117 | 118 | 118 | 119 | 120 | 124 | |
+| | | together | 124 | 124 | 124 | 124 | 124 | | +5.0 [+0.8, +10.6] |
+| | LoG + CNN + U-Net map | one image at a time | 106 | 111 | 118 | 119 | 122 | | |
+| | | together | | 122 | 122 | 122 | 124 | | +4.8 [+0.2, +11.4] |
+| Dataset 1 | trees, hand features | one image at a time | 78 | 90 | 102 | 103 | 104 | 109 | |
+| | | together | 105 | 105 | 105 | 108 | 109 | | +6.4 [+1.6, +18.0] |
+| | LoG + CNN + U-Net map | one image at a time | 79 | 87 | 102 | 107 | 107 | | |
+| | | together | | 105 | 105 | 107 | 107 | | +4.2 [0.0, +16.4] |
+
+- **The first score was misleading.** The older rule counts a mark within 20 px of a defect as a hit. With 40 marks per image a noise mark
+  lies that close about every second time, and the pull lifts such marks: of 9 to 11 sightings added on Dataset 2, only 1 to 5 lay within
+  3 binned px (6 px) of the defect. The table uses a stricter rule, made after seeing this: a hit lies within 3 binned px of where the defect
+  sits in the neighbouring images, everything else is a false mark, in training too (`--strict`).
+- **What the added sightings are.** At 1 false mark, 15 on Dataset 1, all but one stronger than 95 % of the false marks, at biases from -0.5 to +0.5 V where the contrast changes sign. 6 on
+  Dataset 2, three of them no stronger than an ordinary noise mark: 2 to 3 such marks are expected at a defect's place by chance.
+- **Controls** (`joint.py afm_checks --strict`). All of it comes from the other biases. Every image moved at random: no gain. A plain
+  average with the best mark nearby in the neighbouring images: nearly as good on Dataset 1 (105.8 against 107.0), no better than
+  one image at a time on Dataset 2 (115.6 against 119.0; together 124.0).
+- With trees that already hold the neighbouring images' contrast as features the gain is gone on Dataset 2 (-3.8 [-10.2, +2.8]).
+- **Sparks**: touching pieces do share a class far more often than chance, but the class scores already know it. The training movies chose no pull at all in
+  9 of 10 fits. **Colloids, dusty plasma** (synthetic): it learns to drop a second mark on the same particle, as well as the simple
+  3 px merge does and no better (recall at 0.1 false per tile, LoG + CNN: 0.658 alone, 0.716 merged, 0.705 sampled, 0.718 both); nothing on heatmap marks or on dusty plasma.
+
+### 1. Tiles of the training size: no difference
+
+heat8 on 60 synthetic colloid frames of 192 x 192 px: recall at 1 / 0.5 / 0.25 / 0.1 false per 64 x 64 px is .897 / .870 / .839 / .795 in one pass and
+.898 / .869 / .840 / .792 in tiles, each interval about zero. The solar images hold spots and network of very different strength; the
+colloid frames look alike everywhere, so there is little for the normalisation to get wrong.
+
+### 3 and 4. Trees and the second image: no proven gain on the AFM
+
+Strict rule, mean over 1 to 16 false marks, against LoG + CNN + U-Net map (117.8 on Dataset 2, 102.0 on Dataset 1): trees on hand features 119.0 / 100.6, with
+neighbouring biases 117.8 / 102.4, with the nets' scores 114.8 / 102.0, with the bias 117.0 / 104.8, with retrace 116.8 / 104.2, with
+height and deflection 117.8 / 103.8. Every interval includes zero. Height and deflection alone find next to nothing (3.0 / 1.4): the defects
+show in the current only. Trees on 15 hand features do match the CNN.
+
+**Dusty plasma** (`real.py oof`, `trees`): share of the top 4,000 marks per half frame confirmed by the other cameras. Learned on 34,021 marks of the left half, tested on the
+right half of other frames, intervals against plain LoG (0.9355):
+
+| Method | top 4,000 confirmed | against LoG |
+|---|---|---|
+| plain LoG | 0.936 | |
+| CNN taught by stereo (from scratch; started from the synthetic one: 0.933) | 0.925 | [-0.016, -0.006] |
+| the same, four runs on half the data averaged | 0.934 | [-0.005, +0.001] |
+| trees, 11 hand features | 0.937 | [-0.003, +0.002] |
+| + frames before and after | 0.937 | [-0.002, +0.004] |
+| + neighbouring marks | 0.935 | [-0.003, +0.003] |
+| + scores of both CNNs | 0.934 | [-0.005, +0.001] |
+| + place and background | 0.935 | [-0.004, +0.002] |
+
+Everything that learned from this data ends at 0.93 to 0.94, so this looks like the limit of the test: the confirmed share is then set by which particles the other cameras resolve.
+Averaging runs, another solar habit, does help the CNN (+0.009 [+0.006, +0.012] over one run trained on all of it).

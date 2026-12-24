@@ -4,6 +4,7 @@ retraining, by predicting in overlapping tiles of the training size.
 
     python beyond_afm/crossover/tiles.py synth [--nets ...]    # 192 x 192 px synthetic frames with known particles, new seed
     python beyond_afm/crossover/tiles.py spacing               # the neighbour frames replaced by ones further away
+    python beyond_afm/crossover/tiles.py gaps                  # after spacing: nets trained at mixed spacing against their twins
     python beyond_afm/crossover/tiles.py video [--nets ...]    # the real video: tracks and diffusion
 
 whole       one pass over the frame (as the video was run)
@@ -251,13 +252,35 @@ def cmd_spacing(a):
         for n, net in nets(a.nets).items():
             floor = 0.3 if n.startswith("strength") else -4.0
             det = pd.concat([points(predict(net, x, "own tiles"), i, floor) for i, x in enumerate(X)], ignore_index=True)
-            still = pd.concat([points(predict(net, x[[1, 1, 1]], "own tiles"), i, floor) for i, x in enumerate(X)], ignore_index=True)
-            for how, d in ((f"{step ** 2:.0f} frames apart", det), ("centre frame three times", still)):
+            runs = [(f"{step ** 2:.0f} frames apart", det)]
+            if step == 1:  # the same for every spacing
+                runs.append(("centre frame three times", pd.concat([points(predict(net, x[[1, 1, 1]], "own tiles"), i, floor) for i, x in enumerate(X)],
+                                                                   ignore_index=True)))
+            for how, d in runs:
                 R, G = recall(d, meta)
+                np.savez(TMP / f"rg_{n}_{'still' if 'three' in how else round(step ** 2)}.npz", R=R, G=G)
                 c = curve_at(R, G, np.ones(len(meta)), (BIG / 64) ** 2)
                 rows.append(dict(net=n, spacing=round(step ** 2), how=how, r1=c[0], r05=c[1], r025=c[2], r01=c[3]))
                 print(n, how, step, np.round(c, 3), flush=True)
     pd.DataFrame(rows).to_csv(OUT / f"spacing_synth{a.tag}.csv", index=False)
+
+
+def cmd_gaps(a):
+    """Two nets' recall differences with intervals, runs averaged, from what `spacing` left in TMP: mixed-spacing training against the twin."""
+    rng = np.random.default_rng(0)
+    area, rows = (BIG / 64) ** 2, []
+    W = np.vstack([np.ones(a.n), rng.multinomial(a.n, np.ones(a.n) / a.n, size=1000)]).astype(float)
+    for gap in (1, 2, 4, 8, "still"):
+        C = {}
+        for m in ("varied", "yesno"):
+            C[m] = np.mean([[curve_at(z["R"], z["G"], w, area) for w in W] for z in (np.load(TMP / f"rg_{m}_s{s}_{gap}.npz") for s in (0, 1))], 0)
+        D = C["varied"] - C["yesno"]
+        lo, hi = np.percentile(D[1:], [2.5, 97.5], axis=0)
+        for k, b in enumerate((1.0, 0.5, 0.25, 0.1)):
+            rows.append(dict(gap=gap, false=b, varied=C["varied"][0, k], yesno=C["yesno"][0, k], diff=D[0, k], lo=lo[k], hi=hi[k]))
+    t = pd.DataFrame(rows)
+    t.to_csv(OUT / "spacing_gaps.csv", index=False)
+    print(t.round(3).to_string())
 
 
 def cmd_video(a):
@@ -297,7 +320,7 @@ def cmd_video(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["synth", "spacing", "video"])
+    p.add_argument("cmd", choices=["synth", "spacing", "gaps", "video"])
     p.add_argument("--nets", nargs="+", default=["heat8"])
     p.add_argument("--n", type=int, default=60)
     p.add_argument("--frames", type=int, default=300)
@@ -305,7 +328,7 @@ def main(argv=None):
     p.add_argument("--steps", type=float, nargs="+", default=[1.0, 1.41, 2.0, 2.83], help="spacing: how much further the particles move")
     p.add_argument("--tag", default="")
     a = p.parse_args(argv)
-    {"synth": cmd_synth, "spacing": cmd_spacing, "video": cmd_video}[a.cmd](a)
+    {"synth": cmd_synth, "spacing": cmd_spacing, "gaps": cmd_gaps, "video": cmd_video}[a.cmd](a)
 
 
 if __name__ == "__main__":

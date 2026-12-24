@@ -215,7 +215,10 @@ def cmd_oof(a):
 
 
 def features(f, crops, pts):
-    """Hand features of marks (image px), by group."""
+    """Hand features of marks (image px), by group. Cached per frame."""
+    cache = TMP / f"dusty_features_{f}.pkl"
+    if cache.exists():
+        return pd.read_pickle(cache)
     import stereo as T
     from archstudy import predict_crops, load_spotnet
     ids = T.frame_ids(S)
@@ -251,9 +254,12 @@ def features(f, crops, pts):
     lab = ndimage.gaussian_filter(q, 15)
     G["place"] = dict(row=pts[:, 0], bg=lab[y, x], bgsd=np.sqrt(np.maximum(ndimage.gaussian_filter(q * q, 15) - lab ** 2, 0))[y, x])
     net, _, _ = load_spotnet(A.out_dir("dusty_plasma") / "clf_reg8ctx.pt")
-    G["nets"]["synthetic"] = predict_crops(net, crops, False)[0]
+    p = predict_crops(net, crops, True)[0]
+    G["nets"]["synthetic"] = p if p.ndim == 1 else p[:, 0]
     G["nets"]["stereo"] = np.load(OUT / "dusty_stereo_oof.npz")[str(f)]
-    return pd.concat({g: pd.DataFrame(v) for g, v in G.items()}, axis=1)
+    t = pd.concat({g: pd.DataFrame(v) for g, v in G.items()}, axis=1).astype(np.float32)
+    t.to_pickle(cache)
+    return t
 
 
 GROUPS = {"trees: hand features": ["mark"], "+ frames before and after": ["mark", "frames"], "+ neighbouring marks": ["mark", "frames", "near"],
