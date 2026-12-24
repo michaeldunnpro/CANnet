@@ -296,7 +296,7 @@ def cmd_trees(a):
 def cmd_afm(a):
     import afm
     from data import prepare_stack
-    T = pd.read_pickle(OUT / "afm_table.pkl")
+    T = afm.load_table(True)  # strict: a hit lies within 3 net px of the defect's place in neighbouring frames
     nets = cross_nets("cafm")
     rows = []
     for d in (2, 1):

@@ -81,3 +81,13 @@ right half of other frames, intervals against plain LoG (0.9355):
 
 Everything that learned from this data ends at 0.93 to 0.94, so this looks like the limit of the test: the confirmed share is then set by which particles the other cameras resolve.
 Averaging runs, another solar habit, does help the CNN (+0.009 [+0.006, +0.012] over one run trained on all of it).
+
+### 2. Strength instead of yes/no: a little better than the same net on dusty plasma, much worse on the AFM
+
+Each net was trained twice with each target (10 epochs, same tiles); the interval compares the two runs' average with the yes/no nets' average.
+
+- **Dusty plasma, real images** (`real.py dusty`): top 4,000 marks confirmed .927 against .919 for yes/no, +.009 [+.005, +.013], and each strength run beats both yes/no
+  runs. Plain LoG (.936) stays ahead of both ([-.011, -.005]). At 1,000, 2,000 and 6,000 marks there is no difference.
+- **AFM, strict rule** (`real.py afm`): mean sightings 70.6 against 118.6 on Dataset 2 [-67.0, -28.4] and 77.8 against 96.4 on Dataset 1 [-39.0, -0.8]. The strength nets' false marks
+  are background features 30 to 50 binned px from any defect (biases late in the sweep). They are rated as strong as a middling defect, above the faint ones. A yes/no net
+  learns that a bright patch of the wrong shape is no defect; a strength net gives it a middle value. On the Sun strength was the question itself, here it is not.

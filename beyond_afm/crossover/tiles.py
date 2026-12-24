@@ -5,6 +5,7 @@ retraining, by predicting in overlapping tiles of the training size.
     python beyond_afm/crossover/tiles.py synth [--nets ...]    # 192 x 192 px synthetic frames with known particles, new seed
     python beyond_afm/crossover/tiles.py spacing               # the neighbour frames replaced by ones further away
     python beyond_afm/crossover/tiles.py gaps                  # after spacing: nets trained at mixed spacing against their twins
+    python beyond_afm/crossover/tiles.py realgaps --nets varied_s0 varied_s1 yesno_s0 yesno_s1 --frames 24   # the same question on the real video
     python beyond_afm/crossover/tiles.py video [--nets ...]    # the real video: tracks and diffusion
 
 whole       one pass over the frame (as the video was run)
@@ -283,6 +284,50 @@ def cmd_gaps(a):
     print(t.round(3).to_string())
 
 
+def cmd_realgaps(a):
+    """The real video, neighbour frames 1 to 8 frames away. No truth: the reference is the peaks that the four nets' mean map (two trained at
+    mixed spacing, two twins) shows with the frames next door, and a net is asked for as many marks as the reference holds. Printed: the share
+    of the reference it finds (within 2 px). `--frames` frames spread over the video; `--nets` makes the maps (parts can run side by side)."""
+    import torch
+    from scipy.spatial import cKDTree
+    torch.set_num_threads(a.threads)
+    colc = colloid("common")
+    F = colc.load_frames()
+    ts = np.linspace(16, len(F) - 17, a.frames).round().astype(int)
+    gaps, names = (1, 2, 4, 8, 0), ("varied_s0", "varied_s1", "yesno_s0", "yesno_s1")
+    D = {}
+    for n, net in nets(a.nets).items():
+        f = TMP / f"realgaps_{n}.npz"
+        if not f.exists():
+            np.savez(f, maps=np.stack([np.stack([predict(net, np.stack([colc.to_net(255 - F[t + k * g]) for k in (-1, 0, 1)]), "whole") for g in gaps])
+                                       for t in ts]).astype(np.float16))
+        print(n, "maps ready", flush=True)
+    if not all((TMP / f"realgaps_{n}.npz").exists() for n in names):
+        return
+    M = {n: np.load(TMP / f"realgaps_{n}.npz")["maps"].astype(np.float32) for n in names}
+    ref = [merge_points(points(np.mean([M[n][i, 0] for n in names], 0), 0, 0.0), 3) for i in range(len(ts))]
+    hit = {}
+    for n in names:
+        for j, g in enumerate(gaps):
+            d = merge_points(pd.concat([points(M[n][i, j], i, -6.0) for i in range(len(ts))], ignore_index=True), 3)
+            d = d.nlargest(sum(map(len, ref)), "score")
+            h = []
+            for i, r in enumerate(ref):
+                q = d[d.frame == i]
+                h.append((cKDTree(q[["y", "x"]]).query(r[["y", "x"]])[0] < 2).sum() if len(q) else 0)
+            hit[n, g] = np.array(h, float)
+    N = np.array([len(r) for r in ref], float)
+    W = np.vstack([np.ones(len(ts)), np.random.default_rng(0).multinomial(len(ts), np.ones(len(ts)) / len(ts), size=1000)])
+    rows = []
+    for g in gaps:
+        c = {m: (W @ (hit[f"{m}_s0", g] + hit[f"{m}_s1", g])) / 2 / (W @ N) for m in ("varied", "yesno")}
+        d = c["varied"] - c["yesno"]
+        rows.append(dict(gap=g or "centre frame three times", varied=c["varied"][0], yesno=c["yesno"][0], diff=d[0], lo=np.percentile(d[1:], 2.5), hi=np.percentile(d[1:], 97.5)))
+    t = pd.DataFrame(rows)
+    t.to_csv(OUT / "spacing_real.csv", index=False)
+    print(f"{len(ts)} frames, {N.sum():.0f} reference marks\n" + t.round(3).to_string())
+
+
 def cmd_video(a):
     """The real video. Every net and mode at its own cut: 0.25 false per 64 x 64 px on the synthetic frames (tiles.py synth)."""
     import torch
@@ -320,7 +365,7 @@ def cmd_video(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["synth", "spacing", "gaps", "video"])
+    p.add_argument("cmd", choices=["synth", "spacing", "gaps", "realgaps", "video"])
     p.add_argument("--nets", nargs="+", default=["heat8"])
     p.add_argument("--n", type=int, default=60)
     p.add_argument("--frames", type=int, default=300)
@@ -328,7 +373,7 @@ def main(argv=None):
     p.add_argument("--steps", type=float, nargs="+", default=[1.0, 1.41, 2.0, 2.83], help="spacing: how much further the particles move")
     p.add_argument("--tag", default="")
     a = p.parse_args(argv)
-    {"synth": cmd_synth, "spacing": cmd_spacing, "gaps": cmd_gaps, "video": cmd_video}[a.cmd](a)
+    {"synth": cmd_synth, "spacing": cmd_spacing, "gaps": cmd_gaps, "realgaps": cmd_realgaps, "video": cmd_video}[a.cmd](a)
 
 
 if __name__ == "__main__":
