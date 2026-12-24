@@ -1,0 +1,27 @@
+# H-alpha images and measured sunspot polarities before 1974: days for a first test
+
+The network has never been tried on anything older than 1974. This list was fixed on 24 December 2026, before any of these files had been seen.
+
+- H-alpha: the monochromatic heliograph at Mitaka, Tokyo (National Astronomical Observatory of Japan), film of 1957 to 1992, scanned as JPEG. File names hold the time in Japan.
+- Polarity: Mount Wilson's daily sunspot drawings, with the plus or minus and the strength measured in each spot (R or V and a number), as kept by the Internet Archive.
+- Rule: one day a year, the first image from 15 April on that was taken before 11:30 in Japan and has a Mount Wilson drawing dated the day before (that drawing is about 8 hours older).
+  1957 begins only in October, so there it is the first such image from 10 October on. 1963 to 1965 are left out: hardly any spots.
+- To be done: read the polarities off the drawings and write them down BEFORE the network sees the images; turn them to the time of the image; score each spot by whether the network,
+  unchanged, gives it the measured sign, against "all leading" (Hale's law alone).
+
+| Year | H-alpha (Tokyo) | Drawing (Mount Wilson) |
+|---|---|---|
+| 1957 | [10 Oct, 11:16 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1957/hm5710101116.jpg) | [9 Oct](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1957-10-09/mount-wilson-observatory_150-foot-solar-tower_drawing_1957-10-09.jpg) |
+| 1958 | [17 Apr, 10:22 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1958/hm5804171022.jpg) | [16 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1958-04-16/mount-wilson-observatory_150-foot-solar-tower_drawing_1958-04-16.jpg) |
+| 1959 | [14 May, 10:00 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1959/hm5905141000.jpg) | [13 May](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1959-05-13/mount-wilson-observatory_150-foot-solar-tower_drawing_1959-05-13.jpg) |
+| 1960 | [17 Apr, 10:00 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1960/hm6004171000.jpg) | [16 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1960-04-16/mount-wilson-observatory_150-foot-solar-tower_drawing_1960-04-16.jpg) |
+| 1961 | [23 May, 10:06 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1961/hm6105231006.jpg) | [22 May](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1961-05-22/mount-wilson-observatory_150-foot-solar-tower_drawing_1961-05-22.jpg) |
+| 1962 | [15 Apr, 10:02 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1962/hm6204151002.jpg) | [14 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1962-04-14/mount-wilson-observatory_150-foot-solar-tower_drawing_1962-04-14.jpg) |
+| 1966 | [17 Apr, 10:18 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1966/hm6604171018.jpg) | [16 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1966-04-16/mount-wilson-observatory_150-foot-solar-tower_drawing_1966-04-16.jpg) |
+| 1967 | [18 Apr, 09:53 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1967/hm6704180953.jpg) | [17 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1967-04-17/mount-wilson-observatory_150-foot-solar-tower_drawing_1967-04-17.jpg) |
+| 1968 | [15 Apr, 09:28 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1968/hm6804150928.jpg) | [14 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1968-04-14/mount-wilson-observatory_150-foot-solar-tower_drawing_1968-04-14.jpg) |
+| 1969 | [18 Apr, 10:15 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1969/hm6904181015.jpg) | [17 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1969-04-17/mount-wilson-observatory_150-foot-solar-tower_drawing_1969-04-17.jpg) |
+| 1970 | [15 Apr, 09:23 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1970/hm7004150923.jpg) | [14 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1970-04-14/mount-wilson-observatory_150-foot-solar-tower_drawing_1970-04-14.jpg) |
+| 1971 | [23 Apr, 10:01 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1971/hm7104231001.jpg) | [22 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1971-04-22/mount-wilson-observatory_150-foot-solar-tower_drawing_1971-04-22.jpg) |
+| 1972 | [22 Apr, 10:00 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1972/hm7204221000.jpg) | [21 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1972-04-21/mount-wilson-observatory_150-foot-solar-tower_drawing_1972-04-21.jpg) |
+| 1973 | [18 Apr, 10:00 Japan time](https://solarwww.mtk.nao.ac.jp/mitaka_solar/ha-fulldisk/largeimg_p/1973/hm7304181000.jpg) | [17 Apr](https://archive.org/download/mount-wilson-observatory_150-foot-solar-tower_drawing_1973-04-17/mount-wilson-observatory_150-foot-solar-tower_drawing_1973-04-17.JPG) |
