@@ -808,6 +808,9 @@ VIEW = dict(mask="basin", merge="touch")  # set from the command line (--mask, -
 RK_LOAD = False  # set True to load the MiniRocket features with the events
 
 
+PHYS_FILES = ("rel", "sim", "phys", "plain")
+
+
 def load_ev(sid, raw=False):
     """One movie's candidates. mask=core: matches and labels of the compact cores instead of whole
     basins; merge=near: waves and puffs merge basins that come within NEAR of each other, not only
@@ -818,6 +821,9 @@ def load_ev(sid, raw=False):
         return e
     if (EV / f"{sid}_site.npy").exists():
         e["site"] = np.load(EV / f"{sid}_site.npy")
+    for nm in PHYS_FILES:  # beyond_afm/physics: release movie, simulated-event fits, release nets
+        if (EV / f"{sid}_{nm}.npy").exists():
+            e[nm] = np.load(EV / f"{sid}_{nm}.npy")
     if RK_LOAD and (EV / f"{sid}_rk.npy").exists():
         e["rk"] = np.load(EV / f"{sid}_rk.npy")
     e["sid"] = sid
@@ -895,6 +901,9 @@ def features(e, kind, j=0):
         X.append(e["site"])
     if "mov" in kind.split("+"):
         X.append(movie_context(e, j))
+    for nm in PHYS_FILES:
+        if nm in kind.split("+"):
+            X.append(e[nm])
     for nm in ("gbm1", "sf1"):
         if nm in kind.split("+"):
             X.append(set_aggregates(e, nm))
@@ -1200,7 +1209,7 @@ def write_masks_pred(E, preds, out):
 
 def feats_kind(k):
     parts = k.split("+")
-    if parts[0] != "foot" or not set(parts[1:]) <= {"cnn", "ctx", "prop", "gbm1", "sf1", "coarse", "site", "mov"}:
+    if parts[0] != "foot" or not set(parts[1:]) <= {"cnn", "ctx", "prop", "gbm1", "sf1", "coarse", "site", "mov", *PHYS_FILES}:
         raise argparse.ArgumentTypeError(f"bad feature set {k!r}")
     return k
 

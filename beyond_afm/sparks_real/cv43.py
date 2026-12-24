@@ -62,6 +62,15 @@ METHODS = {
                                        3: "foot+cnn+ctx+prop+site+mov"}, synth=(2,)),
     "ovr_bs": dict(model="ovr", feats={1: "foot+cnn+ctx+prop+coarse+site", 2: "foot+prop",
                                        3: "foot+cnn+ctx+prop+site+mov"}, synth=(2,)),
+    # beyond_afm/physics: release movie (rel), simulated-event fits (sim), release net and its physics-free twin
+    "ph_rel": dict(model="gb", feats="foot+cnn+ctx+prop+rel"),
+    "ph_sim": dict(model="gb", feats="foot+cnn+ctx+prop+sim"),
+    "ph_relsim": dict(model="gb", feats="foot+cnn+ctx+prop+rel+sim"),
+    "ph_net": dict(model="gb", feats="foot+cnn+ctx+prop+phys"),
+    "ph_plain": dict(model="gb", feats="foot+cnn+ctx+prop+plain"),
+    "ph_all": dict(model="gb", feats="foot+cnn+ctx+prop+rel+sim+phys"),
+    "ph_foot": dict(model="gb", feats="foot+prop"),
+    "ph_footrs": dict(model="gb", feats="foot+prop+rel+sim"),
     "mk_cnn": dict(model="mark", src="cnn"),    # mark-level deciders inside the event frame:
     "mk_gbm1": dict(model="mark", src="gbm1"),  # per class, the most probable mark in the basin
     "mk_sf1": dict(model="mark", src="sf1"),
