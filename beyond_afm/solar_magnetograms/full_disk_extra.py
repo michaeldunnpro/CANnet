@@ -4,6 +4,7 @@
     python beyond_afm/solar_magnetograms/full_disk_extra.py train ARM SEED         the current network taught on with the extra pictures -> data/full_disk_extra/
     python beyond_afm/solar_magnetograms/full_disk_extra.py maps ARM [PART PARTS]  its maps of the held-out days -> STORE/maps/ARM
     python beyond_afm/solar_magnetograms/full_disk_extra.py score                  -> data/full_disk_extra.csv
+    python beyond_afm/solar_magnetograms/full_disk_extra.py between ARM [PART PARTS] and reach ARM       the mean over 0 to 7 days, with every day that has H-alpha
 
 Fixed before any score was seen:
 - Days: those of full_disk_tokyo.py with at least half of the disk scanned and with bright H-alpha patches lying within 2 degrees of the unsigned field. The split is that of
@@ -24,6 +25,7 @@ import datetime as dt
 import json
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import torch
@@ -68,7 +70,7 @@ def spots(a, v):
 
 
 def pictures(a, v, arm):
-    return {0: (a[0] / 100).astype(np.float16)} | {k: spots(a, v) if k == "signs" else a[k] for k in arm}
+    return {0: (a[0] / 100).astype(np.float16)} | {k: spots(a, v) if k == "signs" else a[k].copy() for k in arm}
 
 
 class Tiles(N.Tiles):
@@ -202,34 +204,55 @@ def white():
     print(f"white is where the network says plus: {s[:, 0].sum() / s[:, 1].sum():.3f} of the field;", {int(y): round(float(s[s[:, 2] == y, 0].sum() / s[s[:, 2] == y, 1].sum()), 2) for y in np.unique(s[:, 2])})
 
 
+def measured(day):
+    a = np.load(T.STORE / f"{day}.npy")
+    v, on = field(a), F.halves(R) < EDGE
+    p = spots(a, v)
+    far = F.halves((D.ndimage.distance_transform_edt(p == 0) * D.STEP).astype(np.float32)) > NEAR if p.any() else on
+    v = F.halves(v) * on
+    return v, np.abs(v) * (np.abs(v) > LEAST), far
+
+
+def hours():
+    return {k: dt.datetime.fromisoformat(q["time"]) for f in ("log.json", "between.json") if (T.STORE / f).exists() for k, q in json.loads((T.STORE / f).read_text()).items() if "time" in q}
+
+
+def mean_map(folder, day, b0, near, hour):
+    """Mean log odds of a day and of other days, each turned with the Sun to that day"""
+    o, n = np.load(folder / f"{day}.npy").astype(np.float32), 1
+    for q in near:
+        h = (hour[q] - hour[day]).total_seconds() / 3600
+        o, n = o + F.back(np.load(folder / f"{q}.npy").astype(np.float32), b0, h), n + F.back(np.ones((D.HALF, D.HALF), np.float32), b0, h)
+    return o / n
+
+
+def score_day(k):
+    Q, hour = days("check"), hours()
+    (day, when, b0), K = Q[k], T.STORE / "maps"
+    v, w, far = measured(day)
+    near, out = [q[0] for q in Q if q[0] != day and abs((q[1] - when).days) <= DAYS], []
+    lead = v * N.cycle(when, N.latitude(*(F.halves(g) for g in D.GRID), b0)) > 0
+    for arm in ARMS:
+        if len(list(K.glob(f"{arm}/*.npy"))) < len(Q):
+            continue
+        for lab in ("", " + days") if arm != "signs" else ("",):
+            o = mean_map(K / arm, day, b0, near if lab else (), hour)
+            ok, sure = (o > 0) == (v > 0), np.abs(o) > np.log(9)
+            out.append(dict(day=day, stretch=when.toordinal() // 28, arm=arm + lab, days=len(near) if lab else 0, field=w.sum(), right=(w * ok).sum(), field_far=(w * far).sum(),
+                            right_far=(w * ok * far).sum(), sure=(w * sure).sum(), right_sure=(w * ok * sure).sum(), leading=(w * lead).sum()))
+    return out
+
+
 def score():
     Q = days("check")
-    hour = {q["day"]: dt.datetime.fromisoformat(q["time"]) for q in json.loads((T.STORE / "log.json").read_text()).values() if "time" in q}
-    on, row = F.halves(R) < EDGE, []
-    K = T.STORE / "maps"
-    O = {arm: {q[0]: np.load(K / arm / f"{q[0]}.npy").astype(np.float32) for q in Q} for arm in ARMS if len(list(K.glob(f"{arm}/*.npy"))) == len(Q)}
-    for day, when, b0 in Q:
-        a = np.load(T.STORE / f"{day}.npy")
-        v = field(a)
-        far = F.halves((D.ndimage.distance_transform_edt(spots(a, v) == 0) * D.STEP).astype(np.float32)) > NEAR if spots(a, v).any() else on
-        v = F.halves(v) * on
-        w = np.abs(v) * (np.abs(v) > LEAST)
-        near = [q for q in Q if q[0] != day and abs((q[1] - when).days) <= DAYS]
-        for arm in O:
-            for lab in ("", " + days") if arm != "signs" else ("",):
-                o = O[arm][day]
-                if lab:
-                    S = [(F.back(O[arm][q[0]], b0, (hour[q[0]] - hour[day]).total_seconds() / 3600), F.back(np.ones_like(o), b0, (hour[q[0]] - hour[day]).total_seconds() / 3600)) for q in near]
-                    o = (o + sum(q[0] for q in S)) / (1 + sum(q[1] for q in S))
-                ok, sure = (o > 0) == (v > 0), np.abs(o) > np.log(9)
-                row.append(dict(day=day, stretch=when.toordinal() // 28, arm=arm + lab, days=len(near) if lab else 0, field=w.sum(), right=(w * ok).sum(), field_far=(w * far).sum(),
-                                right_far=(w * ok * far).sum(), sure=(w * sure).sum(), right_sure=(w * ok * sure).sum(), leading=(w * (v * N.cycle(when, N.latitude(*(F.halves(g) for g in D.GRID), b0)) > 0)).sum()))
+    with ProcessPoolExecutor(4) as p:
+        row = [q for r in p.map(score_day, range(len(Q)), chunksize=8) for q in r]
     with open(D.X.DATA / "full_disk_extra.csv", "w", newline="") as f:
         c = csv.DictWriter(f, row[0])
         c.writeheader()
         c.writerows({k: round(float(v), 1) if isinstance(v, (float, np.floating)) else v for k, v in q.items()} for q in row)
     print(len(Q), "days,", len({q["stretch"] for q in row}), "stretches")
-    ruler = "ha" if "ha" in O else "before"
+    ruler = "ha" if any(q["arm"] == "ha" for q in row) else "before"
     for lab, keep in (("all days", lambda q: True), ("since 2021", lambda q: q["day"] > "20201209")):
         share = {}
         for arm in dict.fromkeys(q["arm"] for q in row):
@@ -249,5 +272,47 @@ def score():
             print(f"{n:32s} {d.mean():.3f} {ci(d)}" + ("" if n == first or "leading" in n else f"   minus {first}: {e.mean():+.3f} {ci(e)}, better in {(e > 0).sum()} of {len(e)}"))
 
 
+def between(arm, part=0, parts=1):
+    """Maps of the held-out days' neighbours that have H-alpha only, next to those of maps()"""
+    out, m, hour = T.STORE / "maps" / f"{arm}_every_day", nets(arm), hours()
+    out.mkdir(exist_ok=True, parents=True)
+    for f in sorted((T.STORE / "between").glob("*.npy"))[int(part)::int(parts)]:
+        if (out / f.name).exists():
+            continue
+        t = hour[f.stem]
+        np.save(out / f.name, log_odds({0: (np.load(f) / 100).astype(np.float16)}, (), t.date(), M.tilt(t), m).astype(np.float16))
+    for day, *_ in days("check"):
+        if not (out / f"{day}.npy").exists():
+            (out / f"{day}.npy").symlink_to(T.STORE / "maps" / arm / f"{day}.npy")
+
+
+def reach_day(q):
+    arm, k = q
+    (day, when, b0), hour, folder = days("check")[k], hours(), T.STORE / "maps" / f"{arm}_every_day"
+    v, w, _ = measured(day)
+    out = dict(day=day, stretch=when.toordinal() // 28, arm=arm, field=float(w.sum()))
+    for n in range(8):
+        near = [f.stem for f in folder.glob("*.npy") if f.stem != day and abs((dt.datetime.strptime(f.stem, "%Y%m%d").date() - when).days) <= n]
+        o = mean_map(folder, day, b0, near, hour)
+        out |= {f"right_{n}": float((w * ((o > 0) == (v > 0))).sum()), f"images_{n}": 1 + len(near)}
+    return out
+
+
+def reach(arm):
+    """How far the averaging goes: all days with H-alpha within 0 to 7 days, which no teaching image is (looked at after the first "+ days" score)"""
+    with ProcessPoolExecutor(4) as p:
+        row = list(p.map(reach_day, [(arm, k) for k in range(len(days("check")))], chunksize=8))
+    with open(D.X.DATA / f"full_disk_extra_reach_{arm}.csv", "w", newline="") as f:
+        c = csv.DictWriter(f, row[0])
+        c.writeheader()
+        c.writerows(row)
+    S = sorted({q["stretch"] for q in row})
+    X = np.array([[sum(q[f"right_{n}"] for q in row if q["stretch"] == s) / sum(q["field"] for q in row if q["stretch"] == s) for s in S] for n in range(8)])
+    B = np.random.default_rng(0).integers(0, len(S), (4000, len(S)))
+    for n in range(8):
+        d = (X[n] - X[0])[B].mean(1)
+        print(f"{arm}, within {n} days, {np.mean([q[f'images_{n}'] for q in row]):.1f} images: {X[n].mean():.3f}, minus one image {(X[n] - X[0]).mean():+.3f} [{np.quantile(d, .025):+.3f}, {np.quantile(d, .975):+.3f}]")
+
+
 if __name__ == "__main__":
-    dict(white=white, train=train, maps=maps, score=score)[sys.argv[1]](*sys.argv[2:])
+    dict(white=white, train=train, maps=maps, score=score, between=between, reach=reach)[sys.argv[1]](*sys.argv[2:])

@@ -2,7 +2,7 @@
 
     python beyond_afm/solar_magnetograms/full_disk_days.py get       H-alpha of up to DAYS days before and after each of the 25 days of before_1974_spots.txt
     python beyond_afm/solar_magnetograms/full_disk_days.py lay       onto the grid -> STORE/around
-    python beyond_afm/solar_magnetograms/full_disk_days.py score     -> data/full_disk_days_1957_1973.csv
+    python beyond_afm/solar_magnetograms/full_disk_days.py score [ha]    -> data/full_disk_days_1957_1973.csv
 
 Fixed before any score of this kind was seen on film (on the unseen days of 2015 to 2026 the mean had helped, see full_disk_extra.py; the same 541 spots were scored once before,
 with single images, in full_disk_before_1974.py):
@@ -114,7 +114,6 @@ def network(day):
                 W.append(F.back(np.ones_like(o), b0, float(z["hours"])))
     y, x = (M.halves(g) for g in D.GRID)
     mean = sum(maps) / np.maximum(sum(W), 1e-6)
-    np.savez_compressed(FILM / f"{day}_mean.npz", odds=mean.astype(np.float16))
     said = lambda o: [round(float(o[np.hypot(y - n, x - w) < B.NEAR].mean()), 3) for n, w in S[:, :2]]  # noqa: E731
     lead = N.cycle(when, N.latitude(S[:, 0], S[:, 1], b0))
     middle = np.array([S[S[:, 4] == g, 1].mean() for g in S[:, 4]])
@@ -122,10 +121,18 @@ def network(day):
             for s, a, b, c, m in zip(S, said(maps[0]), said(mean), lead, middle)]
 
 
-def score():
-    with ProcessPoolExecutor(4, get_context("spawn"), B.start) as p:
+def start(arm):
+    B.start()
+    if arm:
+        import full_disk_extra as X
+        B.NETS = X.nets(arm)
+
+
+def score(arm=""):
+    """arm: "ha" takes the networks taught on with Tokyo's H-alpha of 2015 to 2026 (full_disk_extra.py), a third look at the same spots"""
+    with ProcessPoolExecutor(4, get_context("spawn"), start, (arm,)) as p:
         T = [t for r in p.map(network, [q["day"] for q in B.days()]) for t in r]
-    with open(OUT, "w", newline="") as f:
+    with open(OUT.with_stem(OUT.stem + ("_" + arm if arm else "")), "w", newline="") as f:
         w = csv.DictWriter(f, T[0])
         w.writeheader()
         w.writerows(T)
@@ -147,4 +154,4 @@ def score():
 
 
 if __name__ == "__main__":
-    dict(get=get, lay=lay, score=score)[sys.argv[1]]()
+    dict(get=get, lay=lay, score=score)[sys.argv[1]](*sys.argv[2:])

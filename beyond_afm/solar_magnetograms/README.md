@@ -701,3 +701,38 @@ The film is lined up by how far H-alpha is from its usual brightness at the spot
 changed before any score. The place on the full circle is then found within 2.5 degrees of upright on 23 days; 19 October 1971 is turned by 19, and 17 April 1967 (4 spots) is not clear.
 H-alpha credit: NAOJ. The polarities are from the synoptic program at the 150-Foot Solar Tower, operated by UCLA with funding from NASA, ONR and NSF, under agreement with the Mt. Wilson
 Institute.
+
+### Which commonly available data helps (`full_disk_tokyo.py`, `full_disk_extra.py`, `full_disk_days.py`)
+
+Mitaka (Tokyo) keeps, openly and for the same days, H-alpha, its wing (+0.5 angstrom), calcium K, white light (530 nm) and infrared magnetic maps. So every kind of extra data can be tried on the
+same days with no hand work. 202 days of 2015 to 2026 in 28 stretches that neither the first teaching nor this one has seen; 287 days to teach on (276 of them with enough field). Rules
+committed before any score (2f693cf). Share of the field (over 30 gauss, inside .9 radii) with the right plus or minus, mean of the stretches:
+
+| | right | gain |
+|---|---|---|
+| current network (Kanzelhoehe 1996 to 2026), one H-alpha image from Tokyo | .736 [.706, .764] | |
+| the same, mean of the maps of all days within 5 days | .774 | +.037 [+.027, +.048] |
+| taught on with Tokyo's H-alpha | .767 [.734, .797] | +.030 [+.018, +.043] |
+| the same, mean within 4 days | .787 | |
+
+Inputs added to the last network (same start, days and steps; two runs each), against H-alpha alone (.767):
+
+| added | right | gain | gain with the mean over days (only days with all pictures, within 3 days) |
+|---|---|---|---|
+| nothing | .767 | | +.015 [+.009, +.022] |
+| calcium K | .772 | +.005 [+.001, +.010] | +.019 |
+| white light | .773 | +.006 [+.002, +.009] | +.019 |
+| H-alpha wing | .780 | +.013 [+.010, +.017] | +.025 |
+| all three | .783 | +.016 [+.012, +.021] | **+.028** [+.022, +.034], .795; since 2021 .827 |
+| the measured sign of every sunspot, scored further than .04 radii from any spot | .764 against .762 | +.003 [-.000, +.007] | |
+
+- **Averaging over days is the cheapest gain**: no new kind of data, no teaching. It stops growing at 4 to 5 days on either side. The step from 3 to 7 days was looked at after the first score.
+- **Sunspot signs do not carry over to the rest of the field**, even when all are given and without mistakes. So the digitised Mount Wilson polarities (1917 to 2016, Pevtsov et al. 2019) would settle
+  the spots and little else, at least fed in like this.
+- The wing was taken a minute or two from the line centre, so part of its gain may be that of a second image of the same moment.
+- The infrared maps are another ruler than SOHO and SDO, and some of the gain from teaching on Tokyo may be the network getting used to them.
+- Film of 1957 to 1973, the 541 sunspots again: mean within 3 days (1 to 6 images, lined up by H-alpha patterns alone) .739 against .730, +.009 [-.023, +.047]. The network taught on
+  today's Tokyo images .704 there, -.026 [-.073, +.029]: that teaching does not carry over to Tokyo's old film. Keep `full_disk_net` for film.
+- Trap: Tokyo's magnetic maps have the sky's north up, all its other pictures the Sun's. White is plus. One step of grey is about one gauss, full at 127.
+
+Credit: NAOJ.

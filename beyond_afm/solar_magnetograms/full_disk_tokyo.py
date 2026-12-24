@@ -2,7 +2,7 @@
 
     python beyond_afm/solar_magnetograms/full_disk_tokyo.py list            days with a magnetic map -> data/full_disk_tokyo.json
     python beyond_afm/solar_magnetograms/full_disk_tokyo.py get [N]         images of the days on the grid -> STORE/DAY.npy (N seconds at most, then call again)
-    python beyond_afm/solar_magnetograms/full_disk_tokyo.py between [N]     H-alpha alone for every other day within 5 days of a held-out one -> STORE/between/DAY.npy
+    python beyond_afm/solar_magnetograms/full_disk_tokyo.py between [N]     H-alpha alone for every other day within 7 days of a held-out one -> STORE/between/DAY.npy
 
 The Solar Flare Telescope takes, on the same day: H-alpha, the wings of the line (+-0.5 angstrom), calcium K, white light (530 nm) and maps of the circular polarisation of the iron
 line at 1564.8 nm, which is the field. Used are the observatory's own pictures (JPEG), as for the old film. In the magnetic picture one step of grey is about one gauss at 4.6 arcsec
@@ -198,7 +198,7 @@ def between(seconds=100):
     f, t0, L = STORE / "between.json", time.time(), json.loads((STORE / "log.json").read_text())
     log = json.loads(f.read_text()) if f.exists() else {}
     C = [dt.datetime.strptime(d, "%Y%m%d") for d, q in L.items() if "drop" not in q and use(dt.datetime.strptime(d, "%Y%m%d").date()) == "check"]
-    todo = sorted({f"{c + dt.timedelta(days=k):%Y%m%d}" for c in C for k in range(-5, 6)} - {d for d, q in L.items() if "drop" not in q} - set(log))
+    todo = sorted({f"{c + dt.timedelta(days=k):%Y%m%d}" for c in C for k in range(-7, 8)} - {d for d, q in L.items() if "drop" not in q} - set(log))
 
     def one(day):
         if time.time() - t0 > float(seconds):
