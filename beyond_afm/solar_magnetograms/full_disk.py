@@ -1,21 +1,25 @@
 """Which polarity lies where, from a full-disk H-alpha image: a network taught with SOHO/MDI, for views too narrow to tell.
 
-    python beyond_afm/solar_magnetograms/full_disk.py list [2]     days for teaching, none within 14 days of any view used before
-    python beyond_afm/solar_magnetograms/full_disk.py get          their images on one grid, into STORE (about 2 GB, not kept)
+    python beyond_afm/solar_magnetograms/full_disk.py every [first [last]]     every day of 2000 to 2010 with field, none within 14 days of any view used before:
+                                                                               images on one grid, into STORE (about 4 GB, not kept), and the list of them
 
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria (cesar.kso.ac.at), one image near each magnetogram.
 Grid: the disk seen from Earth, north up, west right, STEP solar radii per pixel, so that the Sun is always 800 pixels wide.
 """
 import datetime as dt
+import functools
 import gzip
 import io
 import json
+import random
 import re
 import subprocess
 import sys
+import threading
 import time
 import warnings
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -27,7 +31,7 @@ import dot_mdi_list as DL
 STORE = Path("/dev/shm/fd")
 LIST = X.DATA / "full_disk_days.json"
 VIEWS = X.DATA / "full_disk_views.json"  # every view used before: name -> day, second, latitude, longitude, region
-STEP, HALF = 1 / 400, 410
+STEP, HALF, GOOD = 1 / 400, 410, 0.3
 VSO = "https://sdac.virtualsolar.org/cgi/vsoi"
 BODY = ('<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v="http://virtualsolar.org/VSO/VSOi">'
         "<soap:Body><v:Query><body><version>1.0</version><block><time><start>{}</start><end>{}</end></time><provider>KSO</provider>"
@@ -51,28 +55,100 @@ def images(a, b):
     return sorted(out)
 
 
-def one_day(d):
-    M = [m for m in DL.mdi(f"{d:%Y%m%d}") if 6 * 3600 < m["sec"] < 16 * 3600]
-    if not M:
-        return None
-    H = images(dt.datetime(d.year, d.month, d.day, 5), dt.datetime(d.year, d.month, d.day, 17))
-    if not H:
-        return None
-    s = lambda t: t.hour * 3600 + t.minute * 60 + t.second  # noqa: E731
-    gap, i, j = min((abs(m["sec"] - s(h[0])), i, j) for i, m in enumerate(M) for j, h in enumerate(H))
-    return None if gap > 1800 else dict(day=f"{d:%Y%m%d}", gap=gap, sec=s(H[j][0]), ha=H[j][1], mdi=M[i])
+KSO, SOHO = threading.Semaphore(3), threading.Semaphore(3)  # no more than three requests at a time to each
 
 
-def listing(first=0):
-    """Every fifth day; first=2 adds the days between, to the list there is."""
+LISTS = ThreadPoolExecutor(3)
+
+
+@functools.lru_cache(None)
+def block(n):
+    """SOHO's list for ten days, on its way: as quick as for one"""
+    return LISTS.submit(DL.mdi, f"{dt.date.fromordinal(n * 10):%Y%m%d}", 10)
+
+
+def pairs(d):
+    """Magnetograms of a day, each with the H-alpha image nearest to it, closest first."""
+    M = [m for m in block(d.toordinal() // 10).result() if m["day"] == f"{d:%Y%m%d}" and 6 * 3600 < m["sec"] < 16 * 3600]
+    o = dt.datetime(d.year, d.month, d.day)
+    out = []
+    for lo, hi in ((8.5, 11), (5, 8.5), (11, 17)):
+        N = [m for m in M if lo * 3600 <= m["sec"] < hi * 3600]
+        H = images(o + dt.timedelta(hours=lo - .4), o + dt.timedelta(hours=hi + .4)) if N else []
+        for m in N if H else []:
+            t, u = min(H, key=lambda h: abs((h[0] - o).total_seconds() - m["sec"]))
+            gap = abs((t - o).total_seconds() - m["sec"])
+            if gap < 1500:
+                out.append((gap, dict(day=f"{d:%Y%m%d}", gap=gap, ha=u, mdi=m)))
+        if len(out) > 1:
+            break
+    return [t for _, t in sorted(out, key=lambda q: q[0])[:3]]
+
+
+def active(v):
+    """Is there field worth a tile (full_disk_net.py)?"""
+    y, x = GRID
+    w = np.minimum(np.abs(v), 500) * (np.hypot(x, y) < .85) * (np.abs(v) > 60)
+    return ndimage.uniform_filter(w, 41)[::8, ::8].max() > 4
+
+
+def every_one(d, cpu):
+    """The first pair of the day whose bright H-alpha lies where the field is; cloudy ones are passed over."""
+    warnings.filterwarnings("ignore")
+    f, best = STORE / f"{d:%Y%m%d}.npy", None
+    try:
+        for t in pairs(d):
+            with SOHO:
+                b = X.download(t["mdi"]["url"])
+            v = cpu.submit(field, b, t["mdi"]).result()
+            if not active(v):
+                return dict(day=f"{d:%Y%m%d}", drop="no field")
+            with KSO:
+                b = fetch(t["ha"])
+            ha = cpu.submit(halpha, b).result()[0]
+            r = agree(ha, v)
+            if best is None or r > best[0]:
+                best = r, ha, v, t
+            if r > GOOD:
+                break
+        if best is None:
+            return dict(day=f"{d:%Y%m%d}", drop="no pair")
+        r, ha, v, t = best
+        if r > GOOD:
+            np.save(f, np.stack([ha, v]).astype(np.float16))
+        return dict(t, r=round(r, 3), b0=float(t["mdi"]["CRLT_OBS"]))
+    except (RuntimeError, OSError, ValueError, KeyError, EOFError, TypeError) as e:
+        return dict(day=f"{d:%Y%m%d}", drop=repr(e)[:80])
+
+
+def every(first="20000101", last="20101031"):
     used = {dt.datetime.strptime(v[0], "%Y%m%d").date() for v in json.loads(VIEWS.read_text()).values()} | {dt.date(2007, 5, 12), dt.date(2007, 8, 27), dt.date(2008, 10, 15)}
-    days = [dt.date(2000, 1, 3) + dt.timedelta(5 * i + first) for i in range(824)]
+    a, b = (dt.datetime.strptime(q, "%Y%m%d").date() for q in (first, last))
+    days = [a + dt.timedelta(i) for i in range((b - a).days + 1)]
     days = [d for d in days if min(abs((d - u).days) for u in used) > 14 and not dt.date(2008, 1, 1) < d < dt.date(2009, 9, 1)]  # hardly a sunspot then
-    with ThreadPoolExecutor(4) as p:
-        T = [t for t in p.map(one_day, days) if t]
-    old = json.loads(LIST.read_text()) if first else []
-    LIST.write_text(json.dumps(old + T, indent=0))
-    print(len(days), "days asked,", len(T), "with both, median gap", np.median([t["gap"] for t in T]), "s")
+    STORE.mkdir(exist_ok=True)
+    old = {t["day"]: t for t in json.loads(LIST.read_text())} if LIST.exists() else {}
+    old = {k: t for k, t in old.items() if t.get("drop") in ("no pair", "no field") or "r" in t and (t["r"] <= GOOD or (STORE / f"{k}.npy").exists())}
+    days = [d for d in days if f"{d:%Y%m%d}" not in old]
+    B = {}
+    for d in days:
+        B.setdefault(d.toordinal() // 10, []).append(d)
+    B = list(B.values())
+    random.Random(0).shuffle(B)  # so that a run cut short has some of every year
+    days = [d for b in B for d in b]
+    print(len(old), "there already,", len(days), "days to ask", flush=True)
+    with ThreadPoolExecutor(14) as p, ProcessPoolExecutor(3, get_context("spawn")) as cpu:
+        for b in B:
+            block(b[0].toordinal() // 10)
+        for i, t in enumerate(as_completed([p.submit(every_one, d, cpu) for d in days])):
+            t = t.result()
+            old[t["day"]] = t
+            if i % 20 == 0:
+                print(i, t["day"], t.get("drop") or t["r"], flush=True)
+                LIST.write_text(json.dumps([old[k] for k in sorted(old)], indent=0))
+    LIST.write_text(json.dumps([old[k] for k in sorted(old)], indent=0))
+    T = list(old.values())
+    print("kept", sum(t.get("r", 0) > GOOD for t in T), "no match", sum(t.get("r", 9) <= GOOD for t in T), "dropped", {w: sum(t.get("drop", "")[:9] == w for t in T) for w in {t["drop"][:9] for t in T if "drop" in t}})
 
 
 def fetch(u):
@@ -93,6 +169,7 @@ def halpha(b):
     from astropy.io import fits
     with fits.open(io.BytesIO(gzip.decompress(b))) as z:
         a, h = z[0].data.astype(np.float32), z[0].header
+    a = a[0] if a.ndim == 3 else a  # the film scans of early 2000 hold a second plane
     x0, y0, R = h["CENTER_X"] - 1, h["CENTER_Y"] - 1, h["SOLAR_R"]
     t = np.radians(h["ANGLE"])  # the camera is not turned to solar north
     y, x = R * (np.cos(t) * GRID[0] + TURN * np.sin(t) * GRID[1]), R * (np.cos(t) * GRID[1] - TURN * np.sin(t) * GRID[0])
@@ -123,30 +200,9 @@ def agree(ha, v):
     return float(np.corrcoef(a, b)[0, 1])
 
 
-def get_one(t):
-    warnings.filterwarnings("ignore")
-    o = STORE / f"{t['day']}.npz"
-    if o.exists():
-        return t["day"], None
-    try:
-        ha, h = halpha(fetch(t["ha"]))
-        v = field(X.download(t["mdi"]["url"]), t["mdi"])
-        r = agree(ha, v)
-        np.savez(o, ha=ha.astype(np.float16), v=v.astype(np.float16), r=r, b0=float(t["mdi"]["CRLT_OBS"]))
-        return t["day"], r
-    except (RuntimeError, OSError, ValueError, KeyError, EOFError) as e:
-        return t["day"], repr(e)[:80]
-
-
 def main(a):
-    if a[0] == "list":
-        listing(int(a[1]) if len(a) > 1 else 0)
-    if a[0] == "get":
-        STORE.mkdir(exist_ok=True)
-        T = json.loads(LIST.read_text())
-        with ThreadPoolExecutor(3) as p:
-            for i, q in enumerate(p.map(get_one, T)):
-                print(i, *q, flush=True)
+    if a[0] == "every":
+        every(*a[1:])
 
 
 if __name__ == "__main__":

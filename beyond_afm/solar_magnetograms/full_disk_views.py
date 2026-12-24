@@ -3,6 +3,7 @@
     python beyond_afm/solar_magnetograms/full_disk_views.py get      the full-disk image nearest to each view (same day, else the day before or after)
     python beyond_afm/solar_magnetograms/full_disk_views.py signs    the network's leaning per patch, and chains with threads and leaning together
     python beyond_afm/solar_magnetograms/full_disk_views.py score
+    python beyond_afm/solar_magnetograms/full_disk_views.py compare NAME [NAME ...]     networks taught on different days (data/NAME), each alone, after "signs"
 
 Compared, share of the measured flux with the right sign, plus and minus included ("absolute") or after the better overall sign ("sides"):
   old       threads and neighbours, plus and minus by which side lies west (polarity_fresh.py)
@@ -196,5 +197,35 @@ def score():
         A.join(I[["region", "case", "one"]]).to_csv(X.OUT / f"full_disk_{what}.csv")
 
 
+def compare_one(j):
+    import torch
+    import full_disk_net as N
+    warnings.filterwarnings("ignore")
+    torch.set_num_threads(1)
+    t, names = j
+    k = R.load(t["name"])
+    p, ix = np.nan_to_num(np.load(X.OUT / f"{t['name']}.npz")["p"].astype(np.float32)), np.arange(1, k.n + 1)
+    w = k.net / k.net.sum()
+    out = dict(name=t["name"])
+    for n in names:
+        q = np.array(ndimage.sum(p * leaning(t, N.nets(X.DATA / n)), k.L, ix))
+        out[n] = float((w * (np.where(q > 0, 1., -1.) == k.true)).sum())
+    return out
+
+
+def compare(*names):
+    T = [t for t in films() if (D.STORE / f"view_{t['name']}.npz").exists()]
+    with get_context("spawn").Pool(4) as p:
+        A = pd.DataFrame(p.map(compare_one, [(t, names) for t in T], chunksize=4)).set_index("name")
+    Q = pd.read_csv(X.OUT / "full_disk_views.csv")
+    A = A.join(Q[Q.way == "old"].set_index("name")[["region", "case", "one", "absolute"]].rename(columns=dict(absolute="old"))).dropna()
+    for lab, k in (("all views", A.one > 0), ("mixed", A.one <= .8), ("nearly one polarity", A.one > .8), ("old way finds both", A.case == "both"), ("old way finds one, view mixed", (A.case == "one") & (A.one <= .8))):
+        m = A[k].groupby("region")[["old", *names]].mean()
+        print(f"{lab}: {int(k.sum())} views, {len(m)} places;", m.mean().round(3).to_dict(), "side right in", (m > .5).sum().to_dict())
+        for n in names[1:]:
+            F.report((A[n] - A[names[0]])[k], A.region[k], f"   {n} minus {names[0]}")
+    A.to_csv(X.OUT / "full_disk_compare.csv")
+
+
 if __name__ == "__main__":
-    dict(get=get, signs=signs, score=score)[sys.argv[1]]()
+    dict(get=get, signs=signs, score=score, compare=compare)[sys.argv[1]](*sys.argv[2:])

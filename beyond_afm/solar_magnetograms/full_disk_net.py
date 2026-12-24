@@ -1,12 +1,12 @@
 """The network of full_disk.py: H-alpha of a whole region -> which polarity lies where, plus and minus included.
 
-    python beyond_afm/solar_magnetograms/full_disk_net.py train SEED EPOCHS     on the days of full_disk.py
-    python beyond_afm/solar_magnetograms/full_disk_net.py check                 on the held-out days
+    python beyond_afm/solar_magnetograms/full_disk_net.py train NAME SEED STEPS [WIDTH [DAYS]]     on the days of full_disk.py, into data/NAME/
+    python beyond_afm/solar_magnetograms/full_disk_net.py check NAME [NAME ...]                    on the held-out days, side by side
 
 Images cannot tell plus from minus (polarity_fresh.py), but the sunspot cycle can: every region is turned to one standard form, the southern
 half mirrored to the north and signs taken against the usual leading polarity of that cycle and half (Hale's law). The network says how likely
 the field at a place has the LEADING sign. It sees 460 arcsec round the place, so also the other half of a region that a narrow view misses.
-Held out: every fifth stretch of 28 days, for choosing the length of training. The views of the thread method are never trained on.
+Held out: every fifth stretch of 28 days, for choosing the size and length of training. The views of the thread method are never trained on.
 """
 import datetime as dt
 import json
@@ -20,6 +20,7 @@ from torch import nn
 import full_disk as D
 
 SIZE, KEEP = 192, D.X.DATA / "full_disk_net"
+WIDTH = 32
 
 
 def cycle(when, lat):
@@ -53,15 +54,18 @@ def tile(ha, i, j, south, b0, size=SIZE):
 
 def truth(v, i, j, south, when, b0, size=SIZE):
     h = size // 2
-    s = np.pad(v, h)[i:i + size, j:j + size]
+    s = np.zeros((size, size), np.float32)
+    a, b, c, d = max(i - h, 0), min(i + h, v.shape[0]), max(j - h, 0), min(j + h, v.shape[1])
+    s[a - i + h:b - i + h, c - j + h:d - j + h] = v[a:b, c:d]
     s = s * cycle(when, latitude((i - D.HALF + .5) * D.STEP, (j - D.HALF + .5) * D.STEP, b0))
     s = s[::-1] if south else s
     return s.reshape(h, 2, h, 2).mean((1, 3)).astype(np.float32)
 
 
 class Net(nn.Module):
-    def __init__(self, w=(32, 48, 72, 96)):
+    def __init__(self, width=WIDTH):
         super().__init__()
+        w = [round(width * k / 8) * 8 for k in (1, 1.5, 2.25, 3)]
         c = lambda a, b: nn.Sequential(nn.Conv2d(a, b, 3, padding=1, bias=False), nn.GroupNorm(8, b), nn.SiLU(), nn.Conv2d(b, b, 3, padding=1, bias=False), nn.GroupNorm(8, b), nn.SiLU())  # noqa: E731
         self.down = nn.ModuleList([c(a, b) for a, b in zip((7, *w), w)])
         self.up = nn.ModuleList([c(a + b, b) for a, b in zip(w[:0:-1], w[-2::-1])])
@@ -79,28 +83,31 @@ class Net(nn.Module):
 
 
 def days():
-    """Good days (H-alpha bright where the field is strong): file, date, held out?"""
+    """Days with an image: file, date, tilt of the Sun's axis, use. Every fifth stretch of 28 days is held out; its middle 14 days are scored ("check"),
+    and a week on either side is left out, so that no region seen in teaching is scored within 14 days."""
     out = []
-    for f in sorted(D.STORE.glob("2*.npz")):
-        when = dt.datetime.strptime(f.stem, "%Y%m%d").date()
-        with np.load(f) as q:
-            r = float(q["r"])
-        if r > .3:
-            out.append((f, when, (when.toordinal() // 28) % 5 == 0))
+    for t in json.loads(D.LIST.read_text()):
+        f = D.STORE / f"{t['day']}.npy"
+        if t.get("r", 0) > D.GOOD and f.exists():
+            when = dt.datetime.strptime(t["day"], "%Y%m%d").date()
+            s, k = divmod(when.toordinal(), 28)
+            s %= 5
+            use = ("check" if 7 <= k < 21 else "") if s == 0 else "" if (s == 1 and k < 7) or (s == 4 and k >= 21) else "teach"
+            out.append((f, when, t["b0"], use))
     return out
 
 
 class Tiles:
     def __init__(self, T):
         self.Q = []
-        for f, when, _ in T:
-            with np.load(f) as q:
-                ha, v, b0 = q["ha"].astype(np.float32), q["v"].astype(np.float32), float(q["b0"])
-            y, x = D.GRID
+        y, x = D.GRID
+        for f, when, b0, _ in T:
+            q = np.load(f, mmap_mode="r")  # left on disk; the tiles alone are read
+            v = q[1].astype(np.float32)
             w = np.minimum(np.abs(v), 500) * (np.hypot(x, y) < .85) * (np.abs(v) > 60) * (np.abs(latitude(y, x, b0)) < 45)
             w = D.ndimage.uniform_filter(w, 41)[::8, ::8].ravel()  # tiles where there is field
             if w.max() > 4:
-                self.Q.append((ha, v, b0, when, np.cumsum(w ** .5 * (w > 2)), v.shape[0] // 8 + (v.shape[0] % 8 > 0)))
+                self.Q.append((q[0], q[1], b0, when, np.cumsum(w ** .5 * (w > 2)).astype(np.float32), v.shape[0] // 8 + (v.shape[0] % 8 > 0)))
 
     def draw(self, k, rng, jitter=True):
         ha, v, b0, when, c, n = self.Q[k]
@@ -125,70 +132,86 @@ def right(o, y):
     return (w * ((o > 0) == (y > 0))).sum((1, 2)) / s, (w * (y > 0)).sum((1, 2)) / s
 
 
-def held_out():
-    H = Tiles([t for t in days() if t[2]])
+def held_out(per=4):
+    H = Tiles([t for t in days() if t[3] == "check"])
     rng = np.random.default_rng(1)
-    B = [H.draw(k, rng, False) for k in range(len(H.Q)) for _ in range(4)]
-    return torch.from_numpy(np.stack([b[0] for b in B])), torch.from_numpy(np.stack([b[1] for b in B]))
+    B = [H.draw(k, rng, False) for k in range(len(H.Q)) for _ in range(per)]
+    return torch.from_numpy(np.stack([b[0] for b in B])), torch.from_numpy(np.stack([b[1] for b in B])), np.repeat([q[3].toordinal() // 28 for q in H.Q], per)
 
 
 def predict(net, X):
     net.eval()
-    with torch.no_grad():
-        return torch.cat([net(x) for x in X.split(32)])
+    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16):
+        return torch.cat([net(x).float() for x in X.split(32)])
 
 
-def train(seed, epochs, per=4, batch=16):
+def train(name, seed, steps, width=WIDTH, most=0, batch=16):
+    """most: only that many of the days, taken at random (smaller sets lie inside larger ones)"""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    T = Tiles([t for t in days() if not t[2]])
-    XV, YV = held_out()
-    net = Net()
-    print(len(T.Q), "days for training,", len(XV) // 4, "held out,", sum(p.numel() for p in net.parameters()), "weights", flush=True)
-    n = len(T.Q) * per // batch
+    T = [t for t in days() if t[3] == "teach"]
+    T = Tiles([T[k] for k in np.random.default_rng(0).permutation(len(T))[:most or None]])
+    XV, YV, _ = held_out(2)
+    net = Net(width)
+    print(len(T.Q), "days for training,", len(XV) // 2, "held out,", sum(p.numel() for p in net.parameters()), "weights", flush=True)
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=.02)
-    sch = torch.optim.lr_scheduler.OneCycleLR(opt, 4e-3, total_steps=n * epochs)
-    KEEP.mkdir(exist_ok=True)
-    for e in range(epochs):
-        t0, L = time.time(), 0
+    sch = torch.optim.lr_scheduler.OneCycleLR(opt, 4e-3, total_steps=steps)
+    out = D.X.DATA / name
+    out.mkdir(exist_ok=True)
+    order, t0, L = [], time.time(), []
+    for b in range(steps):
         net.train()
-        o = rng.permutation(np.repeat(np.arange(len(T.Q)), per))
-        for b in range(n):
-            q = [T.draw(k, rng) for k in o[b * batch:(b + 1) * batch]]
-            x, y = (torch.from_numpy(np.stack([a[i] for a in q])) for i in (0, 1))
-            l = loss(net(x), y)  # noqa: E741
-            opt.zero_grad()
-            l.backward()
-            nn.utils.clip_grad_norm_(net.parameters(), 1)
-            opt.step()
-            sch.step()
-            L += l.item() / n
-        P = predict(net, XV)
-        r, one = right(P, YV)
-        print(f"{e} train {L:.3f} held out {loss(P, YV).item():.3f} right {r.mean():.3f} all leading {one.mean():.3f} {time.time() - t0:.0f} s", flush=True)
-    torch.save({k: v.half() for k, v in net.state_dict().items()}, KEEP / f"s{seed}.pt")
+        while len(order) < batch:
+            order += rng.permutation(len(T.Q)).tolist()
+        q, order = [T.draw(k, rng) for k in order[:batch]], order[batch:]
+        x, y = (torch.from_numpy(np.stack([a[i] for a in q])) for i in (0, 1))
+        with torch.autocast("cpu", dtype=torch.bfloat16):  # three times as fast on processors with AMX
+            p = net(x)
+        l = loss(p.float(), y)  # noqa: E741
+        opt.zero_grad()
+        l.backward()
+        nn.utils.clip_grad_norm_(net.parameters(), 1)
+        opt.step()
+        sch.step()
+        L.append(l.item())
+        if (b + 1) % 250 == 0 or b + 1 == steps:
+            P = predict(net, XV)
+            r, one = right(P, YV)
+            print(f"{b + 1} train {np.mean(L[-250:]):.3f} held out {loss(P, YV).item():.3f} right {r.mean():.3f} all leading {one.mean():.3f} {time.time() - t0:.0f} s", flush=True)
+    torch.save({k: v.half() for k, v in net.state_dict().items()}, out / f"s{seed}.pt")
 
 
 def nets(folder=KEEP):
     out = []
     for f in sorted(folder.glob("s*.pt")):
-        n = Net()
-        n.load_state_dict({k: v.float() for k, v in torch.load(f).items()})
+        q = torch.load(f)
+        n = Net(q["down.0.0.weight"].shape[0])
+        n.load_state_dict({k: v.float() for k, v in q.items()})
         out.append(n.eval())
     return out
 
 
-def check():
-    X, Y = held_out()
-    P = torch.stack([predict(n, X) for n in nets()]).mean(0)
-    r, one = right(P, Y)
-    mixed = (one > .2) & (one < .8)
-    print(json.dumps(dict(tiles=len(X), right=r.mean().item(), all_leading=one.mean().item(), mixed=int(mixed.sum()), right_mixed=r[mixed].mean().item(), leading_mixed=one[mixed].mean().item(),
-                          following_side_found=float(((P <= 0) & (Y < -30)).sum() / (Y < -30).sum()))))
+def check(names):
+    """Plus and minus right per 28-day stretch, stretches weighted alike; differences against the first name, bootstrap over stretches."""
+    X, Y, S = held_out()
+    rng, R = np.random.default_rng(0), {}
+    mean = lambda q, k: np.array([q[(S == s) & k].mean() for s in np.unique(S[k])])  # noqa: E731
+    for n in names:
+        q = [predict(m, X) for m in nets(D.X.DATA / n)]
+        P = torch.stack(q).mean(0)
+        a, one = (v.numpy() for v in right(P, Y))
+        k = (one > .2) & (one < .8)
+        R[n] = a
+        print(f"{n}: {len(X)} tiles, {len(np.unique(S))} stretches; right {mean(a, k | ~k).mean():.3f} (single runs {[round(float(mean(right(v, Y)[0].numpy(), k | ~k).mean()), 3) for v in q]}),"
+              f" all leading {mean(one, k | ~k).mean():.3f}; both polarities there: {int(k.sum())} tiles {mean(a, k).mean():.3f}; loss {loss(P, Y).item():.3f}")
+    for n in names[1:]:
+        d = mean(R[n] - R[names[0]], S > 0)
+        b = [rng.choice(d, len(d)).mean() for _ in range(4000)]
+        print(f"   {n} minus {names[0]}: {d.mean():+.3f} [{np.quantile(b, .025):+.3f}, {np.quantile(b, .975):+.3f}], better in {(d > 0).sum()} of {len(d)}")
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "train":
-        train(int(sys.argv[2]), int(sys.argv[3]))
+        train(sys.argv[2], *(int(v) for v in sys.argv[3:]))
     else:
-        check()
+        check(sys.argv[2:])

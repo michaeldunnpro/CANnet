@@ -29,9 +29,9 @@ def ls(p):
     return [h for h in re.findall(r'href="([^"?/][^"]*)"', D.get(f"{R.BASE}/{p}").decode("latin1"))]
 
 
-def mdi(day):
-    """Second of the day, field integration (s) and file of the day's magnetograms."""
-    u = f"{JSOC}/cgi-bin/ajax/jsoc_info?op=rs_list&ds=mdi.fd_M_96m_lev182%5B{day[:4]}.{day[4:6]}.{day[6:]}_00:00_TAI/1d%5D&key=DATE__OBS,QUALITY,CRPIX1,CRPIX2,CDELT1,CROTA2,CRLT_OBS,RSUN_OBS,INTERVAL&seg=data"
+def mdi(day, days=1):
+    """Second of the day, field integration (s) and file of the day's magnetograms; of several days from this one on, if asked: then each has its day."""
+    u = f"{JSOC}/cgi-bin/ajax/jsoc_info?op=rs_list&ds=mdi.fd_M_96m_lev182%5B{day[:4]}.{day[4:6]}.{day[6:]}_00:00_TAI/{days}d%5D&key=DATE__OBS,QUALITY,CRPIX1,CRPIX2,CDELT1,CROTA2,CRLT_OBS,RSUN_OBS,INTERVAL&seg=data"
     for k in range(6):
         try:
             j = json.loads(urllib.request.urlopen(u, timeout=60).read())
@@ -46,8 +46,9 @@ def mdi(day):
     out = []
     for i, f in enumerate(j["segments"][0]["values"]):
         o = K["DATE__OBS"][i]
-        if o[:10].replace("-", "") == day and f.endswith(".fits"):
-            out.append(dict(sec=R.sec(o[11:19].replace(":", "")), url=JSOC + f, **{k: K[k][i] for k in K if k != "DATE__OBS"}))
+        d = o[:10].replace("-", "")
+        if (d == day or days > 1 and o[11:19].replace(":", "").isdigit()) and f.endswith(".fits"):
+            out.append(dict({"day": d} if days > 1 else {}, sec=R.sec(o[11:19].replace(":", "")), url=JSOC + f, **{k: K[k][i] for k in K if k != "DATE__OBS"}))
     return out
 
 
