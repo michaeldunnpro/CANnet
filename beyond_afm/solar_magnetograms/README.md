@@ -635,3 +635,28 @@ The network laid over the disk in overlapping tiles, for a day chosen by rule be
 Right plus or minus for .896 of the measured field; .631 if all is called leading. Where the network is 90 % sure or more (53 % of the field): .996.
 It was one of the better days: over 133 unseen days after 2010 the same score is .817 on average (median .835, 10 to 90 % of days .709 to .898; all leading .537),
 and .965 where the network is 90 % sure (47 % of the field). Strength on the map is only the usual field at that H-alpha brightness (r .44 with the measured one).
+
+### Through a day, image by image (`full_disk_film.py`)
+
+Kanzelhöhe opened its H-alpha series of 2000 to 2010, about an image a minute (`halpha1a`, `halpha2a`; from late 2001 to 2005 mixed with images of the line's wings, told only by
+`FILTER` in the header); SOHO measured the field every 96 minutes. The later fast series (`halpha3a`) is closed, and SDO has a map every 45 s. All days are held out.
+
+- 18 days, one per 28-day stretch and 26 October 2003, 1,363 images: between images a minute apart 5.0 % of the strong field changes sign on the network's map, 7.5 % over 96 minutes, 8.9 % over
+  4.8 hours. On SOHO's own maps: .002 % and .04 %. So changes of sign are flicker, and a fast series is no film of the field of old regions.
+- Averaging the images of about an hour: .812 -> .823 right, +.011 [+.006, +.016], better on 17 of 18 days. The whole day adds nothing more (.824).
+- Births: patches with hardly any field on SOHO's first map of the day and 2e20 Mx more on the last one, ten on 83 days. Plus and minus right for .83 of their field on average (all called
+  leading .53). On 26 October 2003 (NOAA 10488, 1.1e21 Mx) the first lasting brightening is at 9:43 UT, between SOHO's maps of 9:35 and 11:11; helioseismologists with
+  one-minute data saw first field at about 9:40 and plenty at about 10:10 (arXiv 0901.4585). The nine smaller ones (2.6 to 4.8e20 Mx) hardly pass the same brightness limit (1.12): two
+  end the day bright, one of them within SOHO's window. The day was looked at first because it is known; its two old regions, the great ones of that month, come out no better than chance (.51).
+- New lasting bright spots away from known field, 17 days: three; two had new field, one had none.
+
+### Do the regions it gets wrong flare more? (`full_disk_flares.py`)
+
+It knows ordinary regions, so a miss marks an odd one. 1,096 regions on 282 held-out days, 63 with a flare of M1 or more in the next 24 hours (today's scale). Among the 326 large
+ones: 31 % of the third it gets most wrong flare, 4 % of the third it gets most right. But the field near the border of strong plus and minus says that already: skill (area under the curve,
+stretches held out) .926 with it and flux, .925 with the miss added. From H-alpha alone .81, sunspot area .90, both .90. Not worth pursuing.
+
+### Old film
+
+Unseen days, whole disk: scans of photographic film, 1996 to 1999, .771 right (26 days; all leading .511), electronic cameras 2000 to 2010 .826 (141), 2011 to 2026 .817 (133);
+where the network is 90 % sure .964, .963, .965. The film archive goes back to 1973 with an image a day; before 1996 untested, since that needs Kitt Peak's magnetograms.
