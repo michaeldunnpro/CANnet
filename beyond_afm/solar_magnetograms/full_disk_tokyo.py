@@ -31,6 +31,7 @@ import full_disk_before_1974 as B
 
 BASE, STORE, LIST = "https://solarwww.mtk.nao.ac.jp/mitaka_solar", Path("/dev/shm/tokyo"), D.X.DATA / "full_disk_tokyo.json"
 KINDS = ("ha", "wing", "calcium", "white", "field")
+USUAL = dict(ha=(.9115, .906), wing=(.911, .9025), calcium=(.5, .4975), white=(.4995, .4955))  # radius of the disk in pixels per arcsec, before and after April 2023
 GATE = threading.Semaphore(3)
 
 
@@ -65,7 +66,7 @@ def listing():
     T = [d for q in A for d in sorted(set(q)) if d in C and d >= "20150701"]
     U = {d: use(dt.datetime.strptime(d, "%Y%m%d").date()) for d in T}
     teach = [d for d in T if U[d] == "teach"]
-    out = [d for d in T if U[d] == "check"] + teach[::3] + teach[1::3] + teach[2::3]
+    out = [d for d in T if U[d] == "check"] + [teach[k] for k in np.random.default_rng(0).permutation(len(teach))]  # so that one can stop at any time
     LIST.write_text(json.dumps([dict(day=d, use=U[d]) for d in out], indent=0))
     print(len(T), "days with maps and calcium,", sum(u == "check" for u in U.values()), "held out,", len(teach), "to teach")
 
@@ -102,9 +103,10 @@ def lay(day, urls, raw):
     for k in KINDS[:4]:
         a = grey(raw[k])
         a = np.pad(a, 300, constant_values=np.median(a[:40, :40]))  # so that the sky fills more than half
-        E = B.disks(a)
-        if len(E) != 1 or E[0]["off"] > .01 or E[0]["kept"] < .8:
-            return dict(day=day, drop=f"no clear disk: {k}")
+        E = [q for q in B.disks(a) if q["off"] < .01 and q["kept"] >= .5]
+        if len(E) != 1:  # flares and prominences at the limb: the disk's usual place, which hardly moves
+            n = a.shape[0] / 2
+            E = [dict(y=n, x=n, r=USUAL[k][day > "20230401"] * radius(t0), grey=float(np.median(a[int(n) - 300:int(n) + 300, int(n) - 300:int(n) + 300])), off=-1, kept=0)]
         info[k] = dict(url=urls[k], **{q: round(v, 4) for q, v in E[0].items()})
         out.append(np.clip(B.grid(a, E[0], 0) * 100, 0, 255))
     a = grey(raw["field"])
@@ -151,7 +153,7 @@ def get(seconds=100):
     STORE.mkdir(exist_ok=True)
     f, t0 = STORE / "log.json", time.time()
     log = json.loads(f.read_text()) if f.exists() else {}
-    todo = [q["day"] for q in json.loads(LIST.read_text()) if q["day"] not in log]
+    todo = [q["day"] for q in json.loads(LIST.read_text()) if "clear disk" in log.get(q["day"], {"drop": "clear disk"}).get("drop", "")]
 
     def one(day):
         if time.time() - t0 > float(seconds):
