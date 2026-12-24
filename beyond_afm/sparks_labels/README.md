@@ -121,3 +121,36 @@ All rows: `python stretch.py run` -> `stretch_table.txt`, `stretch_table_test.tx
 
 Departures from the plan: the gap, the control and the 10 % stretch for the taught detector were added after its first result; the test
 movies were scored for every version, not only the main one. The test cuts are medians over folds that include the test movies.
+
+# Adapting to an unseen movie without labels
+
+## What the labelled stretch had taught
+
+Comparing scores before and after teaching (`lb_et`, `lb_teach25`): the shift is mostly one per movie, up or down for all candidates, plus a
+different importance of brightness. It is a matter of strictness: in movie 07 the detector expects 23 sparks in the stretch and 3 are
+labelled. That surplus or shortage carries over from the stretch to the rest of the movie (correlation 0.64 over 43 movies).
+
+## Plan, written before any result (24 Dec 2026, 19:20 UTC)
+
+Question: can the detector pick this up from the new movie alone, with no labels? Whole held-out movies, same 5 folds, cuts chosen on
+training movies that were adapted to in the same way (inner folds). Main number: spark F1, original labels.
+The reference is `lb_et` (0.575). Each adapted version is also compared with its own unadapted base, which isolates the adaptation.
+
+Trees (`a_*`, 150 extremely randomised trees):
+- `a_self`: self-training. The movie's candidates that the base is sure of join the training set with the guessed class, counted 5 times.
+- `a_selfarrow`: the same, but a guessed spark must also score higher forwards than backwards in time.
+- `a_near`: training movies that look like the new one (summary of its likely events and of its feature distribution) count more.
+- `a_back`: for each movie, a small model learns from that movie alone to tell its candidates from the same movie played backwards;
+  its score joins the features. No labels are used, so it can be trained on the new movie.
+- `a_rank`: every feature also as its rank within the movie.
+
+Neural net (`n_*`, 3 seeds averaged) on the same candidate features:
+- `n_base`: plain network. `n_ttt`: test-time training (Sun et al. 2020): the net also learns to fill in hidden features, and goes on doing
+  that on the new movie before it decides. `n_self`: fine-tuning on its own confident guesses with noisy inputs and weights held near the
+  start (as in SelfAdapt, Reith et al. 2025). `n_tent`: lowers the entropy of its answers by adjusting its normalisation layers only
+  (Wang et al. 2021).
+- `n_read`: a net that reads all candidates of the movie at once and sets its decision rule from them, trained on whole movies.
+- Averages of the best net and the trees.
+
+A gain counts if the 95 % interval over `lb_et` lies above zero. The headline is again the automatic choice per fold. Test movies once.
+Expectation: self-training mostly repeats what the base already believes, so strictness may stay out of reach.
