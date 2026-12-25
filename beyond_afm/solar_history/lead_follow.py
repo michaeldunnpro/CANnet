@@ -1,4 +1,4 @@
-"""Is H-alpha as bright over the leading sign of the field as over the following one, where the field is equally strong? A question put to the Sun, not to the network.
+"""Does H-alpha look the same over the leading and the following side of an active region, where the field is equally strong? A question put to the Sun, not to the network.
 
 The network tells leading from following field by the H-alpha image alone, so the two must look different. Here the look is measured directly, against magnetograms.
 
@@ -8,18 +8,21 @@ The network tells leading from following field by the H-alpha image alone, so th
     python beyond_afm/solar_history/lead_follow.py mitaka             Mitaka's film (Tokyo) of the same years against Kitt Peak
 
 How. H-alpha brightness less its surroundings (median over 75 pixels of 3,480 km), in units of the undisturbed Sun, at half resolution; field smoothed by a pixel; within .75 radii, 4 to 40 degrees from the equator,
-40 to 300 gauss. Per day, hemisphere and kind of place a least-squares fit of the brightness on the field, the field of the surroundings at three widths, the angle of view, the longitude and the latitude, and one step
-between leading and following sign: `delta`, leading less following. Leading: the sign that goes ahead in that hemisphere and sunspot cycle (Hale's rule). It turns over between the hemispheres and from cycle to
-cycle, so a magnetogram whose zero is off, or that measures one sign too strong, cannot make the same delta in all four cases.
-Kinds of place: near sunspots (within 12 pixels, 42,000 km, of a spot-like field above 450 G), plage without spots (mean strength above 40 G over 4 pixels), scattered field (the rest).
+40 to 300 gauss. All such places of a year make one least-squares fit: brightness from the field, the field of the surroundings at three widths, and the angle of view, with no word about signs. What is left over is
+then compared, region by region: mean over the leading sign less mean over the following one, `difference`. Regions: connected places with a mean strength above 25 G over 8 pixels, with 80 places of each sign.
+Leading: the sign that goes ahead in that hemisphere and sunspot cycle (Hale's rule). It turns over between the hemispheres and from cycle to cycle, so a magnetogram whose zero is off, or that measures one sign too
+strong, cannot make the same difference in all four cases.
+Over the regions a line is fitted: difference = middle + slope x sine of the region's longitude (west positive); 95 % intervals by drawing stretches of 28 days anew.
+Kinds of place: near sunspots (within 12 pixels, 42,000 km, of a spot-like field above 450 G) and plage (the rest of a region).
 
-Seen first on every fifth of the days since 2010 (exploring, no rules): H-alpha -.018 near spots, -.014 in plage without spots, where the mean excess is .070 and .051, nothing in scattered field; calcium K shows
-nothing of the kind in plage without spots (+.008 of .131).
+SEEN FIRST, on two fifths of the days since 2010 with simpler fits (exploring, no rules): in plage the leading side is fainter by .014 and .008, where the mean excess is .05. That hides more than it shows: in the
+eastern half of the disk the difference is -.042, in the western +.015. Whichever side lies nearer the limb is the brighter one, and something in favour of the following side seems left at the middle.
 
-RULES for the film, written on 26 December 2026 before it was looked at. Other telescope set-up, other magnetograph, other sunspot cycles (21 and 22). The finding counts as confirmed if delta in plage without spots
-is below 0 with its whole 95 % interval (stretches of 28 days drawn anew), and is below 0 in all four cases of hemisphere and leading sign. Near spots and scattered field are reported beside it, and the same with the
-field moved 2 pixels east and west, to show what a slip between image and magnetogram would do. All days with Kanzelhoehe's film and a field laid on it count, days with swapped magnetograms turned over.
-Mitaka's film is a third look with a telescope, filter and people that have nothing to do with Kanzelhoehe; the same rule, on images within 12 hours of the magnetogram (written before it was looked at, too).
+RULES for the film, written on 26 December 2026 before it was looked at. Other telescope set-up, other magnetograph, other sunspot cycles (21 and 22).
+1. Limb side brighter: confirmed if the slope in plage is above 0 with its whole 95 % interval, and above 0 in all four cases of hemisphere and leading sign.
+2. Leading side fainter: confirmed if the difference at the middle in plage is below 0 with its whole interval, and below 0 in all four cases.
+Places near spots are reported beside it, and the same with the field moved 2 pixels east and west, to show what a slip between image and magnetogram would do. All days with Kanzelhoehe's film and a field laid on it
+count, days with swapped magnetograms turned over. Mitaka's film is a third look with a telescope, filter and people that have nothing to do with Kanzelhoehe; the same rules, on images within 12 hours of the magnetogram.
 """
 import datetime as dt
 import json
@@ -35,7 +38,7 @@ import full_disk_map as M  # noqa: E402
 import full_disk_strength as W  # noqa: E402
 import physics as P  # noqa: E402
 
-G, KINDS = ndimage.gaussian_filter, ("near spots", "plage without spots", "scattered")
+G, KINDS, LEAST = ndimage.gaussian_filter, ("plage", "near spots"), 80
 
 
 def flat(a):
@@ -43,32 +46,22 @@ def flat(a):
     return G(a, 1) - ndimage.zoom(ndimage.median_filter(a[::5, ::5], 15), 5, order=1)
 
 
-def kinds(v):
-    a = np.abs(v)
-    near = ndimage.distance_transform_edt(G(a, 1) <= 450) <= 12
-    return np.where(near, 0, np.where(G(a, 4) > 40, 1, 2))
-
-
-def deltas(y, v, t, low=40, high=300, least=150):
-    """Rows: kind, hemisphere, leading sign there, delta, mean excess brightness, plain difference, places"""
+def places(y, v, t):
+    """Rows, one per place: brightness, the terms of the fit (8), leading or following (+-1), region, near spots, sine of longitude, hemisphere, leading sign there"""
     lat, lon, mu = P.places(M.tilt(t))
     lat, s = np.degrees(lat), np.sin(lon)
-    vs, kind = G(v, 1), kinds(v)
-    a, near, lead, out = np.abs(vs), [np.log(G(np.abs(v), w) + 5) for w in (3, 6, 12)], np.sign(vs) * W.leading(t, lat), []
-    for c in range(3):
-        for h in (1, -1):
-            k = (P.R < .75) & (a > low) & (a < high) & (lat * h > 4) & (lat * h < 40) & (kind == c) & np.isfinite(y)
-            if min((k & (lead > 0)).sum(), (k & (lead < 0)).sum()) < least:
-                continue
-            q, o = np.log(a[k]), np.ones(k.sum())
-            X = np.stack([o, q, q**2, *[n[k] for n in near], near[0][k] * q, near[1][k] ** 2, mu[k], s[k], s[k] ** 2, lat[k] * h / 20, lead[k] / 2], 1).astype(float)
-            b = np.linalg.lstsq(X, y[k], rcond=None)[0]
-            out.append((c, h, int(W.leading(t, 20 * h)), b[-1], y[k].mean(), y[k][lead[k] > 0].mean() - y[k][lead[k] < 0].mean(), int(k.sum())))
-    return out
+    vs, a = G(v, 1), np.abs(v)
+    m, q = np.abs(vs), np.log(np.maximum(np.abs(vs), 1))
+    n3, n6, n12 = (np.log(G(a, w) + 5) for w in (3, 6, 12))
+    spots = ndimage.distance_transform_edt(G(a, 1) <= 450) <= 12
+    region = ndimage.label(G(a, 8) > 25)[0]
+    lead = np.sign(vs) * W.leading(t, lat)
+    k = (P.R < .75) & (m > 40) & (m < 300) & (np.abs(lat) > 4) & (np.abs(lat) < 40) & (region > 0) & np.isfinite(y)
+    return np.stack([y, np.ones_like(y), q, q**2, n3, n6, n12, n3 * q, n6**2, mu, mu**2, lead, region, spots, s, np.sign(lat), W.leading(t, lat)], -1)[k].astype(np.float32)
 
 
 def moved(y, v, t):
-    return {"H-alpha": deltas(y, v, t)} | {f"field moved {abs(s)} pixels {'west' if s > 0 else 'east'}": deltas(y, np.roll(v, s, 1), t) for s in (-2, 2)}
+    return {"H-alpha": places(y, v, t)} | {f"field moved {abs(s)} pixels {'west' if s > 0 else 'east'}": places(y, np.roll(v, s, 1), t) for s in (-2, 2)}
 
 
 def of_today(day):
@@ -79,7 +72,7 @@ def of_today(day):
     if f.exists():
         c = np.load(f)["a"][0].astype(np.float32)
         if c.max() > 0:
-            out["calcium K"] = deltas(np.where(c > 0, flat(c / np.median(c[c > 0])), np.nan), v, t)
+            out["calcium K"] = places(np.where(c > 0, flat(c / np.median(c[c > 0])), np.nan), v, t)
     return day, out
 
 
@@ -119,30 +112,62 @@ def lay():
     print(len(L), "to lay, laid", sum("drop" not in r for r in R))
 
 
-def tell(R):
-    rng, all_ = np.random.default_rng(0), {}
-    for n in dict.fromkeys(n for _, o in R for n in o):
-        r = np.array([(dt.datetime.strptime(d, "%Y%m%d").toordinal() // 28, *q) for d, o in R for q in o.get(n, [])], float)
+def regions(R, name):
+    """One row per region: stretch, near spots, hemisphere, leading sign, sine of longitude, difference, mean excess, places, day"""
+    years = {}
+    for d, o in R:
+        if name in o:
+            years.setdefault(d[:4], []).append((d, o[name]))
+    out = []
+    for L in years.values():
+        A = np.concatenate([a for _, a in L]).astype(float)
+        b = np.linalg.lstsq(A[:, 1:11].T @ A[:, 1:11], A[:, 1:11].T @ A[:, 0], rcond=None)[0]
+        for d, a in L:
+            left = a[:, 0] - a[:, 1:11] @ b
+            for g in np.unique(a[:, 12]):
+                for near in (0, 1):
+                    k = (a[:, 12] == g) & (a[:, 13] == near)
+                    p, f = k & (a[:, 11] > 0), k & (a[:, 11] < 0)
+                    if min(p.sum(), f.sum()) >= LEAST:
+                        h = np.sign(a[k, 15].mean()) or 1
+                        out.append((dt.datetime.strptime(d, "%Y%m%d").toordinal() // 28, near, h, a[k & (a[:, 15] == h), 16].mean() > 0, a[k, 14].mean(), left[p].mean() - left[f].mean(), a[k, 0].mean(), k.sum(), int(d)))
+    return np.array(out, float)
 
-        def mean(k):
-            g = np.array([r[k & (r[:, 0] == u)][:, [4, 5]].mean(0) for u in np.unique(r[k, 0])])
-            lo, hi = np.percentile(g[rng.integers(len(g), size=(5000, len(g))), 0].mean(1), [2.5, 97.5])
-            return dict(delta=g[:, 0].mean(), low=lo, high=hi, excess=g[:, 1].mean(), stretches=len(g), below=(g[:, 0] < 0).mean())
+
+def line(r, rng):
+    """Difference at the middle of the disk and slope, 95 % intervals over stretches"""
+    w, S = np.minimum(r[:, 7], 1500), np.unique(r[:, 0])
+    Q = np.array([[(w * x)[r[:, 0] == u].sum() for x in (1, r[:, 4], r[:, 4] ** 2, r[:, 5], r[:, 5] * r[:, 4])] for u in S])
+
+    def fit(q):
+        n, s, ss, d, ds = np.moveaxis(q, -1, 0)
+        m = (n * ds - s * d) / (n * ss - s**2)
+        return np.stack([(d - m * s) / n, m], -1)
+    B = np.percentile(fit(Q[rng.integers(len(S), size=(5000, len(S)))].sum(1)), [2.5, 97.5], axis=0)
+    a = fit(Q.sum(0))
+    return dict(middle=a[0], middle_low=B[0, 0], middle_high=B[1, 0], slope=a[1], slope_low=B[0, 1], slope_high=B[1, 1], excess=w @ r[:, 6] / w.sum(), regions=len(r), stretches=len(S))
+
+
+def tell(R):
+    rng, all_, keep = np.random.default_rng(0), {}, {}
+    for n in dict.fromkeys(n for _, o in R for n in o):
+        r = keep[n] = regions(R, n)
         print(n)
         for c, name in enumerate(KINDS):
-            for what, k in [("all", r[:, 1] == c)] + [(f"{'north' if h > 0 else 'south'}, leading {'plus' if q > 0 else 'minus'}", (r[:, 1] == c) & (r[:, 2] == h) & (r[:, 3] == q)) for h in (1, -1) for q in (1, -1)]:
-                if len(np.unique(r[k, 0])) > 3 and (what == "all" or "moved" not in n):
-                    m = all_[f"{n}; {name}; {what}"] = mean(k)
-                    print(f"  {name:20} {what:22} {m['delta']:+.4f} [{m['low']:+.4f}, {m['high']:+.4f}] of {m['excess']:.3f}, {m['stretches']} stretches, below 0 in {m['below']:.2f}")
-    return all_
+            for what, k in [("all", r[:, 1] == c)] + [(f"{'north' if h > 0 else 'south'}, leading {'plus' if q else 'minus'}", (r[:, 1] == c) & (r[:, 2] == h) & (r[:, 3] == q)) for h in (1, -1) for q in (1, 0)]:
+                if len(np.unique(r[k, 0])) > 5 and (what == "all" or "moved" not in n):
+                    m = all_[f"{n}; {name}; {what}"] = line(r[k], rng)
+                    print(f"  {name:11}{what:22} middle {m['middle']:+.4f} [{m['middle_low']:+.4f}, {m['middle_high']:+.4f}]  slope {m['slope']:+.4f} [{m['slope_low']:+.4f}, {m['slope_high']:+.4f}]  of {m['excess']:.3f}, {m['regions']} regions, {m['stretches']} stretches")
+    return all_, keep
 
 
 def run(one, L, name):
     with ProcessPoolExecutor(4) as p:
         R = list(p.map(one, L, chunksize=4))
     print(len(R), "days")
-    Path(__file__).with_name(f"lead_follow_{name}.json").write_text(json.dumps({k: {a: round(float(b), 5) for a, b in m.items()} for k, m in tell(R).items()}, indent=0))
-    np.save(f"/dev/shm/lead_follow_{name}.npy", np.array([(int(d), i, *q) for d, o in R for i, n in enumerate(o) for q in o[n]], float))
+    all_, keep = tell(R)
+    Path(__file__).with_name(f"lead_follow_{name}.json").write_text(json.dumps({k: {a: round(float(b), 5) for a, b in m.items()} for k, m in all_.items()}, indent=0))
+    np.savez(f"/dev/shm/lead_follow_{name}.npz", **{k.replace(" ", "_"): v for k, v in keep.items()})
 
 
 def today(every=1):
