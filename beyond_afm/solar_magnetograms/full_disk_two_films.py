@@ -42,7 +42,7 @@ import full_disk_teach_film as T
 STORE, PAIRS, TOKYO = T.STORE / "kso", Path("/dev/shm/kso_pairs"), T.STORE / "tokyo"
 MAPS, NETS, DAYS, LEAST = Path("/dev/shm/two_maps"), D.X.DATA / "full_disk_two_films", 3, .15
 TABLE = Path(__file__).parent / "full_disk_two_films.csv"
-HM, FADE = .5, 2  # weight of Mitaka's maps against Kanzelhoehe's; days over which a map's weight falls to 1/e
+HM, FADE = .25, 4  # weight of Mitaka's maps against Kanzelhoehe's; days over which a map's weight falls to 1/e
 KSO = "https://cesar.kso.ac.at/hafilm/FITS/synoptic/"
 
 
@@ -260,12 +260,44 @@ def pair(q):
     return np.clip(np.round(ha * 100), 0, 255).astype(np.uint8), A.lay(F.halves(ha), F.halves(v), "shift").astype(np.float16)
 
 
-def teach(name, seed, steps, fold=""):
-    """fold 1 to 4: without that fold's stretches, and without days within two weeks of the days it is scored on"""
+def look_again(q):
+    """A few teaching images: the maps of the network that was not taught on their stretch (or, taught on all, of any), and the field laid once more by the strength it sees"""
+    import torch
+    torch.set_num_threads(1)
+    name, fold, ks = q
+    Q, ha, v = json.loads((Path(W.SET) / "list.json").read_text()), np.load(f"{W.SET}/ha.npy", mmap_mode="r"), np.load(f"{W.SET}/field.npy", mmap_mode="r")
+    net, out = nets(name, fold), []
+    for k in ks:
+        p = W.maps(ha[k].astype(np.float32) / 100, dt.datetime.fromisoformat(Q[k]["time"]), Q[k]["b0"], net, stride=80)
+        out.append((k, p.astype(np.float16), A.lay_by_strength(100 * np.exp(np.clip(p[1], -6, 4)), v[k].astype(np.float32), "all").astype(np.float16)))
+    return out
+
+
+def again(name):
+    """Maps of all teaching images -> SET/name.npy; field laid again -> SET/field_again.npy"""
+    Q = json.loads((Path(W.SET) / "list.json").read_text())
+    maps_ = np.lib.format.open_memmap(f"{W.SET}/{name}.npy", "w+", np.float16, (len(Q), 2, 410, 410))
+    v = np.lib.format.open_memmap(f"{W.SET}/field_again.npy", "w+", np.float16, (len(Q), 410, 410))
+    todo = {f: [k for k, q in enumerate(Q) if number(q["day"]) // 28 % 5 == f] for f in (1, 2, 3, 4)}
+    n, t0 = 0, time.time()
+    with ProcessPoolExecutor(4, get_context("spawn")) as p:
+        for out in p.map(look_again, [(name, f, L[i:i + 12]) for f, L in todo.items() for i in range(0, len(L), 12)]):
+            for k, m, u in out:
+                maps_[k], v[k] = m, u
+            n += len(out)
+            if n // 12 % 10 == 0:
+                print(n, len(Q), f"{time.time() - t0:.0f} s", flush=True)
+    print("done")
+
+
+def teach(name, seed, steps, fold="", start=""):
+    """start: name of the networks to go on from, now with the field laid by strength; fold 1 to 4: without that fold's stretches, and without days within two weeks of the days it is scored on"""
     left = [number(d) for d, u in T.listed().items() if u == "teach" and fold and number(d) // 28 % 5 == int(fold)]
     keep = lambda d: not (fold and number(d) // 28 % 5 == int(fold)) and all(abs(number(d) - k) >= 14 for k in left)  # noqa: E731
     NETS.mkdir(exist_ok=True)
-    W.train(f"{name}_s{seed}" + (f"_without{fold}" if fold else ""), int(seed), int(steps), keep, NETS / (f"{name}_s{seed}.pt" if not fold else f"fold{fold}_{name}_s{seed}.pt"))
+    f = lambda n: NETS / (f"{n}_s{seed}.pt" if not fold else f"fold{fold}_{n}_s{seed}.pt")  # noqa: E731
+    how = dict(start=f(start), field="field_again", top=1.5e-3) if start else {}
+    W.train(f"{name}_s{seed}" + (f"_without{fold}" if fold else ""), int(seed), int(steps), keep, f(name), **how)
 
 
 def use(day):
@@ -322,7 +354,7 @@ def nets(name, fold=None):
         return N.nets()
     if name == "film":
         return T.nets("film")
-    return [W.load(f) for f in sorted(NETS.glob(f"{name}_s*.pt"))]
+    return [W.load(NETS / f"fold{f}_{name}_s0.pt") for f in (1, 2, 3, 4)]  # none of the four was taught on the days kept aside
 
 
 def map_one(q):
@@ -333,7 +365,8 @@ def map_one(q):
     for n in L:
         if not (out / f"{n}.npy").exists():
             ha, t = image(n)
-            np.save(out / f"{n}.npy", W.maps(ha, t, M.tilt(t), net, rule=N.cycle if name in ('before', 'film') else W.leading).astype(np.float16))
+            k = t.toordinal() % 4  # two of the four networks for each image, in turn: the mean over days is then a mean over all four
+            np.save(out / f"{n}.npy", W.maps(ha, t, M.tilt(t), net if len(net) < 4 else [net[k], net[k - 2]], rule=N.cycle if name in ('before', 'film') else W.leading).astype(np.float16))
 
 
 def maps(name, which="list"):
@@ -449,8 +482,12 @@ def rate(q):
     day, name = q
     ha, t, v, one, all_ = mean(day, name)
     v = -v if swapped(day) else v
+    as_laid = right(all_[0], v)
+    if name not in ("before", "film"):  # the field moved as a whole to where the predicted strength fits best, never by its sign
+        v = A.lay_by_strength(all_[1], v)
     reg = A.G(np.abs(v) * (A.R < .97), 4) > 40
     out = dict(day=day, name=name, main=mains()[day][2], swapped=swapped(day), stretch=number(day) // 28)
+    out["mean right, field laid by brightness"] = as_laid
     out |= {f"brightness {k}": x for k, x in areas(M.usual_strength(ha), v).items()}
     for lab, (o, s) in (("one", one), ("mean", all_)):
         out |= {f"{lab} right": right(o, v), f"{lab} right in regions": right(o, v, reg), f"{lab} right outside": right(o, v, ~reg)} | {f"{lab} {k}": x for k, x in areas(s, v).items()}
@@ -510,7 +547,7 @@ def tell_score(lab, R):
     by = lambda f: np.array([np.mean([f(r) for r in R if r["stretch"] == s]) for s in S])  # noqa: E731
     ci = lambda e, g=".3f": f"{e.mean():{g}} [{np.quantile(e[J].mean(1), .025):{g}}, {np.quantile(e[J].mean(1), .975):{g}}]"  # noqa: E731
     print(f"\n{lab}: {len(R)} days in {len(S)} stretches, main image from Kanzelhoehe on {sum(r['main'] == 'kso' for r in R)}; plus and minus swapped by Kitt Peak on", [r["day"] for r in R if r["swapped"]])
-    for k in ("yesterday right", "one right", "mean right", "mean right in regions", "mean right outside", "yesterday overlap", "brightness overlap", "one overlap", "mean overlap", "mean overlap_equal"):
+    for k in ("yesterday right", "one right", "mean right, field laid by brightness", "mean right", "mean right in regions", "mean right outside", "yesterday overlap", "brightness overlap", "one overlap", "mean overlap", "mean overlap_equal"):
         if k in R[0]:
             print(f"   {k:24s}", ci(by(lambda r: r[k])))
     print("    median of predicted over measured area: brightness %.2f, network %.2f" % tuple(np.median([r[k] for r in R]) for k in ("brightness area_ratio", "mean area_ratio")))
@@ -523,4 +560,4 @@ def tell_score(lab, R):
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(get=get, fresh=fresh, tokyo=tokyo, lay=lay, gather=gather, teach=teach, maps=maps, folds=folds, tell=tell, score=score)[sys.argv[1]](*sys.argv[2:])
+    dict(get=get, fresh=fresh, tokyo=tokyo, lay=lay, gather=gather, again=again, teach=teach, maps=maps, folds=folds, tell=tell, score=score)[sys.argv[1]](*sys.argv[2:])

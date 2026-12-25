@@ -64,11 +64,11 @@ class Net(N.Net):
 
 
 class Tiles:
-    def __init__(self, keep):
-        """keep(day) says whether a day is used. Kanzelhoehe's images, fewer and better, count twice"""
+    def __init__(self, keep, field="field"):
+        """keep(day) says whether a day is used; field: "field" as laid by brightness or "field_again" as laid by the strength a first network sees. Kanzelhoehe's images, fewer and better, count twice"""
         T = [t for t in json.load(open(f"{SET}/list.json"))]
         self.ha = np.load(f"{SET}/ha.npy", mmap_mode="r")
-        self.v = np.load(f"{SET}/field.npy", mmap_mode="r")
+        self.v = np.load(f"{SET}/{field}.npy", mmap_mode="r")
         self.Q = []
         r = np.hypot(X, Y)[::2, ::2]
         for k, t in enumerate(T):
@@ -107,13 +107,14 @@ def loss(p, y, on):
     return sign, ((l.exp() - s * l) * on).sum() / on.sum()
 
 
-def train(name, seed, steps, keep, out, batch=16, share=.25):
+def train(name, seed, steps, keep, out, batch=16, share=.25, start=None, field="field", top=2e-3):
+    """start: weights to go on from, else full_disk_net.py's"""
     torch.set_num_threads(1)
     torch.manual_seed(seed)
-    T, rng, net = Tiles(keep), np.random.default_rng(seed), Net.begin(seed)
+    T, rng, net = Tiles(keep, field), np.random.default_rng(seed), load(start) if start else Net.begin(seed)
     print(name, len(T.Q), "images", flush=True)
     opt = torch.optim.AdamW(net.parameters(), 1e-3, weight_decay=.02)
-    sch = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps)
+    sch = torch.optim.lr_scheduler.OneCycleLR(opt, top, total_steps=steps)
     order, t0, L = [], time.time(), []
     net.train()
     for b in range(steps):

@@ -21,7 +21,7 @@ def flat(h):
     return x / (1.48 * np.median(np.abs(x[R < .9])) + 1e-6)
 
 
-def shifts(h, v):
+def shifts(h, v, flat=flat):
     """Region by region: row, column, shift in rows and columns, correlation there and without a shift, size"""
     x, u = G(flat(h), 1.5), G(np.minimum(np.abs(v), 300), 1.5)
     L, _ = ndimage.label(ndimage.binary_dilation((G(np.abs(v) * (R < .97), 4) > 40) & (R < .92), iterations=6))
@@ -76,5 +76,24 @@ def model(S, way="all"):
 def lay(h, v, way="all"):
     """The measured field v moved onto the film h (both 410 x 410)"""
     d = model(shifts(h, v), way)
+    y, x = np.mgrid[:410, :410].astype(np.float32)
+    return ndimage.map_coordinates(v, [y - d[0], x - d[1]], order=1)
+
+
+def common(s, v, reach=7):
+    """The shift, rows and columns, that lays the measured field best on a predicted strength (gauss), one for the whole disk"""
+    a, b = (G(np.sqrt(np.minimum(np.abs(x), 600)), 1) * (R < .93) for x in (s, v))
+    a, b = ((x - x[R < .9].mean()) * (R < .9) for x in (a, b))
+    c = np.fft.irfft2(np.fft.rfft2(a) * np.conj(np.fft.rfft2(b)), a.shape)
+    i = np.unravel_index(np.argmax(np.roll(c, (reach, reach), (0, 1))[:2 * reach + 1, :2 * reach + 1]), (2 * reach + 1,) * 2)
+    return i[0] - reach, i[1] - reach
+
+
+def lay_by_strength(s, v, way="common"):
+    """The measured field on the strength that a network sees: one shift for the disk ("common"), then region by region as in lay ("all", for teaching only). The sign of the field is never used"""
+    v = ndimage.shift(v, common(s, v), order=0)
+    if way == "common":
+        return v
+    d = model(shifts(s, v, lambda s: np.sqrt(np.minimum(s, 600))), way)
     y, x = np.mgrid[:410, :410].astype(np.float32)
     return ndimage.map_coordinates(v, [y - d[0], x - d[1]], order=1)
