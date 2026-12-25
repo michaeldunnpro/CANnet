@@ -49,6 +49,7 @@ import full_disk_two_films as Q
 
 STORE, MAPS = D.X.DATA / "full_disk_today", D.X.DATA / "full_disk_today" / "maps"
 NETS, NEAR, TEACH = D.X.DATA / "full_disk_today_net", 3, 480  # days either side in the mean; days to teach on, about half of those listed
+SUREST = .975  # no place is surer than this
 JSOC, FILES = "http://jsoc.stanford.edu", "https://jsoc1.stanford.edu"  # the first sends every file request on to the second
 
 
@@ -280,8 +281,13 @@ def tell(use, *names):
             w.writerows({k: round(x, 4) if isinstance(x, float) else x for k, x in r.items()} for r in R)
 
 
+def chance(o):
+    """How likely plus or minus is right, from the log odds. On the days for choosing the network's own odds proved true up to .97, above that they promise too much"""
+    return np.minimum(1 / (1 + np.exp(-np.abs(o))), SUREST)
+
+
 def sun(day):
-    """A day's map by the new networks: field in gauss (plus and minus), log odds and strength, 410 x 410, north up, west right -> STORE/sun_DAY.npz"""
+    """A day's map by the new networks: field in gauss (plus and minus), log odds, how likely plus or minus is right (sure) and strength, 410 x 410, north up, west right -> STORE/sun_DAY.npz"""
     STORE.mkdir(exist_ok=True)
     y = dt.datetime.strptime(day, "%Y%m%d")
     if day not in images():
@@ -294,7 +300,7 @@ def sun(day):
     map_one(("film", [n for n in L if not (MAPS / "film" / f"{n}.npy").exists()]))
     near = matches(day)
     o, s = mean(day, "film", near)[1]
-    np.savez_compressed(STORE / f"sun_{day}.npz", field=(s * np.tanh(o / 2)).astype(np.float32), odds=o.astype(np.float32), strength=s.astype(np.float32), ha=M.halves(read(day)), time=str(time(day)))
+    np.savez_compressed(STORE / f"sun_{day}.npz", field=(s * np.tanh(o / 2)).astype(np.float32), odds=o.astype(np.float32), sure=chance(o).astype(np.float32), strength=s.astype(np.float32), ha=M.halves(read(day)), time=str(time(day)))
     print(STORE / f"sun_{day}.npz", "from", 1 + sum(x >= Q.LEAST for x in near.values()), "images")
 
 

@@ -27,6 +27,9 @@ How it is judged, written down on 25 December 2026 before any of these networks 
   stretches; differences paired, 95 % intervals from drawing stretches anew.
 - An older magnetogram is judged by its age (1, 2 to 3, 4 to 6, 7 to 10 days; the youngest there is in each class), against the plain network, against the old magnetogram turned to the day
   by itself (with the network where it saw nothing), and against the simple rule of full_disk_limits.py that adds the two.
+  CHOSEN on 87 days in 12 stretches: "joined", the average of the answers of the network with the older magnetogram (the day's image) and of the plain one (mean over the images within 3
+  days). Share right and overlap by age: joined .933 .844, .902 .822, .856 .808, .830 .824; the first alone .940 .830, .905 .811, .853 .789, .823 .808; plain .838 .819, .824 .798, .808 .804,
+  .817 .818. The first alone with the mean over images as well (2 to 3 days old): .909 .816, three to five times the work.
 - Certainty: a table on the choosing days (field-weighted share right against the size of the log odds) says how sure each place is; on the test days it is asked whether what is called 90 %
   sure is right in 90 %, and how much of the field that is.
 
@@ -39,6 +42,7 @@ import json
 import re
 import sys
 import warnings
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import cache
 from multiprocessing import get_context
@@ -58,9 +62,8 @@ import full_disk_today as K
 import full_disk_two_films as Q
 
 KSO, KINDS = "https://cesar.kso.ac.at", ("calcium", "white")
-NETS = D.STORE.parent / "full_disk_added_net"
+NETS = D.X.DATA / "full_disk_added_net"
 WIDE = dict(plain=0, light=4, older=4, both=8)
-SUREST = .975  # no place is surer than this
 OLDEST, NONE = 10, -32768  # days; marks places that an older magnetogram did not see
 FRESH, BEFORE = 4, 110  # fresh days per stretch; teaching days that get a magnetogram of 1 or 2 days before
 
@@ -168,20 +171,22 @@ def pictures():
     """Days to teach on first, then days to choose by, then all others"""
     f = K.STORE / "added.json"
     log = json.loads(f.read_text()) if f.exists() else {}
-    H = [p.stem[2:] for p in sorted(K.STORE.glob("h_*.npy"))]
+    H, wait = [p.stem[2:] for p in sorted(K.STORE.glob("h_*.npy"))], deque()
     rank = lambda d: (0 if K.days().get(d) == "teach" else 1 if middle(d) and use(d) == "choose" else 2)  # noqa: E731
-    L = sorted((d for d in H if d not in log), key=rank)
+    L = sorted((d for d in H if not (K.STORE / f"c_{d}.npz").exists()), key=rank)
     print(len(H), "days,", len(L), "to fetch,", sum(d not in listed() for d in L), "without any picture", flush=True)
 
     def one(day):
         t = K.time(day)
         u = {k: min(v, key=lambda q: abs(when(q) - t)) for k, v in listed().get(day, {}).items()}
-        log[day] = cpu.submit(lay, day, u, {k: Q.once(v) for k, v in u.items()}).result()
-        if len(log) % 10 == 0:
-            f.write_text(json.dumps(dict(log), indent=0))
+        wait.append(cpu.submit(lay, day, u, {k: Q.once(v) for k, v in u.items()}))
+        while len(wait) > 6 or wait and wait[0].done():  # the site is not kept waiting for the arithmetic, nor the memory filled
+            r = wait.popleft().result()
+            log[r["day"]] = r
         return day, None if all(k in u for k in KINDS) else "only " + " ".join(u)
     with ProcessPoolExecutor(2, get_context("spawn")) as cpu:
         K.run(one, L, "pictures")
+    log |= {(r := w.result())["day"]: r for w in wait}
     f.write_text(json.dumps(log, indent=0))
 
 
@@ -223,7 +228,7 @@ def older_inputs(v, age):
 
 
 def gather(what):
-    if what == "older":
+    if not Path(f"{W.SET}/list_today.json").exists():  # else a network may be reading it
         K.gather()
     L = [t["day"] for t in json.loads(Path(f"{W.SET}/list_today.json").read_text())]
     if what == "light":
@@ -231,7 +236,7 @@ def gather(what):
         print(sum((K.STORE / f"c_{d}.npz").exists() for d in L), "of", len(L), "days with other pictures")
     else:
         P = [(k, d, e, a) for k, d in enumerate(L) for e, a in ages(d).items()]
-        with ProcessPoolExecutor(2, get_context("spawn")) as p:
+        with ProcessPoolExecutor(3, get_context("spawn")) as p:
             np.save(f"{W.SET}/older_today.npy", np.stack(list(p.map(carried, [q[1] for q in P], [q[2] for q in P], chunksize=16))))
         Path(f"{W.SET}/older_today.json").write_text(json.dumps([(q[0], q[3]) for q in P]))
         print(len(P), "older magnetograms for", len({q[0] for q in P}), "of", len(L), "days; by age", np.bincount([q[3] for q in P])[1:])
@@ -305,10 +310,12 @@ def map_some(q):
 
 
 def maps(which, *names):
+    """older and both: of the day's own image only; older+ and both+: of the images around it as well, for magnetograms 2 to 3 days old"""
     for name in names:
+        name, around = name.rstrip("+"), name.endswith("+")
         (K.MAPS / name).mkdir(exist_ok=True, parents=True)
         if name in ("older", "both"):
-            L = {(n, e) for d in scored(which) for _, e, _ in youngest(d) for n in near_by(d) if 1 <= Q.number(n) - Q.number(e) <= OLDEST}
+            L = {(n, e) for d in scored(which) for c, e, _ in youngest(d) for n in (near_by(d) if around and c == (2, 3) else [d]) if 1 <= Q.number(n) - Q.number(e) <= OLDEST}
         else:
             L = {(n, None) for d in scored(which) for n in near_by(d)}
         if name in ("light", "both"):
@@ -363,8 +370,9 @@ def rate_older(q):
         see, u = u != NONE, np.where(u != NONE, u, 0).astype(np.float32)
         u15 = np.where(see, A.G(u, 1.5), 0)
         some = {n: r for n, r in near.items() if 1 <= Q.number(n) - Q.number(e) <= OLDEST}
-        one, many = K.mean(day, name, some, f"_{e}")
-        P = dict(without=base, old=(np.where(see, u15, base[0]), np.where(see, np.abs(u), base[1])), rule=(base[0] + np.clip(u15 / 15, -3, 3), np.where(see, (np.abs(u) + base[1]) / 2, base[1])), one=one, mean=many)
+        whole = all((K.MAPS / name / f"{n}_{e}.npy").exists() for n in some)
+        one, many = K.mean(day, name, some if whole else {}, f"_{e}")
+        P = dict(without=base, old=(np.where(see, u15, base[0]), np.where(see, np.abs(u), base[1])), rule=(base[0] + np.clip(u15 / 15, -3, 3), np.where(see, (np.abs(u) + base[1]) / 2, base[1])), one=one, joined=((one[0] + base[0]) / 2, (one[1] + base[1]) / 2)) | (dict(mean=many) if whole else {})
         for n, (o, s) in P.items():
             out.append(dict(day=day, stretch=Q.number(day) // 28, name=n, ages=f"{c[0]}-{c[1]}", age=a, seen=float((see * np.abs(v) * (np.abs(v) > 30) * (A.R < M.EDGE)).sum() / (np.abs(v) * (np.abs(v) > 30) * (A.R < M.EDGE)).sum()),
                             right=Q.right(o, v), right_seen=Q.right(o, v, see), right_unseen=Q.right(o, v, ~see), overlap=Q.areas(s, v)["overlap"], fresh=day in fresh()))
@@ -374,27 +382,24 @@ def rate_older(q):
 def aged(which, name="older"):
     with ProcessPoolExecutor(4) as p:
         R = [r for q in p.map(rate_older, [(d, name) for d in scored(which)]) for r in q]
-    names = ("without", "old", "rule", "one", "mean")
+    names = ("without", "old", "rule", "one", "mean", "joined")
     for L, what in (([r for r in R if r["fresh"]], f"{which}, fresh days"), (R, f"{which}, all days")):
         for c in CLASSES:
             q = [r for r in L if r["ages"] == f"{c[0]}-{c[1]}"]
             if len({r["stretch"] for r in q}) > 2:
                 print(f"\n{name}, magnetogram {c[0]} to {c[1]} days old, seen part of the field {np.mean([r['seen'] for r in q]):.2f}")
-                compare(q, names, ("right", "right_seen", "right_unseen", "overlap"), what)
+                n_days = len({r["day"] for r in q})
+                full = [n for n in names if sum(r["name"] == n for r in q) == n_days]
+                compare(q, full, ("right", "right_seen", "right_unseen", "overlap"), what)
     if which == "test":
         save(R, f"full_disk_added_{name}.csv")
-
-
-def chance(o):
-    """How likely plus or minus is right, from the log odds. On the days for choosing the network's own odds proved true up to .97, above that they promise too much"""
-    return np.minimum(1 / (1 + np.exp(-np.abs(o))), SUREST)
 
 
 def sure_one(q):
     day, name = q
     v, o = K.field(day), K.mean(day, name, K.matches(day))[1][0]
     k = (np.abs(v) > 30) & (A.R < M.EDGE)
-    return Q.number(day) // 28, chance(o[k]), np.abs(v[k]), (o > 0)[k] == (v > 0)[k]
+    return Q.number(day) // 28, K.chance(o[k]), np.abs(v[k]), (o > 0)[k] == (v > 0)[k]
 
 
 def sure(which, name="film"):
