@@ -17,15 +17,18 @@ PROTOCOL, written on 25 December 2026 before any of these networks was scored. D
   that is at least .05 more than today and the 95 % interval of the gain (stretches drawn anew) lies above 0. If not, it is dropped. The better of "both" and "pairs" counts.
 - Beside it: area under the curve (.5 is chance), for one image and for the week's map.
 """
+import importlib.util
 import json
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from functools import cache
 from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
 import torch
+from scipy import ndimage
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "solar_evolution"))
@@ -197,5 +200,193 @@ def answer(ha, when, b0, nets, stride=64):
     return (A / np.maximum(S, 1e-6))[:, h:h + 410, h:h + 410]
 
 
+
+def draw(q):
+    name, L = q
+    torch.set_num_threads(1)
+    nets = [load(f) for f in sorted(NETS.glob(f"{name}_s*.pt"))]
+    for d in L:
+        t = K.time(d)
+        np.save(OUT / name / f"{d}.npy", np.clip(np.round(answer(K.read(d), t, M.tilt(t), nets) * 20), -127, 127).astype(np.int8))
+
+
+@cache
+def scoring():
+    """solar_evolution/evaluate.py; this folder has an evaluate.py of its own"""
+    f = importlib.util.spec_from_file_location("evolution_evaluate", Path(__file__).resolve().parents[1] / "solar_evolution" / "evaluate.py")
+    m = importlib.util.module_from_spec(f)
+    f.loader.exec_module(m)
+    return m
+
+
+def chosen(which):
+    V = scoring()
+    import truth as T
+    return [d for d in T.measured() if V.kind(d) == which and (V.OUT / f"model_{d}.npy").exists()]
+
+
+def maps(name, which, cpus=4):
+    (OUT / name).mkdir(exist_ok=True, parents=True)
+    L = [d for d in chosen(which) if not (OUT / name / f"{d}.npy").exists()]
+    with ProcessPoolExecutor(int(cpus), get_context("spawn")) as p:
+        list(p.map(draw, [(name, L[k:k + 4]) for k in range(0, len(L), 4)]))
+    print(name, which, len(L), "images", flush=True)
+
+
+BINS, EDGES = ((0, 20), (20, 50)), np.arange(-8, 8.01, .02)
+
+
+def alike(a, b):
+    """Log odds that two places have the same sign, from the log odds for plus of each"""
+    return 2 * np.arctanh(np.clip(np.tanh(a / 2) * np.tanh(b / 2), -.9999, .9999))
+
+
+def patches(v):
+    """Labels of connected field of one sign above 30 G, 4 pixels or more"""
+    import physics as P
+    w = np.abs(v) * (np.abs(v) > 30) * (P.R < .95)
+    (a, n), (b, m) = (ndimage.label((w > 0) & (s * v > 0)) for s in (1, -1))
+    lab = np.where(a > 0, a, np.where(b > 0, b + n, 0))
+    keep = np.bincount(lab.ravel(), minlength=n + m + 1) >= 4
+    keep[0] = False
+    new = np.cumsum(keep) * keep
+    lab = new[lab]
+    i = np.arange(1, lab.max() + 1)
+    return lab, w, ndimage.sum(w, lab, i), np.array(ndimage.center_of_mass(w, lab, i)) * P.KM / 1000
+
+
+def relation(r, lab, w):
+    """Mean of the pairs' log odds over all places of the one patch and the other: matrix, patches from 0"""
+    n = lab.max() + 1
+    A, B = np.zeros(n * n), np.zeros(n * n)
+    for k, s in enumerate(OFFSETS):
+        q, u = shifted(lab, s), np.minimum(w, shifted(w, s))
+        on = (lab > 0) & (q > 0) & (lab != q)
+        key = lab[on] * n + q[on]
+        A += np.bincount(key, u[on] * r[k][on], n * n)
+        B += np.bincount(key, u[on], n * n)
+    A, B = (x.reshape(n, n)[1:, 1:] for x in (A, B))
+    A, B = A + A.T, B + B.T
+    return np.where(B > 0, A / np.maximum(B, 1e-9), np.nan)
+
+
+def one(q):
+    """Of one day, per version: histograms of the pairs' log odds, for alike pairs in each distance group (each adding up to 1) and for opposite ones (both groups together 1)"""
+    V = scoring()
+    import score as S
+    import truth as T
+    day, names = q
+    v = T.field(day)
+    if S.areas(v, v)["area"] <= .002:
+        return None
+    lab, w, flux, at = patches(v)
+    sign = np.sign(ndimage.sum(v, lab, np.arange(1, len(flux) + 1)))
+    mean = lambda o: ndimage.sum(w * o, lab, np.arange(1, len(flux) + 1)) / flux  # noqa: E731
+    one_, week = (np.load(V.OUT / f"{n}_{day}.npy")[0].astype(np.float32) for n in ("one", "model"))
+    unsure = np.abs(mean(week)) < np.log(4)
+    R = {"today, one image": alike(*np.meshgrid(mean(one_), mean(one_))), "today, week": alike(*np.meshgrid(mean(week), mean(week)))}
+    for n in names:
+        o = np.load(OUT / n / f"{day}.npy").astype(np.float32) / 20
+        R[n], R[f"{n}, its signs"] = relation(o[2:], lab, w), alike(*np.meshgrid(mean(o[0]), mean(o[0])))
+    far = np.linalg.norm(at[:, None] - at[None], axis=2)
+    ok = np.triu(unsure[:, None] & unsure[None], 1) & (far < 50) & np.all([np.isfinite(r) for r in R.values()], 0)
+    weight, same = np.minimum(flux[:, None], flux[None]) * ok, sign[:, None] == sign[None]
+    out = {}
+    for n, r in R.items():
+        H = []
+        for lo, hi in BINS:
+            for m in (same, ~same):
+                k = (far >= lo) & (far < hi) & m & ok
+                H.append(np.histogram(np.clip(r[k], -7.99, 7.99), EDGES, weights=weight[k])[0])
+        both = max(H[1].sum() + H[3].sum(), 1e-9)
+        out[n] = np.stack([H[0] / max(H[0].sum(), 1e-9), H[1] / both, H[2] / max(H[2].sum(), 1e-9), H[3] / both])
+    return T.stretch(day)[0], out, dict(pairs=int(ok.sum()), reached=float(ok.sum() / max(np.triu(unsure[:, None] & unsure[None] & (far < 50), 1).sum(), 1)), alike=float((weight * same).sum() / weight.sum()))
+
+
+def right_opposite(H, level):
+    """H: 4 histograms; level: how many of the alike pairs must be right in each group -> share of the opposite pairs right"""
+    out = 0
+    for g in (0, 1):
+        s, o = H[2 * g], H[2 * g + 1]
+        below = np.cumsum(s) / max(s.sum(), 1e-9)  # share of the alike pairs under each edge: they would be called opposite
+        out += np.interp(1 - level[g], np.concatenate([[0], below]) + np.arange(len(s) + 1) * 1e-12, np.concatenate([[0], np.cumsum(o)]))
+    return out / (H[1].sum() + H[3].sum())
+
+
+def area(H):
+    out = []
+    for g in (0, 1):
+        s, o = (h / h.sum() for h in H[2 * g:2 * g + 2])
+        out.append(float((s * (np.cumsum(o) - o / 2)).sum()))
+    return out
+
+
+def test(*names, which="choose", cpus=4):
+    with ProcessPoolExecutor(int(cpus)) as p:
+        R = [r for r in p.map(one, [(d, names) for d in chosen(which)]) if r]
+    s = np.array([r[0] for r in R])
+    u = np.unique(s)
+    print(len(R), "days,", len(u), "stretches;", {k: round(float(np.mean([r[2][k] for r in R])), 3) for k in R[0][2]})
+    H = {n: np.stack([np.mean([r[1][n] for r in R if r[0] == t], 0) for t in u]) for n in R[0][1]}
+    zero = len(EDGES) // 2
+
+    def level(h):
+        return [h[2 * g, zero:].sum() / h[2 * g].sum() for g in (0, 1)]
+    now, rng = "today, one image", np.random.default_rng(0)
+    draws = rng.integers(len(u), size=(2000, len(u)))
+    for n in H:
+        m, m0 = H[n].mean(0), H[now].mean(0)
+        a = right_opposite(m, level(m0))
+        b = [right_opposite(H[n][d].mean(0), q := level(H[now][d].mean(0))) - right_opposite(H[now][d].mean(0), q) for d in draws]
+        print(f"{n:28} opposite pairs right {a:.3f}, gain {a - right_opposite(m0, level(m0)):+.3f} [{np.percentile(b, 2.5):+.3f}, {np.percentile(b, 97.5):+.3f}]; alike right {level(m0)[0]:.3f} {level(m0)[1]:.3f}; area under curve", *(f"{x:.3f}" for x in area(m)))
+
+
+
+def solve(o, r, strength, gain=2., lean=0., rounds=30):
+    """The whole Sun at once: every place weighs its own log odds for plus (o) against what its 64 neighbours say through the pairs (r), again and again until all agree (loopy belief propagation, damped).
+    gain: how much all neighbours together count; lean: added to the pairs' log odds, since they were taught with as many opposite pairs as alike ones; places count by the strength seen there."""
+    o, e = o.astype(np.float32), (strength / (strength + 50)).astype(np.float32)
+    t = np.tanh(np.clip(r + lean, -4, 4) / 2).astype(np.float32)
+    back = [(-dy, -dx) for dy, dx in OFFSETS]
+    T_ = [shifted(t[k], back[k]) for k in range(len(OFFSETS))]
+    total = sum(shifted(e, s) + shifted(e, q) for s, q in zip(OFFSETS, back))
+    b = o.copy()
+    for _ in range(rounds):
+        m = np.tanh(b / 2)
+        said = sum(shifted(e, s) * np.arctanh(t[k] * shifted(m, s)) + shifted(e, q) * np.arctanh(T_[k] * shifted(m, q)) for k, (s, q) in enumerate(zip(OFFSETS, back)))
+        b = .5 * b + .5 * (o + gain * 2 * said / np.maximum(total, 1e-3))
+    return b
+
+
+def solved(q):
+    import score as S
+    import truth as T
+    day, name, own, ways = q
+    v = T.field(day)
+    if S.areas(v, v)["area"] <= .002:
+        return None
+    a = np.load(OUT / name / f"{day}.npy").astype(np.float32) / 20
+    u, s = np.load(scoring().OUT / f"one_{day}.npy").astype(np.float32)
+    o = {"one": u, "week": np.load(scoring().OUT / f"model_{day}.npy")[0].astype(np.float32), "new": a[0]}[own]
+    out = {"as it is": S.scores(o, s, v)}
+    for g, c in ways:
+        out[f"gain {g}, lean {c}"] = S.scores(solve(o, a[2:], s, g, c), s, v)
+    return T.stretch(day)[0], {k: (x["right"], x["regions"], x["outside"]) for k, x in out.items()}
+
+
+def whole(name, own="one", which="choose", gains="1 3 6", leans="0 .7", every=1, cpus=4):
+    """Share of the field right when the whole Sun is solved with the pairs of a network, starting from the signs of one image (one), of the week (week) or the network's own (new)"""
+    ways = [(float(g), float(c)) for g in gains.split() for c in leans.split()]
+    with ProcessPoolExecutor(int(cpus)) as p:
+        R = [r for r in p.map(solved, [(d, name, own, ways) for d in chosen(which)[::int(every)]]) if r]
+    s = np.array([r[0] for r in R])
+    H = {k: np.stack([np.mean([r[1][k] for r in R if r[0] == t], 0) for t in np.unique(s)]) for k in R[0][1]}
+    d0, i = H["as it is"][:, 0], np.random.default_rng(0).integers(len(np.unique(s)), size=(10000, len(np.unique(s))))
+    print(name, own, which, len(R), "days")
+    for k, h in H.items():
+        d = h[:, 0] - d0
+        print(f"{k:22} right %.3f, in regions %.3f, outside %.3f; gain {d.mean():+.4f} [%+.4f, %+.4f]" % (*h.mean(0), *np.percentile(d[i].mean(1), [2.5, 97.5])))
+
+
 if __name__ == "__main__":
-    dict(gather=gather, teach=teach)[sys.argv[1]](*sys.argv[2:])
+    dict(gather=gather, teach=teach, maps=maps, test=test, whole=whole)[sys.argv[1]](*sys.argv[2:])
