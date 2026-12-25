@@ -19,6 +19,14 @@ SIZE = N.SIZE
 Y, X = D.GRID
 
 
+def leading(when, lat):
+    """Leading sign, as full_disk_net.cycle but with the two cycles side by side round a minimum: for 1.3 years after it regions within 14 degrees of the equator are still the
+    old cycle's, and from .6 years before it those further out are the new one's. Set on 268 regions of the teaching days of 1975-78 and 1985-88: right in 96.6 % of them, by the older rule 95.1 %"""
+    y, high = when.year + (when.month - .5) / 12, np.abs(lat) >= 14
+    n = 19 + sum(np.where(high, y >= m - .6, y >= m + 1.3) for m in (1964.8, 1976.2, 1986.7, 1996.6, 2008.9, 2019.9))
+    return np.where(np.asarray(lat) >= 0, 1, -1) * np.where(n % 2, 1, -1)
+
+
 class Net(N.Net):
     """Two answers for each place: log odds for the leading sign, log of the strength in units of 100 gauss"""
     def __init__(self, width=N.WIDTH, more=0):
@@ -57,7 +65,7 @@ class Net(N.Net):
 
 class Tiles:
     def __init__(self, keep):
-        """keep(day) says whether a day is used"""
+        """keep(day) says whether a day is used. Kanzelhoehe's images, fewer and better, count twice"""
         T = [t for t in json.load(open(f"{SET}/list.json"))]
         self.ha = np.load(f"{SET}/ha.npy", mmap_mode="r")
         self.v = np.load(f"{SET}/field.npy", mmap_mode="r")
@@ -70,7 +78,7 @@ class Tiles:
             w = np.minimum(a, 500) * (r < .92) * (a > 30)
             w = D.ndimage.uniform_filter(w, 21)[::4, ::4].ravel()
             if w.max() > 4:
-                self.Q.append((k, np.cumsum(w**.5).astype(np.float32), dt.datetime.fromisoformat(t["time"]).date(), t["b0"]))
+                self.Q += [(k, np.cumsum(w**.5).astype(np.float32), dt.datetime.fromisoformat(t["time"]).date(), t["b0"])] * (2 if t["kind"] == "kso" else 1)
 
     def draw(self, q, rng, bend=True):
         k, c, when, b0 = self.Q[q]
@@ -86,7 +94,7 @@ class Tiles:
         ha[a:i + 150, b:j + 150] = self.ha[k, a:i + 150, b:j + 150] / np.float32(100)
         x = N.tile(ha, i, j, south, b0, bend=m)
         v = N.cut(np.asarray(self.v[k], np.float32), i // 2, j // 2, h, m)
-        v = (v[::-1] if south else v) * float(N.cycle(when, N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0)))
+        v = (v[::-1] if south else v) * float(leading(when, N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0)))
         x[:4] = x[:4] * rng.uniform(.7, 1.4) + rng.uniform(-.2, .2) * x[6]
         return x, v.astype(np.float32)
 
@@ -134,7 +142,7 @@ def load(f):
     return n.eval()
 
 
-def maps(ha, when, b0, nets, stride=64):
+def maps(ha, when, b0, nets, stride=64, rule=leading):
     """The whole disk, a value per two pixels: log odds for plus and, for networks that answer it, log of the strength (100 gauss). As full_disk_map.log_odds, fewer tiles"""
     n, h = SIZE // 2, SIZE // 4
     w = np.outer(*[np.sin(np.pi * (np.arange(n) + .5) / n) ** 2] * 2)
@@ -145,7 +153,7 @@ def maps(ha, when, b0, nets, stride=64):
     R = R[:, None] if R.ndim == 3 else R
     A, S = np.zeros((R.shape[1], 410 + n, 410 + n)), np.zeros((410 + n, 410 + n))
     for (i, j), q, o in zip(P, lat, R):
-        o = np.concatenate([o[:1] * float(N.cycle(when, q)), o[1:]])
+        o = np.concatenate([o[:1] * float(rule(when, q)), o[1:]])
         s = np.s_[i // 2:i // 2 + n, j // 2:j // 2 + n]  # the sums have a margin of h
         A[(slice(None), *s)] += (o[:, ::-1] if q < 0 else o) * w
         S[s] += w

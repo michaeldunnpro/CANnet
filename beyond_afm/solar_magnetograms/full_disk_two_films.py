@@ -1,6 +1,7 @@
 """Two observatories' film together, 1974 to 1992: Kanzelhoehe (Austria, about 8 h UT) and Mitaka (Tokyo, about 1 h UT), against Kitt Peak's magnetograms.
 
     python beyond_afm/solar_magnetograms/full_disk_two_films.py get        Kanzelhoehe's film round the days of full_disk_teach_film.py, two files at a time -> STORE
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py fresh      days for the last score
     python beyond_afm/solar_magnetograms/full_disk_two_films.py tokyo      Mitaka's film onto the grid
     python beyond_afm/solar_magnetograms/full_disk_two_films.py lay        Kitt Peak's field on it
 
@@ -8,6 +9,7 @@ On the same 105 days the network of full_disk_net.py is right for .783 of the fi
 
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria; credit NAOJ. NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
 """
+import csv
 import datetime as dt
 import json
 import re
@@ -39,6 +41,8 @@ import full_disk_teach_film as T
 
 STORE, PAIRS, TOKYO = T.STORE / "kso", Path("/dev/shm/kso_pairs"), T.STORE / "tokyo"
 MAPS, NETS, DAYS, LEAST = Path("/dev/shm/two_maps"), D.X.DATA / "full_disk_two_films", 3, .15
+TABLE = Path(__file__).parent / "full_disk_two_films.csv"
+HM, FADE = .5, 2  # weight of Mitaka's maps against Kanzelhoehe's; days over which a map's weight falls to 1/e
 KSO = "https://cesar.kso.ac.at/hafilm/FITS/synoptic/"
 
 
@@ -114,6 +118,50 @@ def get():
             if i % 50 == 0:
                 print(i, len(W), d, n, why, flush=True)
     print("done; not readable:", bad)
+
+
+def fresh():
+    """Days that no choice and no score has touched, in the stretches never taught on: up to two in the middle fortnight of each, as far as can be from the days scored before. Kitt Peak's files and both films"""
+    f, L = STORE / "fresh.json", film_list()
+    if not f.exists():
+        have = {number(p.stem) for p in (T.STORE / "field").glob("19*.npy")}
+        K, days = json.loads((T.STORE / "kitt_peak.json").read_text()), {}
+        for n, folder in K.items():
+            s, k = divmod(number("19" + n[:6]), 28)
+            if s % 5 == 0 and 7 <= k < 21 and "19" + n[:6] in L and number("19" + n[:6]) not in have:
+                days.setdefault(s, {})[number("19" + n[:6])] = (folder, n)
+        out = {}
+        for s, Q in sorted(days.items()):
+            got = [d for d in have if d // 28 == s]
+            for _ in range(2):
+                left = {d: min([abs(d - g) for g in got] or [99]) for d in Q}
+                d = max(left, key=lambda d: (left[d], -d))
+                if left[d] >= 2:
+                    got.append(d)
+                    out["19" + Q[d][1][:6]] = Q[d]
+        f.write_text(json.dumps(out))
+    C, when = json.loads(f.read_text()), T.STORE / "when.json"
+    todo = [d for d in C if d not in times()]
+    print(len(C), "fresh days in", len({number(d) // 28 for d in C}), "stretches,", len(todo), "to fetch", flush=True)
+    with ThreadPoolExecutor(2) as p:
+        for d, b in zip(todo, p.map(lambda d: T.kitt_peak(f"{O.KP}512_cdrom/512_{C[d][0]}/{C[d][1]}"), todo)):
+            try:
+                v, t = O.measured(b, d)
+            except (ValueError, KeyError, TypeError, StopIteration) as e:
+                print(d, repr(e)[:100], flush=True)
+                v, t = None, ""
+            if t:
+                np.save(T.STORE / "field" / f"{d}.npy", v.astype(np.float32))
+            when.write_text(json.dumps(json.loads(when.read_text()) | {d: str(t)}))
+    with ThreadPoolExecutor(3) as p:
+        S = T.film_list(p)
+        near = {f"{dt.datetime.strptime(d, '%Y%m%d') + dt.timedelta(days=k):%y%m%d}" for d in C for k in range(-DAYS, DAYS + 2)}
+        want = [n for k in sorted(near) for n in sorted(S.get(k, []), key=lambda n: abs(int(n[8:10]) - 10))[:1] if not (T.STORE / "film" / f"{n}.jpg").exists()]
+        print(len(want), "images of Mitaka", flush=True)
+        for n, b in zip(want, p.map(lambda n: Y.read(f"{Y.URL}/19{n[2:4]}/{n}.jpg"), want)):
+            if b:
+                (T.STORE / "film" / f"{n}.jpg").write_bytes(b)
+    print("done", flush=True)
 
 
 def tokyo_one(n):
@@ -267,7 +315,9 @@ def truth(day):
     return ha, Y.seen(n), A.lay(F.halves(ha), F.halves(v), "shift")
 
 
-def nets(name):
+def nets(name, fold=None):
+    if fold:
+        return [W.load(NETS / f"fold{fold}_{name}_s0.pt")]
     if name == "before":
         return N.nets()
     if name == "film":
@@ -278,12 +328,12 @@ def nets(name):
 def map_one(q):
     import torch
     torch.set_num_threads(1)
-    name, L = q
-    net, out = nets(name), MAPS / name
+    name, L, fold = q
+    net, out = nets(name, fold), MAPS / name
     for n in L:
         if not (out / f"{n}.npy").exists():
             ha, t = image(n)
-            np.save(out / f"{n}.npy", W.maps(ha, t, M.tilt(t), net).astype(np.float16))
+            np.save(out / f"{n}.npy", W.maps(ha, t, M.tilt(t), net, rule=N.cycle if name in ('before', 'film') else W.leading).astype(np.float16))
 
 
 def maps(name, which="list"):
@@ -293,11 +343,14 @@ def maps(name, which="list"):
     todo = sorted(n for n in todo if not (MAPS / name / f"{n}.npy").exists())
     print(name, which, len(todo), "images", flush=True)
     with ProcessPoolExecutor(4, get_context("spawn")) as p:
-        list(p.map(map_one, [(name, todo[k::40]) for k in range(40) if todo[k::40]]))
+        list(p.map(map_one, [(name, todo[k::40], None) for k in range(40) if todo[k::40]]))
 
 
 def chosen(which):
-    return [d for d in sorted(mains()) if use(d) == "check" and which == "check" or use(d) == "teach" and which == "list" and d in T.listed()]
+    new = set(json.loads((STORE / "fresh.json").read_text()))
+    if which == "fresh":
+        return [d for d in sorted(mains()) if d in new]
+    return [d for d in sorted(mains()) if use(d) == "check" and which == "check" and d not in new or use(d) == "teach" and which == "list" and d in T.listed()]
 
 
 def join_one(day):
@@ -334,6 +387,140 @@ def image_time(n):
     return Y.seen(n) if n.startswith("hm") else dt.datetime.fromisoformat(film_list()[n][0])
 
 
+def folds(name):
+    """Maps of the teaching days of the list, each by the network that was not taught on its stretch"""
+    out = MAPS / name
+    out.mkdir(exist_ok=True, parents=True)
+    todo = {}
+    for d in chosen("list"):
+        for n in [mains()[d][0], *others(d)]:
+            if not (out / f"{n}.npy").exists():
+                todo.setdefault(n, number(d) // 28 % 5)
+    parts = [(name, L[k::12], f) for f in (1, 2, 3, 4) for L in [sorted(n for n in todo if todo[n] == f)] for k in range(12) if L[k::12]]
+    print(name, len(todo), "images", flush=True)
+    with ProcessPoolExecutor(4, get_context("spawn")) as p:
+        list(p.map(map_one, parts))
+
+
+def mean(day, name, hm=HM, fade=FADE):
+    """Main image, time, field, then log odds for plus and strength (gauss) of the main image alone and averaged over both observatories and the days around it"""
+    ha, t, v, o, L = together(day, name)
+    split = lambda p, h: (p[0], 100 * np.exp(np.clip(p[1], -6, 4))) if p.ndim == 3 else (p, h)  # noqa: E731
+    o, s = split(o, M.usual_strength(ha))
+    w = 1. if mains()[day][2] == "kso" else hm
+    O_, S_, W_ = w * o, w * s, np.full_like(o, w)
+    for k, days, _, p, see in L:
+        q = (1. if k == "kso" else hm) * np.exp(-abs(days) / fade)
+        p = split(p, None)
+        O_, W_ = O_ + q * p[0], W_ + q * see
+        S_ = S_ + q * (p[1] * (see > .5) if p[1] is not None else s * see)
+    return ha, t, v, (o, s), (O_ / W_, S_ / W_)
+
+
+def right(o, v, k=1):
+    w = np.abs(v) * (np.abs(v) > 30) * (A.R < M.EDGE) * k
+    return float((w * ((o > 0) == (v > 0))).sum() / max(w.sum(), 1))
+
+
+def areas(s, v):
+    """Active regions within .9 radii (mean strength over about 40 arcsec above 40 G): predicted over measured area, overlap (Dice), overlap when as much area is drawn as measured"""
+    k = A.R < .9
+    m, p = A.G(np.abs(v) * (A.R < .97), 4), A.G(s * (A.R < .97), 4)
+    r, q = (m > 40) & k, (p > 40) & k
+    e = (p >= np.sort(p[k])[-max(int(r.sum()), 1)]) & k
+    dice = lambda a, b: float(2 * (a & b).sum() / max(a.sum() + b.sum(), 1))  # noqa: E731
+    return dict(area=float(r[k].mean()), area_ratio=float(q.sum() / max(r.sum(), 1)), overlap=dice(r, q), overlap_equal=dice(r, e))
+
+
+@cache
+def swapped(day):
+    """True where Kitt Peak's file has plus and minus the wrong way round: its other magnetograms within 5 days, two or more, say the opposite. The network is not asked"""
+    t, r = dt.datetime.fromisoformat(times()[day]), []
+    k, b0 = A.R < .8, M.tilt(t)
+    read_ = lambda d: A.G(np.nan_to_num(np.load(T.STORE / "field" / f"{d}.npy")) * (A.R < .95), 6)  # noqa: E731
+    for d, w in times().items():
+        h = (dt.datetime.fromisoformat(w) - t).total_seconds() / 3600
+        if d != day and abs(h) <= 125 and (T.STORE / "field" / f"{d}.npy").exists():
+            r.append(np.corrcoef(F.back(read_(d), b0, h)[k], read_(day)[k])[0, 1])
+    return len(r) > 1 and float(np.median(r)) < -.5
+
+
+def rate(q):
+    day, name = q
+    ha, t, v, one, all_ = mean(day, name)
+    v = -v if swapped(day) else v
+    reg = A.G(np.abs(v) * (A.R < .97), 4) > 40
+    out = dict(day=day, name=name, main=mains()[day][2], swapped=swapped(day), stretch=number(day) // 28)
+    out |= {f"brightness {k}": x for k, x in areas(M.usual_strength(ha), v).items()}
+    for lab, (o, s) in (("one", one), ("mean", all_)):
+        out |= {f"{lab} right": right(o, v), f"{lab} right in regions": right(o, v, reg), f"{lab} right outside": right(o, v, ~reg)} | {f"{lab} {k}": x for k, x in areas(s, v).items()}
+    return out
+
+
+def tell(which, *names):
+    (STORE / "onto").mkdir(exist_ok=True)
+    D_ = [d for d in chosen(which) if all((MAPS / a / f"{n}.npy").exists() for a in names for n in [mains()[d][0], *others(d)])]
+    with ProcessPoolExecutor(4) as p:
+        list(p.map(join_one, D_))
+        R = list(p.map(rate, [(d, a) for a in names for d in D_], chunksize=2))
+    print(which, len(D_), "days")
+    for lab in [k for k in R[0] if isinstance(R[0][k], float)]:
+        f = np.median if "ratio" in lab else np.mean
+        print(f"{lab:24s}", {a: round(float(f([r[lab] for r in R if r["name"] == a])), 3) for a in names})
+    return R
+
+
+def yesterday(day):
+    """The way of full_disk_teach_film.py on a day kept aside: its network, Mitaka's film alone, its own laying of the field, mean over the days around"""
+    main, other = T.aside()[day]
+    ha, v = np.load(T.file(main)).astype(np.float32)
+    get_map = lambda q: np.load(T.STORE / "maps" / "film" / f"{q['day']}_{q['film']}.npy").astype(np.float32)  # noqa: E731
+    t, v, s = dt.datetime.fromisoformat(main["time"]), F.halves(v), get_map(main)
+    v, w = -v if swapped(day) else v, np.ones_like(s)
+    for q in other:
+        h = (dt.datetime.fromisoformat(q["time"]) - t).total_seconds() / 3600
+        s, w = s + F.back(get_map(q), main["b0"], h), w + F.back(np.ones_like(v), main["b0"], h)
+    return dict(day=day, right=right(s / w, v)) | areas(M.usual_strength(ha), v)
+
+
+def score(name):
+    """Once, on the days kept aside: those never scored before, and those of full_disk_teach_film.py"""
+    (STORE / "onto").mkdir(exist_ok=True)
+    old = [d for d in chosen("check") if d in T.aside()]
+    new = sorted(set(chosen("check") + chosen("fresh")) - set(old))
+    with ProcessPoolExecutor(4) as p:
+        list(p.map(join_one, old + new, chunksize=2))
+        out = list(p.map(rate, [(d, name) for d in old + new], chunksize=2))
+        for r, y in zip(out, p.map(yesterday, old)):
+            r |= {f"yesterday {k}": x for k, x in y.items() if k != "day"}
+    for r in out:
+        r["set"] = "old" if r["day"] in old else "new"
+    tell_score("days never scored before", [r for r in out if r["set"] == "new"])
+    tell_score("the days of full_disk_teach_film.py", [r for r in out if r["set"] == "old"])
+    keys = list(dict.fromkeys(k for r in out for k in r))
+    with TABLE.open("w", newline="") as f:
+        w = csv.DictWriter(f, keys, lineterminator="\n")
+        w.writeheader()
+        w.writerows({k: round(x, 4) if isinstance(x, float) else x for k, x in r.items()} for r in out)
+
+
+def tell_score(lab, R):
+    S = sorted({r["stretch"] for r in R})
+    J = np.random.default_rng(0).integers(0, len(S), (4000, len(S)))
+    by = lambda f: np.array([np.mean([f(r) for r in R if r["stretch"] == s]) for s in S])  # noqa: E731
+    ci = lambda e, g=".3f": f"{e.mean():{g}} [{np.quantile(e[J].mean(1), .025):{g}}, {np.quantile(e[J].mean(1), .975):{g}}]"  # noqa: E731
+    print(f"\n{lab}: {len(R)} days in {len(S)} stretches, main image from Kanzelhoehe on {sum(r['main'] == 'kso' for r in R)}; plus and minus swapped by Kitt Peak on", [r["day"] for r in R if r["swapped"]])
+    for k in ("yesterday right", "one right", "mean right", "mean right in regions", "mean right outside", "yesterday overlap", "brightness overlap", "one overlap", "mean overlap", "mean overlap_equal"):
+        if k in R[0]:
+            print(f"   {k:24s}", ci(by(lambda r: r[k])))
+    print("    median of predicted over measured area: brightness %.2f, network %.2f" % tuple(np.median([r[k] for r in R]) for k in ("brightness area_ratio", "mean area_ratio")))
+    print("    days at .8 or more: %.2f" % np.mean([r["mean right"] >= .8 for r in R]), "stretches %.2f" % (by(lambda r: r["mean right"]) >= .8).mean())
+    for a, b in (("mean right", "one right"), ("mean right", "yesterday right"), ("mean overlap", "brightness overlap"), ("mean overlap", "yesterday overlap")):
+        if b in R[0]:
+            e = by(lambda r: r[a] - r[b])
+            print(f"   {a} minus {b}: {ci(e, '+.3f')}, better in {(e > 0).sum()} of {len(e)}")
+
+
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(get=get, tokyo=tokyo, lay=lay, gather=gather, teach=teach, maps=maps)[sys.argv[1]](*sys.argv[2:])
+    dict(get=get, fresh=fresh, tokyo=tokyo, lay=lay, gather=gather, teach=teach, maps=maps, folds=folds, tell=tell, score=score)[sys.argv[1]](*sys.argv[2:])
