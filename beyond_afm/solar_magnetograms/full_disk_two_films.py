@@ -14,6 +14,9 @@ A network for the sign and the strength of the field (full_disk_strength.py), an
     python beyond_afm/solar_magnetograms/full_disk_two_films.py maps sharp check    (and fresh) maps of the days kept aside, by all four networks
     python beyond_afm/solar_magnetograms/full_disk_two_films.py score sharp         once
 
+On 125 teaching days, each mapped by the network that was not taught on its stretch: full_disk_net.py's network .801 (mean of both films and of the days around), "both" .824, "sharp" .828,
+overlap of active regions .43 (brightness), .68, .69. So "sharp" goes to the last score.
+
 PROTOCOL, written before any of these networks was used on a day kept aside.
 - Kept aside: every fifth stretch of 28 days (ordinal // 28 % 5 == 0), as in full_disk_teach_film.py. All choices (weights HM and FADE, how the field is laid, which networks) were
   made on teaching days, each mapped by the network that was not taught on its stretch.
