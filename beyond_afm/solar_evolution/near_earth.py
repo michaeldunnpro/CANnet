@@ -11,6 +11,7 @@ the Sun means minus. In light plus and minus look the same, so this is one bit t
     python beyond_afm/solar_evolution/near_earth.py ground               Thule and Godhavn, November 2024 to May 2026, and how well they tell what the satellites measured -> data/near_earth_ground.npz
     python beyond_afm/solar_evolution/near_earth.py foretell             how well a magnetogram and our own maps foretell the field near Earth
     python beyond_afm/solar_evolution/near_earth.py choose               weights, on the days for choosing (needs evaluate.py's, history.py's and full_disk_pairs.py's maps in /dev/shm) -> near_earth.json
+    python beyond_afm/solar_evolution/near_earth.py limits test          what a perfect record of the wide field could give at most, and one with days wrong
     python beyond_afm/solar_evolution/near_earth.py test                 once
     python beyond_afm/solar_evolution/near_earth.py film                 once: days of 1974 to 1992 kept aside, with the weights learnt on days since 2010 (needs full_disk_two_films.py maps more check, fresh)
 
@@ -146,7 +147,7 @@ def sample(day, n=4000):
     k = np.flatnonzero((np.abs(v) > 30) & (P.R < .95))
     w = np.minimum(np.abs(v.ravel()[k]), 500)
     k = np.random.default_rng(int(day)).choice(k, min(n, len(k)), replace=False, p=w / w.sum())
-    return T.stretch(day)[0], terms(day).reshape(6, -1)[:, k].T, v.ravel()[k] > 0
+    return T.stretch(day)[0], terms(day).reshape(6, -1)[:, k].T, v.ravel()[k] > 0, k
 
 
 def weights(R, use, leave=None):
@@ -222,6 +223,74 @@ def film():
     for n, q in (("satellites there", [r for r in R if r[2] > 0]), ("no gap at all", [r for r in R if r[2] == 1]), ("all days", R)):
         print(n, end=": ")
         tell(q, {"film, near Earth": "film"})
+
+
+WINDOWS = [(30, 1e3), (30, 40), (15, 15), (8, 8)]  # degrees of longitude by latitude
+WRONG = (0, .09, .2)
+
+
+def ideal(v, t, wide, tall):
+    """The imbalance of plus and minus over a wide window as the magnetogram itself has it"""
+    c, a, la, lo = cells(v, P.tilt(t)), cells(np.abs(v), P.tilt(t)), np.arange(-55, 56, 10.), np.arange(-65, 66, 10.)
+    lat, lon = np.degrees(P.places(P.tilt(t))[:2])
+    gx, gy = np.exp(-(lon[..., None] - lo) ** 2 / 2 / wide**2), np.exp(-(lat[..., None] - la) ** 2 / 2 / tall**2) * np.cos(np.radians(la))
+    f = lambda q: np.einsum("yxi,ij,yxj->yx", gy, q, gx)  # noqa: E731
+    return np.nan_to_num(f(c) / f(a)).astype(np.float32)
+
+
+def compass(t, wrong, rng):
+    """Only away or towards, no strength, and a share of the days wrong"""
+    lon = np.degrees(P.places(P.tilt(t))[1])
+    g, s = np.exp(-(lon[..., None] - PH) ** 2 / 2 / WIDTH**2), np.sign(strip(t)) * rng.choice([1, -1], len(PH), p=[1 - wrong, wrong])
+    return ((g @ s) / g.sum(-1)).astype(np.float32)
+
+
+def _limits(day):
+    import full_disk_pairs as A
+    from scipy import ndimage
+    from scipy.sparse.csgraph import connected_components
+    q = sample(day)
+    if q is None:
+        return None
+    v, t, rng = T.field(day), T.time(day), np.random.default_rng(int(day))
+    more = np.stack([ideal(v, t, *w) for w in WINDOWS] + [compass(t, e, rng) for e in WRONG]).reshape(len(WINDOWS) + len(WRONG), -1)
+    x = np.concatenate([q[1], more[:, q[3]].T], 1)
+    r, seen = np.load(A.OUT / "both_week" / f"{day}.npy")[2:].astype(np.float32) / 20, np.load(Q.OUT / f"one_{day}.npy")[1].astype(np.float32)
+    m = np.tensordot(np.asarray(json.loads(KEEP.read_text())["past"], np.float32), terms(day)[:5], 1)
+    m = A.solve(np.clip(m, -E.SURE, E.SURE), r, seen, 4., 0.)
+    lab, w, flux, _ = A.patches(v)
+    i = np.arange(1, len(flux) + 1)
+    true, own = np.sign(ndimage.sum(v, lab, i)), ndimage.sum(w * m, lab, i) / flux
+    unsure, z = np.abs(own) < np.log(4), np.sign(own)
+    _, c = connected_components((np.abs(np.nan_to_num(A.relation(r, lab, w))) > .7) & unsure[:, None] & unsure[None])
+    before = (flux * (z == true)).sum() / flux.sum()
+    for g in range(c.max() + 1):
+        k = np.flatnonzero(c == g)
+        if len(k) > 1 and 2 * (flux[k] * (z[k] == true[k])).sum() < flux[k].sum():
+            z[k] *= -1
+    return q[0], x, q[2], (S.right(m, v), before, (flux * (z == true)).sum() / flux.sum())
+
+
+def limits(which="choose"):
+    """What a perfect record of the wide field would give (the magnetogram's own imbalance as the hint), what a record with days wrong gives, and what is left if every group of patches that the pairs tie together were
+    the right way round. choose: weights learnt on the days for choosing without the stretch rated; test: on all of them, rated on the test days (nothing is chosen there). Places drawn by strength, without pairs"""
+    with ProcessPoolExecutor(4) as p:
+        C, R = ([r for r in p.map(_limits, H.days(w)) if r] for w in ("choose", which))
+    s = np.array([r[0] for r in R])
+    draws = np.random.default_rng(0).integers(len(set(s)), size=(10000, len(set(s))))
+    m = np.mean([np.mean([r[3] for r in R if r[0] == u], 0) for u in np.unique(s)], 0)
+    print("past two months with pairs: field right %.3f; patches by their field %.3f, were each unsure group the right way round %.3f" % tuple(m), flush=True)
+
+    def right(use):
+        W = {u: weights(C, use, u) for u in set(s)} if which == "choose" else dict.fromkeys(set(s), weights(C, use))
+        return np.array([np.mean([(((r[1][:, use] @ W[u]) > 0) == r[2]).mean() for r in R if r[0] == u]) for u in np.unique(s)])
+    for n in ("week", "past"):
+        base = right(VERSIONS[n])
+        print(f"{n} {base.mean():.4f}")
+        for i, x in enumerate(["satellites"] + [f"perfect over {a:.0f} by {b:.0f} degrees" for a, b in WINDOWS] + [f"compass, {e:.0%} of days wrong" for e in WRONG]):
+            d = right((*VERSIONS[n], 5 + i)) - base
+            lo, hi = np.percentile(d[draws].mean(1), [2.5, 97.5])
+            print(f"    {x:32} {d.mean():+.4f} [{lo:+.4f}, {hi:+.4f}], better in {(d > 0).sum()} of {len(d)}", flush=True)
 
 
 def cells(v, b0):
@@ -322,4 +391,4 @@ def ground():
 
 
 if __name__ == "__main__":
-    dict(get=get, ground=ground, foretell=foretell, choose=choose, test=test, film=film)[sys.argv[1]](*sys.argv[2:])
+    dict(get=get, ground=ground, foretell=foretell, choose=choose, limits=limits, test=test, film=film)[sys.argv[1]](*sys.argv[2:])
