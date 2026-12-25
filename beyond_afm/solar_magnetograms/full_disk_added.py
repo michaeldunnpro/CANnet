@@ -19,6 +19,8 @@ How it is judged, written down on 25 December 2026 before any of these networks 
 
 - Four kinds of networks, two of each, all taught on from the ones in use (full_disk_today_net/film_s0, s1) by the same 2,000 steps on the same days, none in the stretches kept aside:
   plain (H-alpha only, so that further teaching alone is not taken for a gain), light (calcium and white light as well), older (a magnetogram 1 to 10 days old as well), both.
+  Added when light had been scored on the days for choosing, before any score on the test days: even, as light but with the contrast of the calcium images, which changed with camera and
+  filter, brought to one scale (light draws regions 1.2 to 1.5 times too large in 2013 to 2017).
   In teaching each addition is left out at random, so that one network also serves days without it.
 - Choices (which addition is used, one image or the mean of the images within 3 days, how sure is turned into a chance) are made on the 12 stretches for choosing only.
 - Then each question is asked once on the 24 test stretches. First of all on their fresh days, whose magnetograms were fetched for this and never looked at; then on all their test days,
@@ -63,7 +65,7 @@ import full_disk_two_films as Q
 
 KSO, KINDS = "https://cesar.kso.ac.at", ("calcium", "white")
 NETS = D.X.DATA / "full_disk_added_net"
-WIDE = dict(plain=0, light=4, older=4, both=8)
+WIDE = dict(plain=0, light=4, even=4, older=4, both=8)
 OLDEST, NONE = 10, -32768  # days; marks places that an older magnetogram did not see
 FRESH, BEFORE = 4, 110  # fresh days per stretch; teaching days that get a magnetogram of 1 or 2 days before
 
@@ -190,16 +192,24 @@ def pictures():
     f.write_text(json.dumps(log, indent=0))
 
 
-def light(day):
+def even(a):
+    """Factor that brings a calcium image to the usual contrast: the scatter of the quiet network round its neighbourhood is a third as large in 2011 and 2012 as in 2014, and the calcium
+    brightness of 100 G with it (as measured on the teaching days)"""
+    b = a[0] - A.G(a[0], 6)
+    lo, hi = np.percentile(b[A.R < .7], (16, 84))
+    return float(np.clip(.054 / max(hi - lo, 1e-3), .5, 4)) if a[0].max() > 0 else 1.
+
+
+def light(day, factor=None):
     """Four inputs, a value per two pixels: calcium, white light, and where each is there"""
     f = K.STORE / f"c_{day}.npz"
     a = np.load(f)["a"].astype(np.float32) / 100 if f.exists() else np.zeros((2, 410, 410), np.float32)
-    return light_inputs(a)
+    return light_inputs(a, factor(a) if factor else 1)
 
 
-def light_inputs(a):
+def light_inputs(a, f=1):
     on = a > 0
-    return np.stack([np.clip((a[0] - 1) * 3, -3, 3) * on[0], np.clip((a[1] - 1) * 8, -4, 2) * on[1], on[0], on[1]]).astype(np.float32)
+    return np.stack([np.clip((a[0] - 1) * 3 * f, -3, 3) * on[0], np.clip((a[1] - 1) * 8, -4, 2) * on[1], on[0], on[1]]).astype(np.float32)
 
 
 def ages(day):
@@ -245,7 +255,8 @@ def gather(what):
 class Tiles(W.Tiles):
     def __init__(self, name):
         super().__init__(lambda d: True, more="_today")
-        self.light = np.load(f"{W.SET}/light_today.npy", mmap_mode="r") if name in ("light", "both") else None
+        self.light = np.load(f"{W.SET}/light_today.npy", mmap_mode="r") if name in ("light", "even", "both") else None
+        self.even = [even(a.astype(np.float32) / 100) for a in self.light] if name == "even" else None
         self.older = np.load(f"{W.SET}/older_today.npy", mmap_mode="r") if name in ("older", "both") else None
         self.pairs = {}
         if self.older is not None:
@@ -256,7 +267,7 @@ class Tiles(W.Tiles):
         out = []
         if self.light is not None:
             a = self.light[k].astype(np.float32) / 100 * (rng.random(2) > .15)[:, None, None]
-            q = light_inputs(a)
+            q = light_inputs(a, self.even[k] if self.even else 1)
             q[0] *= rng.uniform(.8, 1.25)
             out += [cut(x) for x in q]
         if self.older is not None:
@@ -301,8 +312,8 @@ def map_some(q):
     net = [W.load((K.NETS if name == "film" else NETS) / f"{name}_s{k}.pt") for k in (0, 1)]
     for n, e in L:
         t, E = K.time(n), []
-        if name in ("light", "both"):
-            E.append(light(n))
+        if name in ("light", "even", "both"):
+            E.append(light(n, even if name == "even" else None))
         if name in ("older", "both"):
             E.append(older_inputs(carried(n, e), Q.number(n) - Q.number(e)))
         o = W.maps(K.read(n), t, M.tilt(t), net, extra=np.concatenate(E) if E else None, signed={"older": (0,), "both": (4,)}.get(name, ()))
@@ -318,7 +329,7 @@ def maps(which, *names):
             L = {(n, e) for d in scored(which) for c, e, _ in youngest(d) for n in (near_by(d) if around and c == (2, 3) else [d]) if 1 <= Q.number(n) - Q.number(e) <= OLDEST}
         else:
             L = {(n, None) for d in scored(which) for n in near_by(d)}
-        if name in ("light", "both"):
+        if name in ("light", "even", "both"):
             print(sum(not (K.STORE / f"c_{n}.npz").exists() for n in {n for n, _ in L}), "images without other light")
         L = sorted((n, e) for n, e in L if not (K.MAPS / name / (f"{n}_{e}.npy" if e else f"{n}.npy")).exists())
         t0 = dt.datetime.now()
