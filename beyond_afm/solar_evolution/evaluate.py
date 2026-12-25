@@ -15,10 +15,14 @@ The rules, written down on 25 December 2026 before the taught model existed and 
   physics    evolve.add: signs remembered for days, strengths for a day
   model      physics corrected by learn.py's network (two of them, averaged)
   each for a week AROUND the day (3 days before to 3 after), for the week BEFORE it (6 days before to the day: what can be known on the day itself), and AHEAD: only maps that are 1, 2 or 3 days old or
-  older, against the newest of them simply turned to the day (turned).
+  older, against the newest of them simply turned to the day (turned). GAP: as around, but without the day's own map, as on the quarter of all days on which the observatory has no image.
 - Scores: share of the field above 30 G within .95 radii with the right plus or minus; overlap (Dice) of active regions within .9 radii. Days with regions (area above .2 % of the disk). Means over
   the days of a stretch, then over stretches; differences paired, 95 % intervals from drawing stretches anew.
-- The questions, in this order: 1. model against simple, around. 2. model against one, before. 3. model against turned, 1 day ahead. The rest is description.
+- The questions, in this order: 1. model against simple, around. 2. model against one, before. 3. model against turned, 1 day ahead. The rest is description: gap, 2 and 3 days
+  ahead, places called 80 % sure or more (sure: their share of the field; sure_right: how much of it is right), growth of regions (growth.py).
+- CHOSEN on 127 days in 12 stretches, before any test day was scored: memories of 4 days for the sign and 1 day for the strength; rotation (physics.py); no spreading, no line through the last
+  strengths; strength counted as much as the sign when learn.py teaches (share 1, seeds 0 and 1; share .25 learnt less). There, around the day: share right one .802, simple .822, physics .822, model .823;
+  overlap .794, .793, .811, .813. So little is expected of the taught part.
 """
 import json
 import sys
@@ -32,7 +36,7 @@ import maps as E
 import score as S
 import truth as T
 
-WINDOWS = {"around": (3, 3, 0), "before": (6, 0, 0), "ahead 1": (6, 0, 1), "ahead 2": (6, 0, 2), "ahead 3": (6, 0, 3)}
+WINDOWS = {"around": (3, 3, 0), "before": (6, 0, 0), "ahead 1": (6, 0, 1), "ahead 2": (6, 0, 2), "ahead 3": (6, 0, 3), "gap": (3, 3, 1)}
 
 
 OUT, KEPT = Path("/dev/shm/evolution_out"), ("one", "simple", "physics", "model")
@@ -50,15 +54,14 @@ def one(q):
     t = T.time(day)
     for name in windows:
         before, after, lead = WINDOWS[name]
-        skip = [n for n, x in E.around(t, before, after).items() if x > -lead + .5] if lead else ()
+        skip = [n for n, x in E.around(t, before + lead, after).items() if (abs(x) < lead - .5 if after else x > -lead + .5)] if lead else ()
         w = V.week(t, before + lead, after, skip)
         if not lead and not w[3][0].any() or len(w[0]) < 2:
             continue
-        first = [a[:2] if lead else a[:1] for a in w]
+        first = [a[:2] if lead else a[:1] for a in w]  # with no map of its own the day comes first, empty, then the nearest map
         R = {"turned" if lead else "one": V.add(*first), "simple": V.simple(*w), "physics": V.add(*w)}
         if nets:
             R["model"] = L.answer(nets, *w)
-            R["model, one map"] = L.answer(nets, *first)
         for n, (o, s) in R.items():
             if name == "around" and n in KEPT:
                 np.save(OUT / f"{n}_{day}.npy", np.stack([o, s]).astype(np.float16))  # for growth.py
@@ -90,7 +93,7 @@ def gain(a, b):
 def tell(R):
     for w in dict.fromkeys(r["window"] for r in R):
         q = [r for r in R if r["window"] == w]
-        K = {k: table(R, w, k) for k in ("right", "regions", "outside", "overlap", "ratio", "strength", "field")}
+        K = {k: table(R, w, k) for k in ("right", "regions", "outside", "sure", "sure_right", "overlap", "ratio", "strength", "field")}
         print(f"\n{w}: {len({r['day'] for r in q})} days, {len({r['stretch'] for r in q})} stretches, {np.mean([r['maps'] for r in q]):.1f} maps each")
         for n in K["right"]:
             print(f"  {n:15}", "  ".join(f"{k} {K[k][n].mean():.3f}" for k in K))
@@ -103,15 +106,17 @@ def tell(R):
 def main(which, *what):
     import learn as L
     nets = sorted(L.NETS.glob("s*.pt")) if "physics" not in what else []
-    fresh = json.loads((E.HERE / "fresh.json").read_text())  # days whose magnetogram had never been looked at before 25 December 2026, 17 h
+    fresh = json.loads(Path(__file__).with_name("fresh.json").read_text())  # days whose magnetogram had never been looked at before 25 December 2026, 17 h
     if which == "test":
-        A = scored("test", nets=nets)
-        F = [r for r in A if r["day"] in fresh]
-        print("FRESH DAYS"), tell(F), print("\n\nALL TEST DAYS"), tell(A)
         import csv
+        days = {r for r in fresh if kind(r) == "test"}
+        F = scored("test", nets=nets, fresh=days)
+        print("FRESH DAYS"), tell(F)
+        U = scored("test", ("around", "before"), nets, fresh={d for d in T.measured() if d not in days})
+        print("\n\nTEST DAYS USED BEFORE FOR OTHER QUESTIONS"), tell(U)
         with open(Path(__file__).with_name("scores.csv"), "w", newline="") as f:
-            c = csv.DictWriter(f, ["fresh", *A[0]])
-            c.writeheader(), c.writerows(dict(fresh=int(r["day"] in fresh), **r) for r in A)
+            c = csv.DictWriter(f, ["fresh", *F[0]])
+            c.writeheader(), c.writerows(dict(fresh=int(r["day"] in days), **r) for r in F + U)
     else:
         tell(scored("choose", {k: WINDOWS[k] for k in WINDOWS if k in what} or WINDOWS, nets))
 

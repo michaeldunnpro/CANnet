@@ -26,5 +26,7 @@ def scores(o, s, v):
     a, k = areas(s, v), P.R < .9
     f = lambda x: ndimage.gaussian_filter(np.clip(x, -500, 500), 1.5)[k]  # noqa: E731
     reg = ndimage.maximum_filter(blur(v) > 40, 9)
-    return dict(right=right(o, v), regions=right(o, v, reg), outside=right(o, v, ~reg), overlap=a["overlap"], ratio=a["ratio"], area=a["area"],
+    w = np.abs(v) * (np.abs(v) > 30) * (P.R < .95)
+    sure = np.abs(o) > np.log(4)
+    return dict(right=right(o, v), sure=float((w * sure).sum() / max(w.sum(), 1)), sure_right=right(o, v, sure), regions=right(o, v, reg), outside=right(o, v, ~reg), overlap=a["overlap"], ratio=a["ratio"], area=a["area"],
                 strength=float(np.corrcoef(f(np.abs(v)), f(s))[0, 1]), field=float(np.corrcoef(f(v), f(np.sign(o) * s))[0, 1]))
