@@ -12,7 +12,7 @@ The rules, written down on 25 December 2026 before the taught model existed and 
 - What is compared, always for the same days:
   one        the identification network's map of the day, one image
   simple     mean of the maps within 3 days, as used until now
-  physics    evolve.add: signs remembered for a week, strengths for a day
+  physics    evolve.add: signs remembered for days, strengths for a day
   model      physics corrected by learn.py's network (two of them, averaged)
   each for a week AROUND the day (3 days before to 3 after), for the week BEFORE it (6 days before to the day: what can be known on the day itself), and AHEAD: only maps that are 1, 2 or 3 days old or
   older, against the newest of them simply turned to the day (turned).
@@ -33,6 +33,9 @@ import score as S
 import truth as T
 
 WINDOWS = {"around": (3, 3, 0), "before": (6, 0, 0), "ahead 1": (6, 0, 1), "ahead 2": (6, 0, 2), "ahead 3": (6, 0, 3)}
+
+
+OUT, KEPT = Path("/dev/shm/evolution_out"), ("one", "simple", "physics", "model")
 
 
 def kind(day):
@@ -57,12 +60,15 @@ def one(q):
             R["model"] = L.answer(nets, *w)
             R["model, one map"] = L.answer(nets, *first)
         for n, (o, s) in R.items():
+            if name == "around" and n in KEPT:
+                np.save(OUT / f"{n}_{day}.npy", np.stack([o, s]).astype(np.float16))  # for growth.py
             out.append(dict(day=day, stretch=T.stretch(day)[0], window=name, what=n, maps=len(w[0]) - bool(lead), **{k: round(x, 4) for k, x in S.scores(o, s, v).items()}))
     return out
 
 
 def scored(which, windows=WINDOWS, nets=(), cpus=4, fresh=None):
     L = [d for d in T.measured() if kind(d) == which and d in E.days() and (fresh is None or d in fresh)]
+    OUT.mkdir(exist_ok=True)
     with ProcessPoolExecutor(int(cpus)) as p:
         return [r for q in p.map(one, [(d, tuple(windows), tuple(map(str, nets))) for d in L]) for r in q if r["area"] > .002]
 

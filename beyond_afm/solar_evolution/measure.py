@@ -42,7 +42,8 @@ def pair(q):
         k = (lat >= lo) & (lat < hi) & on & (np.abs(P.X) < .6)
         c = np.array([[(np.roll(g, (i, j), (0, 1)) * f)[k].sum() for j in range(-6, 7)] for i in range(-3, 4)])
         i, j = np.unravel_index(c.argmax(), c.shape)
-        left.append((i - 3, j - 6) if 0 < i < 6 and 0 < j < 12 else (np.nan, np.nan))
+        top = lambda a, b, c: (a - c) / 2 / (a - 2 * b + c)  # noqa: E731
+        left.append((i - 3 + top(*c[i - 1:i + 2, j]), j - 6 + top(*c[i, j - 1:j + 2])) if 0 < i < 6 and 0 < j < 12 else (np.nan, np.nan))
     strength = [np.abs(ndimage.gaussian_filter(np.abs(x), 3))[on].mean() for x in (u, v)]
     return n, same, r, left, strength
 
@@ -65,7 +66,7 @@ def main():
         d = (s * P.KM) ** 2 / 2 / n / 86400
         flip = -np.log(2 * same.max() - 1) / 2 / n
         D.append((n, d, len(q))), F.append((n, float(flip), len(q)))
-        print(n, len(q), f"| {s:.1f} {d:.0f} | {same[0]:.3f} {same[2]:.3f} {same[4]:.3f} {same.max():.3f} (width {WIDTHS[same.argmax()]}), a day {flip:.4f} | r {r.max():.2f} |", np.nanmedian([x[3] for x in q], 0).round(1).tolist())
+        print(n, len(q), f"| {s:.1f} {d:.0f} | {same[0]:.3f} {same[2]:.3f} {same[4]:.3f} {same.max():.3f} (width {WIDTHS[same.argmax()]}), a day {flip:.4f} | r {r.max():.2f} |", np.nanmedian([x[3] for x in q], 0).round(2).tolist())
         out[n] = dict(pairs=len(q), width=s, same=[round(float(x), 4) for x in same])
     Path(__file__).with_name("constants.json").write_text(json.dumps(dict(lags=out, D=D, flip=F), indent=0))
 

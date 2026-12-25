@@ -1,7 +1,7 @@
 """The second model: a week of estimated maps, one per day, in; the field at one moment out. Knows the maps (maps.py) and the physics (physics.py), no image and no network that reads images.
 
 1. `week`: every map of the week is carried to the moment asked for: rotation, flow to the poles, tilt of the axis; strengths as upright field.
-2. `add`, the physics alone: what lasts and what does not. Plus stays plus, so the sign is the mean over the whole week (memory 8 days), places in better view counting more. Regions grow and decay
+2. `add`, the physics alone: what lasts and what does not. Plus stays plus, so the sign is the mean over the whole week (memory 4 days), places in better view counting more. Regions grow and decay
    within days, so the strength is that of the last day or two (memory 1 day).
 3. learn.py: a small network that starts from 2 and corrects it.
 
@@ -16,7 +16,7 @@ from scipy import ndimage
 import maps as E
 import physics as P
 
-SIGN, STRENGTH, VIEW = 8., 1., 2.  # days, days, power of the cosine
+SIGN, STRENGTH, VIEW = 4., 1., 2.  # days, days, power of the cosine
 LEAST = .15  # a map that goes less well than this with the nearest one shows another Sun: a spoilt image
 ALL = np.s_[:, :]
 
@@ -52,7 +52,7 @@ def add(d, O, S, U, t=ALL):
     """The physics alone: log odds for plus and strength along the line of sight (gauss) at the moment; t: only a part of the map"""
     far = np.abs(d)[:, None, None]
     near = np.where(U > 0, far, 99).min(0)  # the nearest day on which the place was in view
-    w, k = np.exp(-(far - near) / SIGN) * U**VIEW, np.exp(-(far - near) / STRENGTH) * U
+    w, k = (np.exp(-np.maximum(far - near, 0) / m) * U**p for m, p in ((SIGN, VIEW), (STRENGTH, 1)))
     return (w * O).sum(0) / (w.sum(0) + 1e-9), (k * S).sum(0) / (k.sum(0) + 1e-9) * P.upright(np.sqrt(np.maximum(1 - P.R[t] ** 2, 0)))
 
 

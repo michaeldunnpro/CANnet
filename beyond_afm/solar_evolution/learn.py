@@ -47,18 +47,19 @@ class Follow(nn.Module):
 
     def forward(self, x, seen, base):
         """x: batch, days, 5 (odds, log strength, cosine of view, days later, days away), rows, columns, the day itself first; seen: batch, days, rows, columns; base: the physics' answer"""
+        p = nn.functional.avg_pool2d  # all layers at half the maps' resolution: what is corrected is smooth, the fine grain is that of the physics' answer
+        x, seen, b0 = p(x.flatten(0, 1), 2).unflatten(0, x.shape[:2]), p(seen, 2), p(base, 2)
         B, N, _, H, L = x.shape
         f = self.day(x.flatten(0, 1))
-        w = torch.softmax(self.weigh(f).view(B, N, self.h, H, L) - 1e4 * (1 - seen[:, :, None]), 1)
+        w = torch.softmax(self.weigh(f).view(B, N, self.h, H, L) - 1e3 * (1 - seen[:, :, None]), 1)
         f = f.view(B, N, self.c, H, L)
         q = (f.view(B, N, self.h, self.c // self.h, H, L) * w[:, :, :, None]).sum(1).flatten(1, 2)
         e = torch.einsum("bnhij,bncij->bhcij", w, x[:, :, :2]).flatten(1, 2)
-        a = self.a(torch.cat([q, e, f[:, 0], base, x[:, 0, 2:3]], 1))
-        p = nn.functional.avg_pool2d
+        a = self.a(torch.cat([q, e, f[:, 0], b0, x[:, 0, 2:3]], 1))
         b = self.b(p(a, 2))
         m = self.m(p(b, 2))
         up = lambda z: nn.functional.interpolate(z, scale_factor=2, mode="bilinear", align_corners=False)  # noqa: E731
-        return base + self.out(self.v(torch.cat([up(self.u(torch.cat([up(m), b], 1))), a], 1)))
+        return base + up(self.out(self.v(torch.cat([up(self.u(torch.cat([up(m), b], 1))), a], 1))))
 
 
 def inputs(d, O, S, U):
@@ -160,7 +161,7 @@ def answer(nets, d, O, S, U):
     """Log odds for plus and strength along the line of sight (gauss) at the moment of evolve.week"""
     o, s = V.add(d, O, S, U)
     b = np.stack([o, np.log(np.maximum(s, .3) / 100)]).astype(np.float32)
-    n = (410 + 7) // 8 * 8
+    n = 416  # a multiple of 8
     pad = lambda a: torch.from_numpy(np.pad(a, [(0, 0)] * (a.ndim - 2) + [(0, n - 410)] * 2))[None]  # noqa: E731
     with torch.no_grad():
         q = torch.stack([m(pad(inputs(d, O, S, U)), pad((U > 0).astype(np.float32)), pad(b))[0, :, :410, :410] for m in nets]).mean(0).numpy()
