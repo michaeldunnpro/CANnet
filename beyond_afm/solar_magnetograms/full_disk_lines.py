@@ -1,7 +1,7 @@
 """The lines between plus and minus, where filaments form and many flares start: drawn from H-alpha alone, against SDO's. They do not depend on which side is plus, so the pairs of full_disk_pairs.py may show better here.
 
     python beyond_afm/solar_magnetograms/full_disk_lines.py choose        settings, on the days for choosing (needs the maps of full_disk_pairs.py: maps, mean)
-    python beyond_afm/solar_magnetograms/full_disk_lines.py test          once
+    python beyond_afm/solar_magnetograms/full_disk_lines.py test NAME LIMIT CROSSING LIMIT_OF_TODAY       once
 
 PROTOCOL, written on 25 December 2026 before any line was scored.
 - Measured line: SDO's field, blurred by 7,000 km (sigma 2 pixels), changes sign, with more than 20 G on both sides within 10,000 km (3 pixels). Within .9 radii. Strong line: more than 100 G on both sides.
@@ -12,6 +12,7 @@ PROTOCOL, written on 25 December 2026 before any line was scored.
   are added up first, then the mean over stretches; 95 % interval of the difference to "today" from drawing stretches anew. By chance: the drawn lines of the day laid over the measured ones of another day.
 - CHOSEN on 127 days in 12 stretches (limits 6 to 110 G, crossing 0 to .85): today's map, 30 G on both sides, and at least .65 "opposite" across the line by the pairs: F .755 (found .766, true .748), against
   today's own best (45 G, no pairs) .700. The solved maps are close behind (.751). So the pairs serve to strike out lines that are not there. To the test: test today 30 .65 45
+- TEST, once, 258 days in 24 stretches: F .778 against .732 (+.046 [+.035, +.056]), found .772 against .730, true .787 against .738; strong lines .939 against .946 (-.006 [-.011, -.002]); by chance .029.
 - The setting with the best F on the days for choosing goes to the test days, once, against "today" with its own best limit. The pairs are taken for lines if the interval lies above 0.
 """
 import sys

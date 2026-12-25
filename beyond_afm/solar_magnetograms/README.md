@@ -904,3 +904,18 @@ on the same links, would lift 21 of the days for choosing from .863 to only .886
 
 So: use the relations where only the dividing lines between plus and minus matter. For the sign they add a third of a point. More detail in the light (H-alpha wings, a whole line profile) would mostly sharpen
 relations too, which are no longer what is missing; that is an expectation, not a test.
+
+### The lines between plus and minus (`full_disk_lines.py`): 77 % found, 94 % of the strong ones
+
+Filaments lie on the lines where the field changes from plus to minus, and many flares start there. Such a line does not depend on which side is plus, so here the pairs help. Rules were committed before any line was scored;
+the setting was chosen on 127 days (12 stretches) and went to the 258 test days (24 stretches) once. Measured: SDO's field blurred by 7,000 km changes sign with more than 20 G on both sides (strong lines: 100 G). A line
+counts as found, or as true, if the other one runs within 10,000 km.
+
+| 258 test days | measured line found | drawn line true | F | strong lines found |
+|---|---|---|---|---|
+| today's map alone, its own best limit (45 G on both sides) | .730 | .738 | .732 | .946 |
+| the same map, 30 G, and the pairs say at least .65 "opposite" across the line | .772 | .787 | **.778** (+.046 [+.035, +.056]) | .939 (-.006 [-.011, -.002]) |
+| the lines of another day, by chance | | | .029 | |
+
+(127 days for choosing: .700 -> .755, one image alone .630.) The pairs strike out lines that are not there, so weaker lines can be let in. A typical day: `lines.png` in the project folder.
+Use: `full_disk_pairs.py maps` and `mean` for a day, then `line(sign times strength, 30) & (across(pairs) >= .65)`.
