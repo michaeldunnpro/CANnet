@@ -3,8 +3,10 @@
 Maps are 410 x 410, solar north up, west right, a value per 1/200 solar radius (3,480 km), centre of the disk between the four middle pixels. b0 is the tilt of the Sun's north pole towards
 us in degrees. Field strength is what a magnetograph sees, the part along the line of sight, in gauss.
 
-- Rotation: each latitude turns at its own rate, as small magnetic features do (Lamb 2017, arXiv 1701.02723): 14.296 - 1.847 sin2 - 2.615 sin4 degrees a day, less the .9856 of the Earth's own way.
-- Flow to the poles: 16.7 m/s at 45 degrees, nothing at the equator and the poles (same paper).
+- Rotation: each latitude turns at its own rate, 14.42 - 2.00 sin2 - 2.09 sin4 degrees a day, less the .9856 of the Earth's own way. That is close to what small magnetic features do (Lamb 2017, arXiv
+  1701.02723: 14.30 - 1.85 sin2 - 2.62 sin4), a shade faster, as regions are. On SDO's magnetograms it leaves less than a pixel after 6 days (measure.py); of four sets tried on the days for choosing
+  it was the best by a hair.
+- Flow to the poles: 11 m/s at 45 degrees, nothing at the equator and the poles (Lamb: 16.7).
 - Spreading: convection cells push field about at random, as if it diffused (D, km2/s; 250 is the standard value of flux transport models, Yeates and others 2023): after some days a map says less about where exactly field is.
 - Viewing angle: field stands nearly upright, so of the same field less points at us near the edge of the disk. Strengths are compared as upright field.
 - Sign: plus stays plus. A place changes its sign only when other field moves in or comes up: a chance per day (FLIP), measured on pairs of real magnetograms (measure.py).
@@ -17,7 +19,7 @@ from scipy import ndimage
 SIZE, STEP, KM = 410, 1 / 200, 696_000 / 200
 Y, X = (np.mgrid[:SIZE, :SIZE] - SIZE / 2 + .5) * STEP
 R = np.hypot(X, Y)
-ROTATION, FLOW = (14.296, -1.847, -2.615), 16.7
+ROTATION, FLOW = (14.42, -2.00, -2.09), 11.
 LEAST = .3  # nearer to the edge than this cosine, strengths are not blown up further
 
 

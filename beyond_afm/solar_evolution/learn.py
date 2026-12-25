@@ -127,7 +127,8 @@ def batch(L):
     return [torch.from_numpy(np.ascontiguousarray(np.stack(a))) for a in ([fill(q[0]) for q in L], [fill(q[1]) for q in L], [q[2] for q in L], [q[3] for q in L])]
 
 
-def teach(seed, steps=3000, size=12):
+def teach(seed, steps=2000, share=1., size=12):
+    """share: weight of the strength beside the sign"""
     torch.set_num_threads(1), torch.manual_seed(int(seed))
     rng, net, steps = np.random.default_rng(int(seed)), Follow(), int(steps)
     Z = [unpack(p.stem) for p in sorted(Path(PACK).glob("*.npz"))]
@@ -143,7 +144,7 @@ def teach(seed, steps=3000, size=12):
         with torch.autocast("cpu", dtype=torch.bfloat16):
             p = net(x, seen, base)
         (a, s), (a0, s0) = loss(p.float(), y, x[:, 0, 2] * 0 + 1), loss(base, y, x[:, 0, 2] * 0 + 1)
-        opt.zero_grad(), (a + .25 * s).backward(), nn.utils.clip_grad_norm_(net.parameters(), 1), opt.step(), sch.step()
+        opt.zero_grad(), (a + float(share) * s).backward(), nn.utils.clip_grad_norm_(net.parameters(), 1), opt.step(), sch.step()
         H.append([u.item() for u in (a, a0, s, s0)])
         if (b + 1) % 100 == 0:
             print(seed, b + 1, "sign %.3f (physics %.3f) strength %.3f (%.3f)" % tuple(np.mean(H[-100:], 0)), f"{time.time() - t0:.0f} s", flush=True)
