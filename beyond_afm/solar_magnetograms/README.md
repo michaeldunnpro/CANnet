@@ -814,3 +814,27 @@ neighbours: 26 July 1974, 28 April 1975, 2 August 1978, 30 July 1980, 1 and 2 Ju
 first two contradict less strongly, and the third agrees weakly with the magnetograms 4 and 5 days later. This is what the comparison shows; the observatory was not asked.
 
 Weights: `data/full_disk_two_films/fold1_more_s0.pt` to `fold4`; scores of every day: `full_disk_two_films_more.csv`. Credits as above.
+
+### How strong the field is, on today's images as well (`full_disk_today.py`): region areas right for 80 % instead of 67 %
+
+The networks taught on film answer the strength too; for today's camera the strength was still read off the brightness. Two versions were taught on with 460 days of November 2010 to 2026 (Kanzelhoehe's
+image of the day against SDO/HMI at the same time, 3,000 steps, two networks each): "disk" goes on from `full_disk_net.py`'s networks, "film" from those taught on film. Rules committed first; "film"
+was chosen on 43 days in 12 stretches, then scored once on 90 days in the 24 other stretches kept aside, 14 days or more from any day taught. Both columns: mean over the images up to 3 days either side.
+
+| 90 test days, 24 stretches | before (`full_disk_net.py`, brightness) | **"film", taught on here** | difference |
+|---|---|---|---|
+| overlap of active regions | .673 [.639, .705] | **.803 [.777, .827]** | +.130 [+.110, +.150], better in 23 of 24 |
+| predicted / measured area | .80 | .99 | |
+| strength against the measured one, r | .676 | .881 | +.205 [+.180, +.228] |
+| field with the right sign | .836 [.818, .854] | **.848 [.829, .866]** | +.012 [+.008, +.016], better in 21 of 24 |
+| ... in regions / outside | .918 / .748 | .925 / .768 | +.006 / +.021 |
+| one image alone: sign, overlap | .826, .642 | .837, .793 | +.011, +.152 |
+
+- By the rule set beforehand both answers are adopted for images since November 2010: `full_disk_today.py sun YYYYMMDD` makes the map of a day from the images alone. `full_disk_net.py` and its weights are left as they were.
+- Going on from the film networks was better than from the modern ones (.815 / .792 against .810 / .777 for sign and overlap on the days for choosing), so the film years taught something that holds today.
+  As they are, without modern days, the film networks draw half the area (their scale is Kitt Peak's), with as much area drawn as measured they overlap by .80.
+- The days had been used before to score the older network's sign, never the strength. Not checked: images of 2000 to 2010, other telescopes, and 2018 to 2020, when there was hardly a sunspot.
+- Weakest days: sign 23 March 2017 (.66), 27 February 2014 and 22 March 2022 (.68); overlap 30 April 2015 (.53).
+
+Weights: `data/full_disk_today_net/film_s0.pt`, `film_s1.pt` (and `disk_*`); scores of every day: `full_disk_today.csv`. H-alpha: Kanzelhoehe Observatory, University of Graz, Austria. Field: courtesy of
+NASA/SDO and the HMI science team.

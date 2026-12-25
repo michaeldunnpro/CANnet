@@ -7,7 +7,8 @@
     python beyond_afm/solar_magnetograms/full_disk_today.py maps choose             maps of the days for choosing, all networks
     python beyond_afm/solar_magnetograms/full_disk_today.py tell choose             choices are made here
     python beyond_afm/solar_magnetograms/full_disk_today.py maps test
-    python beyond_afm/solar_magnetograms/full_disk_today.py tell test               once
+    python beyond_afm/solar_magnetograms/full_disk_today.py tell test now film      once
+    python beyond_afm/solar_magnetograms/full_disk_today.py sun YYYYMMDD            any day since November 2010 -> its map from the images up to 3 days before and after, no magnetogram needed
 
 CHOSEN on 43 days in 12 stretches: "film" (sum of the two main scores 1.607; "now+film" 1.605, "disk" 1.587, "now" 1.434, "old film" 1.399). It goes to the last score: tell test now film.
 
@@ -274,8 +275,26 @@ def tell(use, *names):
             w.writerows({k: round(x, 4) if isinstance(x, float) else x for k, x in r.items()} for r in R)
 
 
+def sun(day):
+    """A day's map by the new networks: field in gauss (plus and minus), log odds and strength, 410 x 410, north up, west right -> STORE/sun_DAY.npz"""
+    STORE.mkdir(exist_ok=True)
+    y = dt.datetime.strptime(day, "%Y%m%d")
+    if day not in images():
+        (STORE / "images.json").write_text(json.dumps(images() | {f"{d:%Y%m%d}": (str(t), u) for d, (t, u) in D.synoptic(y.year).items()}))
+        images.cache_clear()
+    L = [n for n in around(day) if (STORE / f"h_{n}.npy").exists() or picture(Q.once(images()[n][1]), n) is None]
+    if day not in L:
+        raise SystemExit(f"{day}: no image")
+    (MAPS / "film").mkdir(exist_ok=True, parents=True)
+    map_one(("film", [n for n in L if not (MAPS / "film" / f"{n}.npy").exists()]))
+    near = matches(day)
+    o, s = mean(day, "film", near)[1]
+    np.savez_compressed(STORE / f"sun_{day}.npz", field=(s * np.tanh(o / 2)).astype(np.float32), odds=o.astype(np.float32), strength=s.astype(np.float32), ha=M.halves(read(day)), time=str(time(day)))
+    print(STORE / f"sun_{day}.npz", "from", 1 + sum(x >= Q.LEAST for x in near.values()), "images")
+
+
 def main(a):
-    dict(get=get, gather=gather, teach=teach, maps=maps, tell=tell)[a[0]](*a[1:])
+    dict(get=get, gather=gather, teach=teach, maps=maps, tell=tell, sun=sun)[a[0]](*a[1:])
 
 
 if __name__ == "__main__":

@@ -20,4 +20,5 @@ fetched by program, although the `robots.txt` of these sites asks programs to st
 time, only what is needed, no second try after a refusal, folders that answer 403 stay closed, hidden links on list pages are never followed. `closed_sites.py` says once per run what a
 site asks. For a few hours on that day the scripts stopped before these sites instead; the first 164 Kitt Peak files of `kitt_peak_downloads.md` were fetched in that time by the owner, with
 `get_kitt_peak.py`. On 25 December 2,005 daily film images of Kanzelhöhe (1974 to 1992) and 67 more Kitt Peak files were fetched, two at a time with a pause after each; later that day
-840 more images of Kanzelhöhe and 1,684 more Kitt Peak files, in the same way.
+840 more images of Kanzelhöhe and 1,684 more Kitt Peak files, in the same way, then 962 images of 2010 to 2026 and 593 of SDO/HMI's
+magnetograms (`jsoc1.stanford.edu`, no robots.txt found there), fetched again after they had been lost with a restart.
