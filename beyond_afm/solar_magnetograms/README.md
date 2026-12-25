@@ -736,3 +736,28 @@ Inputs added to the last network (same start, days and steps; two runs each), ag
 - Trap: Tokyo's magnetic maps have the sky's north up, all its other pictures the Sun's. White is plus. One step of grey is about one gauss, full at 127.
 
 Credit: NAOJ.
+
+### Taught on with old film (`full_disk_teach_film.py`): better on film of the same telescope
+
+Tokyo's H-alpha film of 1974 to 1992 against Kitt Peak's daily magnetograms: 454 days to teach on (968 images), 89 days in 37 stretches of 28 days kept aside (every fifth stretch, a week on either
+side unused). 164 files came from a list (`kitt_peak_downloads.md`), 598 more days were added before any day kept aside was scored. Days, laying, the choice of the way to teach (on teaching days alone, by folds)
+and the score were committed first. Weights: `data/full_disk_film/more_bend_s0.pt`, `s1.pt` (2,500 steps from the current network, tiles bent). Share of the field over 30 gauss with the right plus or minus:
+
+| 1974 to 1992, days kept aside | right | gain | where 90 % sure |
+|---|---|---|---|
+| current network, one image | .721 [.687, .751] | | .882 |
+| current network, mean of the maps within 3 days | .737 | +.016 [+.009, +.025] | .930 |
+| **film-taught, one image** (main comparison) | **.740** [.706, .770] | **+.019** [+.010, +.028], better in 29 of 37 | .938 |
+| film-taught, mean within 3 days | .757 [.720, .786] | +.036 [+.025, +.048], better in 32 of 37 | .954 |
+
+- All called leading: .525. The gain by period, looked at afterwards: 1974 to 1981 +.018, 1982 to 1986 -.003 [-.019, +.013], 1987 to 1992 +.037 [+.028, +.046].
+- The folds had promised more (+.038 [+.027, +.050] on 50 teaching days); the gain on days kept aside is half of that. More days helped the folds (+.020 over 126 days of teaching).
+- **The 541 sunspots of 1957 to 1973** (no teaching there): .767 [.732, .804] against .730, +.037 [-.004, +.094], so not shown. Two thirds of that gain is one day, 19 October 1971 (.30 to .73). With the mean over days
+  .760. The plain rule on groups drawn by hand still has .791 (film-taught minus rule -.024 [-.057, +.010]; before it was -.061 [-.136, -.002]).
+- **Two of Kitt Peak's files have plus and minus swapped: 1 and 2 July 1983** (`830701MA.Z`, `830702MA.Z`). 2 July was kept aside and came out .147, and .007 where the network was sure. Turned with the Sun, the signed
+  fields of 30 June and 1 July go together at -.80, 1 and 2 July at +.78, 2 and 3 July at -.77, and all other neighbours from 27 June to 5 July at +.46 to +.77. The table keeps the file as it is; with its sign
+  mended: .730, .750 for one image (+.019 [+.011, +.028]), .766 film-taught with the mean over days (+.036). The days taught on were not all checked for this.
+- 7 March 1987 (the reversed day under "Film of 1974 to 1993") is no such file: it agrees with 9 March (+.55). There the network, or its rule for the change of cycle, is wrong.
+- Use the film-taught weights for Tokyo's film. They were not tried on Kanzelhoehe's film or on today's images; keep `full_disk_net` there.
+
+H-alpha credit: NAOJ. NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
