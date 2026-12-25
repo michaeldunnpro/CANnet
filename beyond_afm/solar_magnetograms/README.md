@@ -783,10 +783,34 @@ the rules were committed (70317bb) before any day kept aside was mapped with the
 - What gave nothing: the map of a month earlier carried forward (+.1, though the measured one would give +1.5); a second network that sees the whole disk at once, on 104 x 104 points (+.1 on its own teaching days; removed);
   shifting the maps of other days region by region before the mean.
 - The cycle rule was wrong round a minimum: for 1.3 years after it, regions within 14 degrees of the equator still belong to the old cycle (`leading`, on 268 regions of teaching days). This explains 7 March 1987.
-- All 828 Kitt Peak files here were set against their neighbours within 5 days: two have plus and minus swapped, 2 July 1983 (known) and **15 August 1989** (-.88 with 13 August, -.84 with 17 August). Their signs are turned over
+- The 828 Kitt Peak files here by then were set against their neighbours within 5 days (all 2,470 in the next section): two have plus and minus swapped, 2 July 1983 (known) and **15 August 1989** (-.88 with 13 August, -.84 with 17 August). Their signs are turned over
   in these scores; none is among the teaching days (days without two neighbours that near could not be checked so).
 - Weakest: 14 September 1974 (.47), and days near the minimum, when there is little field (.78 on the quietest third, .85 on the most active).
 - For today's images keep `full_disk_net` for the sign (1 November 2026: .895 against .881 with these weights); the strength answer looks better there too (overlap .66 against .44), on that single day.
 
 Weights: `data/full_disk_two_films/fold1_sharp_s0.pt` to `fold4`. Film from Kanzelhoehe Observatory, University of Graz, Austria (2,005 images, one a day, two files at a time) and NAOJ. NSO/Kitt Peak data used here are produced
 cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
+
+### Taught on more of Kitt Peak's archive (`full_disk_two_films.py`, networks "more"): a small gain, 83 % on days never scored before
+
+Asked for: keep training, on the Kitt Peak days not used so far. 1,535 more magnetograms and 830 more images of Kanzelhoehe were fetched, two at a time; Kanzelhoehe's film now covers 1,482 teaching days instead of 413.
+The four networks of the section above were taught on for 4,000 steps with them. The rules were committed before: first the 125 teaching days, each mapped by a network not taught on its stretch, then once all days kept aside.
+
+| days kept aside | networks | field with the right sign | in regions / outside | overlap of active regions |
+|---|---|---|---|---|
+| **99 days never scored before**, 33 stretches | **more days** | **.833 [.812, .853]** | .887 / .751 | .727 [.693, .759] |
+| | section above | .827 [.806, .846] | .882 / .739 | .717 [.683, .748] |
+| all 245 days, 42 stretches | more days | .816 [.793, .837] | .877 / .737 | .703 [.670, .735] |
+| | section above | .811 [.789, .830] | .875 / .728 | .695 [.661, .726] |
+
+- Gain on all days +.006 [+.003, +.008], better in 36 of 42 stretches: real, and small. It comes from outside the regions (+.009 [+.005, +.013]); inside it is +.002 [-.003, +.006]. Overlap +.008 [+.001, +.016].
+  On teaching days .828 to .833 and .694 to .716.
+- On the 99 fresh days the whole interval is above .8. They are easier days than the 146 scored before (the older networks also do better there), and over all days together the interval still reaches .793.
+- 3.6 times as many days of Kanzelhoehe's film gave half a point, so more days of the same kind are not what is missing.
+- 75 % of all days are at .8 or more (72 % before). Quietest third of the days .79, most active third .86. Weakest: 14 September 1974 (.47), 9 December 1986 (.51).
+
+**Magnetograms with plus and minus swapped** (`full_disk_two_films.py swaps`, `kitt_peak_swapped.csv`): the 2,333 of 2,470 magnetograms with two others within 5 days were compared with these, turned to the same time. Ten contradict their
+neighbours: 26 July 1974, 28 April 1975, 2 August 1978, 30 July 1980, 1 and 2 July 1983, 18 August 1986, 22 July 1988, 20 December 1988 and 15 August 1989. 28 April 1975, 2 August 1978 and 18 August 1986 are less sure: the
+first two contradict less strongly, and the third agrees weakly with the magnetograms 4 and 5 days later. This is what the comparison shows; the observatory was not asked.
+
+Weights: `data/full_disk_two_films/fold1_more_s0.pt` to `fold4`; scores of every day: `full_disk_two_films_more.csv`. Credits as above.
