@@ -18,6 +18,7 @@ estimated maps of a week -> physics -> small taught network -> field at a moment
 | `learn.py` | a small network that starts from the physics' answer and corrects it | maps; SDO's magnetograms only while it is taught |
 | `follow.py` | the command: field at any moment, also between and after images | maps |
 | `history.py` | which way round: adds the network's own maps of the two rotations before, and the pairs of neighbours that go together (`../solar_magnetograms/full_disk_pairs.py`) | maps |
+| `near_earth.py` | a trial of one hint that is not optical: which way the field near Earth points, from satellites or a compass station. Nothing else uses it | maps, NASA's OMNI record |
 | `measure.py`, `evaluate.py`, `growth.py`, `score.py`, `truth.py` | checks against SDO's magnetograms | maps, magnetograms |
 
     python beyond_afm/solar_evolution/estimates.py draw 20261213 20261214 20261216 20261217 20261218 20261219
@@ -94,3 +95,40 @@ on 127 other days. Then the network for pairs, which knows which neighbours are 
 - Maps of the past are drawn by networks that did not see the magnetograms of those months (`estimates.py`), else the gain would flatter itself.
 
 Images: Kanzelhoehe Observatory, University of Graz, Austria. Magnetograms: courtesy of NASA/SDO and the HMI science team.
+
+## The field near Earth as a hint (`near_earth.py`, 25 December 2026): real, easy to get, and hardly any use here
+
+Light alone cannot tell plus from minus, so one bit from outside might turn the whole map the right way round. The solar wind carries the Sun's large-scale field to Earth in 4 to 5 days. Field pointing away from the Sun
+near Earth means that plus wins over a wide area round the middle of the disk those days before. The hint is added last, to the log odds, with one weight; the network and the second model never see it.
+
+**What there is for which years**
+
+| years | record | how good |
+|---|---|---|
+| 1963 on | satellites, NASA's OMNI record, hourly, open | few hours before 1965, 56 to 99 % of the hours 1967 to 1982, 27 to 48 % from 1983 to 1994, all since 1995 |
+| 1926 on | compass needles near the magnetic pole (Godhavn 1926, Thule 1947); Svalgaard keeps a ready daily list from 1926 on (leif.org/research) | [85 to 88 %](https://www.cambridge.org/core/journals/proceedings-of-the-international-astronomical-union/article/regularities-of-the-imf-sector-structure-in-the-last-170-years/E74B591E34801AA4563C414100A2CC33) of days; here Thule alone 91 % of 548 days since November 2024 |
+| 1844 on | observatories further south (St Petersburg, Helsinki, later others), same paper | 80 to 82 % |
+
+**Does it follow the Sun?** Yes. Share of days on which the net field of a wide patch of the map has the sign that comes by the Earth 4.75 days later:
+SDO's magnetograms .81; Kitt Peak's of 1974 to 1992 .69 (only once each file's zero, off by a few gauss, is put right; .56 without); our map from one image .63, from a week .64, with the past two months .68. So it is also an
+independent referee: it confirms the gain of the past two months without any magnetogram.
+
+**Does it help?** Rules committed first, weights from the 127 days for choosing, then once on the 258 test days (24 stretches):
+
+| | without | with | gain |
+|---|---|---|---|
+| best maps (past two months, pairs) | .885 | .886 | +.001 [-.001, +.002], better in 10 of 24 |
+| a week of maps | .861 | .864 | +.003 [+.000, +.006], 16 of 24 |
+| a week of maps, pairs | .865 | .869 | +.004 [+.001, +.007], 16 of 24 |
+| film of 1974 to 1992, images within 3 days (`../solar_magnetograms/full_disk_two_films.py`), 242 days in 42 stretches kept aside | .818 | .821 | +.003 [-.001, +.007], 25 of 42 |
+
+(On the days for choosing the gains were +.003 and +.007. They shrank, as chosen things do.)
+
+**Why not more?** (`limits test`, figure `near_earth.png`.) It is one yes or no for a strip some 70 degrees wide, and what is wrong in our maps is small. A perfect record of the wide field, taken from SDO itself, would give +.004 on
+a week of maps and +.001 on the best ones, no more than the satellites do. A compass with one day in five wrong is nearly as good. Only finer knowledge would help: the sign that wins over patches 35 degrees wide +.018 (best
+maps +.006), 19 degrees wide +.035 (best maps +.015), and that is a coarse magnetogram.
+
+**What is left for light.** With the past two months, nearly every group of patches that hang together is the right way round; turning the remaining ones would bring .4 points. What stays wrong are single small patches and
+the edges between plus and minus.
+
+Needs `pip install cdflib`. Field near Earth: NASA/GSFC Space Physics Data Facility, OMNIWeb. Greenland's magnetometers: DTU Space, through THEMIS and CDAWeb.

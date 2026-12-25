@@ -27,6 +27,9 @@ The rules, written on 25 December 2026 before this was scored on any test day:
 
 Days for choosing, weights learnt without the stretch rated (127 days, 12 stretches): past with pairs .852 -> .855 (+.003 [.000, +.007], 7 of 12), a week alone .823 -> .830 (+.007 [+.001, +.013], 8 of 12).
 
+SCORED ONCE. 258 days, 24 stretches: best maps .885 -> .886 (+.001 [-.001, +.002], 10 of 24), a week alone .861 -> .864 (+.003 [.000, +.006], 16 of 24). Film, 242 days, 42 stretches: .818 -> .821 (+.003 [-.001, +.007],
+25 of 42). Real but hardly any use; `limits` says why: the hint is one yes or no for a strip some 70 degrees wide, and even a perfect record of it gives no more.
+
 OMNI: NASA/GSFC Space Physics Data Facility, OMNIWeb, from the public copy at s3://gov-nasa-hdrl-data1 (HelioCloud). Greenland's magnetometers: DTU Space, through THEMIS and CDAWeb.
 """
 import datetime as dt
@@ -215,9 +218,13 @@ def film_day(day):
 
 def film():
     import full_disk_two_films as F
-    (F.STORE / "onto").mkdir(exist_ok=True)
+    for f in (F.STORE / "onto", F.PAIRS, (F.T.STORE / "pairs").resolve()):
+        f.mkdir(exist_ok=True)
     L = sorted(d for d in F.mains() if F.use(d) == "check")
-    with ProcessPoolExecutor(4) as p:
+    gone, when = [d for d in L if not Path(F.mains()[d][1]).exists()], F.times()
+    with ProcessPoolExecutor(4) as p:  # fields laid on the film once more, where a restart lost them
+        list(p.map(F.lay_one, [(d, F.mains()[d][0]) for d in gone if F.mains()[d][2] == "kso"], chunksize=2))
+        list(p.map(F.T.lay_one, [(d, F.mains()[d][0], when[d]) for d in gone if F.mains()[d][2] == "hm"], chunksize=2))
         list(p.map(F.join_one, L, chunksize=2))
         R = list(p.map(film_day, L, chunksize=2))
     for n, q in (("satellites there", [r for r in R if r[2] > 0]), ("no gap at all", [r for r in R if r[2] == 1]), ("all days", R)):
