@@ -9,6 +9,8 @@
     python beyond_afm/solar_magnetograms/full_disk_today.py maps test
     python beyond_afm/solar_magnetograms/full_disk_today.py tell test               once
 
+CHOSEN on 43 days in 12 stretches: "film" (sum of the two main scores 1.607; "now+film" 1.605, "disk" 1.587, "now" 1.434, "old film" 1.399). It goes to the last score: tell test now film.
+
 PROTOCOL, written before any of these maps was scored.
 - Versions: "now" (full_disk_net.py's networks for the sign, the usual field at that brightness for the strength), "old film" (networks taught on film for both, as they are), "disk" and "film" (both
   answers taught on here, going on from the first or the second), "now+disk" and "now+film" (log odds for the sign averaged with those of "now", strength from the new networks).
@@ -44,7 +46,7 @@ import full_disk_net as N
 import full_disk_strength as W
 import full_disk_two_films as Q
 
-STORE, MAPS = D.X.DATA / "full_disk_today", Path("/dev/shm/today_maps")
+STORE, MAPS = D.X.DATA / "full_disk_today", D.X.DATA / "full_disk_today" / "maps"
 NETS, NEAR, TEACH = D.X.DATA / "full_disk_today_net", 3, 480  # days either side in the mean; days to teach on, about half of those listed
 JSOC, FILES = "http://jsoc.stanford.edu", "https://jsoc1.stanford.edu"  # the first sends every file request on to the second
 
@@ -165,6 +167,7 @@ def field(day):
 def gather():
     """Teaching set as full_disk_strength.Tiles reads it"""
     L = ready("teach")
+    Path(W.SET).mkdir(exist_ok=True)
     np.save(f"{W.SET}/ha_today.npy", np.stack([np.load(STORE / f"h_{d}.npy") for d in L]))
     np.save(f"{W.SET}/field_today.npy", np.stack([np.load(STORE / f"v_{d}.npy") for d in L]))
     Path(f"{W.SET}/list_today.json").write_text(json.dumps([dict(day=d, time=str(time(d)), b0=M.tilt(time(d)), kind="hmi") for d in L]))
