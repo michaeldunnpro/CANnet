@@ -1,0 +1,10 @@
+day,file,neighbours,median_correlation,nearest,kind
+19740726,740726MA.Z,4,-0.62,19740725 -0.73,sign swapped
+19750428,750428MA.Z,7,-0.49,19750427 -0.81,"sign swapped, probably"
+19780802,780802MA.Z,7,-0.41,19780801 -0.47,"sign swapped, probably"
+19800730,800730MA.Z,7,-0.71,19800728 -0.89,sign swapped
+19830701,830701MA.Z,9,-0.81,19830630 -0.97,sign swapped
+19830702,830702MA.Z,9,-0.85,19830701 +0.99,sign swapped
+19880722,880722MA.Z,7,-0.8,19880721 -0.85,sign swapped
+19881220,881220MA.Z,3,-0.69,19881222 -0.88,sign swapped
+19890815,890815MA.Z,4,-0.91,19890814 -0.94,sign swapped

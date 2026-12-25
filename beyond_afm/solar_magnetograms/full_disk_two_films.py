@@ -631,6 +631,34 @@ def swapped(day):
     return len(r) > 1 and float(np.median(r)) < -.5
 
 
+def beside(day):
+    """How the signed field of a day goes with that of every other day within 5 days, both blurred, inside .8 radii"""
+    t, k = dt.datetime.fromisoformat(times()[day]), A.R < .8
+    read_ = lambda d: A.G(np.nan_to_num(field(d)) * (A.R < .95), 6)  # noqa: E731
+    me, out = read_(day)[k], []
+    for d, w in times().items():
+        h = (dt.datetime.fromisoformat(w) - t).total_seconds() / 3600
+        if d != day and abs(h) <= 125:
+            out.append((abs(h), d, float(np.corrcoef(F.back(read_(d), M.tilt(t), h)[k], me)[0, 1])))
+    return day, sorted(out)
+
+
+def swaps():
+    """All magnetograms here: those that contradict most others within 5 days, or the two nearest"""
+    with ProcessPoolExecutor(4) as p:
+        S = dict(p.map(beside, sorted(times()), chunksize=8))
+    most = {d for d, r in S.items() if len(r) > 1 and np.median([x[2] for x in r]) < -.5}  # finds 1 and 2 July 1983, which bear each other out
+    two = {d: [x for x in r if x[1] not in most][:2] for d, r in S.items()}
+    near = {d: float(np.mean([x[2] for x in r])) for d, r in two.items() if len(r) == 2}
+    bad = {d: two[d] for d, c in near.items() if d in most or c < -.4 and not any(near.get(x[1], 0) < c for x in two[d])}  # of two that contradict each other, the one that contradicts more
+    print(len(S), "magnetograms,", sum(len(r) > 1 for r in S.values()), "with two others near")
+    with (Path(__file__).parent / "kitt_peak_swapped.csv").open("w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(("file", "day", "neighbour", "correlation", "neighbour", "correlation"))
+        for d, r in sorted(bad.items()):
+            w.writerow((f"{d[2:]}MA.Z", d, *(x for _, n, c in r for x in (n, round(c, 2)))))
+
+
 def rate(q):
     day, name = q
     ha, t, v, one, all_ = mean(day, name)
@@ -737,4 +765,4 @@ def tell_score(lab, R):
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(get=get, fresh=fresh, more=more, tokyo=tokyo, lay=lay, gather=gather, again=again, extend=extend, teach=teach, maps=maps, folds=folds, tell=tell, score=score, compare=compare)[sys.argv[1]](*sys.argv[2:])
+    dict(get=get, fresh=fresh, more=more, tokyo=tokyo, lay=lay, gather=gather, again=again, extend=extend, teach=teach, maps=maps, folds=folds, tell=tell, score=score, compare=compare, swaps=swaps)[sys.argv[1]](*sys.argv[2:])
