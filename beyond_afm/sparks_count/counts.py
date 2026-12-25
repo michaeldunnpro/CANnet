@@ -66,6 +66,16 @@ def inputs_one(s):
 
 # ---------------------------------------------------------------- net
 
+def other_events(s):
+    """On the net's output grid: is there a labelled wave or puff, and the share left undefined by the labellers."""
+    import tifffile
+    from common import DATA
+    c = tifffile.imread(DATA / f"{s}_class_label.tif")
+    n = len(c) // 8
+    f = lambda m: m[:n * 8].reshape(n, 8, 8, 8, 32, 16).mean((1, 3, 5)).astype(np.float32)  # noqa: E731
+    return np.stack([f((c == 2) | (c == 3)) >= 0.25, f(c == 4) >= 0.25]).astype(np.float32)
+
+
 def net_part(job):
     k, tag, train, targets, seed, steps, kind = job
     import torch
@@ -82,7 +92,7 @@ def net_part(job):
         if kind == "c_fix":
             pr, pk = SCORES[k, "T" if tag == "T" or s in train else "H", s], E[s]["peaks"]
             np.add.at(p, tuple(np.minimum(pk // [8, 8, 16], np.array(p.shape) - 1).T), pr[:, 1])
-        D[s] = (z["X"], z["q"] / [2, 4, 4] if s in train else None, p)
+        D[s] = (z["X"], z["q"] / [2, 4, 4] if s in train else None, p, other_events(s) if kind == "c_net2" and s in train else None)
 
     class Net(nn.Module):
         def __init__(self, w=12):
@@ -93,7 +103,8 @@ def net_part(job):
             nn.init.zeros_(self.corr.weight)
             nn.init.zeros_(self.corr.bias)
             self.glob = nn.Sequential(nn.Linear(4 * w + 5, 24), nn.SiLU(), nn.Dropout(0.3), nn.Linear(24, 1))
-            nn.init.constant_(self.dens.bias, -5.0 if kind == "c_net" else -9.0)
+            nn.init.constant_(self.dens.bias, -9.0 if kind == "c_fix" else -5.0)
+            self.other = nn.Conv3d(2 * w, 1, 1)
             nn.init.zeros_(self.glob[3].weight)
             nn.init.zeros_(self.glob[3].bias)
 
@@ -101,7 +112,7 @@ def net_part(job):
             with torch.autocast("cpu", torch.bfloat16):
                 h = self.c(self.b(self.a(x)))
             h = h.float()
-            d = F.softplus(self.dens(h))[:, 0]
+            d, self.o = F.softplus(self.dens(h))[:, 0], self.other(h)[:, 0]
             if kind == "c_fix":  # starts as the detector's own sum; the net learns where and how much to correct it
                 d = d + p * torch.exp(self.corr(h)[:, 0].clamp(-4, 2))
             rs = torch.cat([x.flatten(2).std(2), torch.log(p.mean((1, 2, 3))[:, None] + 1e-5) + 8], 1)
@@ -113,18 +124,19 @@ def net_part(job):
 
     def clip(n):
         s = train[rng.integers(len(train))]
-        X, q, pm = D[s]
+        X, q, pm, ot = D[s]
         a = 4 * rng.integers(0, max(1, (X.shape[1] - n) // 4 + 1))
-        pm = pm[a // 4:a // 4 + n // 4]
-        pm = np.pad(pm, ((0, n // 4 - len(pm)), (0, 0), (0, 0)))
+        ot = np.zeros((2, *pm.shape), np.float32) if ot is None else ot
+        pm = np.concatenate([pm[None, a // 4:a // 4 + n // 4][:, :ot.shape[1] - a // 4], ot[:, a // 4:a // 4 + n // 4]])
+        pm = np.pad(pm, ((0, 0), (0, n // 4 - pm.shape[1]), (0, 0), (0, 0)))
         x = X[:, a:a + n].astype(np.float32)
         p = q[(q[:, 0] >= a) & (q[:, 0] < a + x.shape[1])] - [a, 0, 0]
         if x.shape[1] < n:
             x = np.pad(x, ((0, 0), (0, n - x.shape[1]), (0, 0), (0, 0)))
         if rng.random() < .5:
-            x, p, pm = x[..., ::-1], p * [1, 1, -1] + [0, 0, 127.75], pm[:, :, ::-1]
+            x, p, pm = x[..., ::-1], p * [1, 1, -1] + [0, 0, 127.75], pm[..., ::-1]
         if rng.random() < .5:
-            x, p, pm = x[:, :, ::-1], p * [1, -1, 1] + [0, 15.75, 0], pm[:, ::-1]
+            x, p, pm = x[:, :, ::-1], p * [1, -1, 1] + [0, 15.75, 0], pm[:, :, ::-1]
         x = x * rng.uniform(.9, 1.1, (4, 1, 1, 1)).astype(np.float32)
         t = np.zeros((n // 4, 8, 32), np.float32)
         i = np.clip((p / [4, 2, 4]).astype(int), 0, np.array(t.shape) - 1)
@@ -139,9 +151,11 @@ def net_part(job):
         n = int(rng.choice([64, 96, 192]))
         b = 384 // n
         x, t, pm = map(lambda v: torch.from_numpy(np.stack(v)), zip(*[clip(n) for _ in range(b)]))
-        d = net(x, pm)
-        lam, y = pool(d) + 1e-4, pool(t)
-        local = (lam - y * torch.log(lam)).sum() / 27 / (t.sum() + 5)
+        d = net(x, pm[:, 0])
+        lam, y, use = pool(d) + 1e-4, pool(t), 1 - pm[:, 2:3]
+        local = ((lam - y * torch.log(lam)) * use).sum() / 27 / (t.sum() + 5)
+        if kind == "c_net2":
+            local = local + 0.5 * F.binary_cross_entropy_with_logits(net.o, pm[:, 1], pos_weight=torch.tensor(3.0))
         tot = ((torch.log(d.sum((1, 2, 3)) + 1) - torch.log(t.sum((1, 2, 3)) + 1)) ** 2).mean()
         loss = local + 0.3 * tot * min(1, i / (0.2 * steps))
         opt.zero_grad()
@@ -223,11 +237,11 @@ def counts_of(k, P, M, seeds):
         C[name] = {**dict(zip(T, a)), **dict(zip(H, b))}
         return l
     lam = {"c_sum": fit("c_sum", lambda s: np.r_[sm[s]]), "c_raw": fit("c_raw", lambda s: np.r_[[sm[s]] * 3, own[s], raw[s]])}
-    for kind in ("c_net", "c_fix"):
+    for kind in ("c_net", "c_fix", "c_net2"):
         zs = [np.load(f) for f in (DIR / "net" / f"{kind}{sd}_fold{k}.npz" for sd in seeds) if f.exists()]
         if zs:
             C[kind] = {s: float(np.mean([np.log1p(z[f"{tag[s]}_{s}"][0]) for z in zs])) for s in T + H}
-    nets = [C[q] for q in ("c_net", "c_fix") if q in C]
+    nets = [C[q] for q in ("c_net", "c_fix") if q in C]  # the second round stays out of the blend of the first
     if nets:
         lam["c_mix"] = fit("c_mix", lambda s: np.r_[[q[s] for q in nets], own[s], C["c_sum"][s], C["c_raw"][s]])
     C["true"] = {s: np.log1p(nlab(s)) for s in T + H}
@@ -264,7 +278,7 @@ def cmd_score(a, pool, folds):
             f = [float(lb.f1(cut_rows(k, C[nm], M, "T", T, w).sum(0))) for w in WS]
             w = WS[int(np.argmax(f))]
             chosen.setdefault(nm, []).append(w)
-            for lbl, ww in ((nm + " cut", w), (nm + " cut, w=1", 1.0)):
+            for lbl, ww in ((nm + " cut", w), (nm + " cut, w=0.5", 0.5), (nm + " cut, w=1", 1.0)):
                 for s, r in zip(H, cut_rows(k, C[nm], M, "H", H, ww)):
                     per[lbl, s] = r
             for s in H:
@@ -362,7 +376,6 @@ def main():
     p.add_argument("--fseeds", type=int, nargs="*", default=[0])
     p.add_argument("--names", nargs="*", default=["none", "c_mix", "c_net", "true"])
     p.add_argument("--kinds", nargs="*", default=["c_net", "c_fix"])
-    p.add_argument("--steps", type=int, default=600)
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--final", action="store_true")
     a = p.parse_args()
@@ -380,7 +393,7 @@ def main():
                 print(*r, flush=True)
         elif a.cmd == "net":
             t0, got = time.time(), {}
-            jobs = [(k, *q, sd, a.steps // (2 if nm == "c_fix" else 1), nm) for sd in a.seeds for nm in a.kinds for k in folds for q in adapt.parts(k)]
+            jobs = [(k, *q, sd, {"c_net": 600, "c_fix": 300, "c_net2": 800}[nm], nm) for sd in a.seeds for nm in a.kinds for k in folds for q in adapt.parts(k)]
             for k, sd, nm, o, dt in pool.imap_unordered(net_part, jobs):
                 g = got.setdefault((nm, sd, k), [0, {}])
                 g[0] += 1
