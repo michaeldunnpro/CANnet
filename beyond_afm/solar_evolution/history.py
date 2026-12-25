@@ -16,6 +16,8 @@ The rules, written on 25 December 2026 before this was scored on any day:
 - Score: share of the measured field above 30 G within .95 radii with the right plus or minus; mean over the days of a stretch, then over stretches; paired differences to the second model alone, 95 % intervals from
   drawing stretches anew. On the days for choosing every stretch is scored with weights learnt on the others. The best version there goes to the test days (used before for other questions, never for this), once.
   It is taken if the interval lies above 0.
+- CHOSEN on 127 days in 12 stretches (written before the test): second model .823, past .845, past and next .845; with the pairs .830, .852 (+.0284 [+.0202, +.0373], better in 12 of 12), .852 (+.0287). The two are
+  alike to .0003, so the simpler one goes to the test, "past" with pairs, which needs no images of the months after. Other blurs (4 to 12 pixels), finer groups of days, more terms: within .002, not taken.
 """
 import json
 import sys
@@ -47,7 +49,7 @@ def averages(t, groups=GROUPS, blur=8, fade=20.):
     """Signed upright field (gauss) seen in each group of days, carried to the moment t; 0 where nothing was seen"""
     out, b0 = [], P.tilt(t)
     for lo, hi in groups.values():
-        mid, A, B = 27 if lo > 0 else -27 if hi > -41.5 else -54, 0, 0
+        mid, A, B = 27 if lo > 0 else -27 if hi > -41 else -54, 0, 0
         for n, f in every().items():
             x = (T.time(n) - t).total_seconds() / 86400
             if lo <= x < hi:
