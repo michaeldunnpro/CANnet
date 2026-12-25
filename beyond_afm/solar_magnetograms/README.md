@@ -761,3 +761,32 @@ and the score were committed first. Weights: `data/full_disk_film/more_bend_s0.p
 - Use the film-taught weights for Tokyo's film. They were not tried on Kanzelhoehe's film or on today's images; keep `full_disk_net` there.
 
 H-alpha credit: NAOJ. NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
+
+### Both observatories' film together, and how strong the field is (`full_disk_two_films.py`, `full_disk_strength.py`, `full_disk_align.py`): 81 to 82 % of the signs right
+
+Asked for: plus and minus right for more than 80 % on the film days of 1974 to 1992, and region areas that fit. Choices were made on 125 teaching days, each mapped by a network that had not been taught on its stretch;
+the rules were committed (70317bb) before any day kept aside was mapped with these networks. Scored once:
+
+| days kept aside | field with the right sign | in regions / outside | overlap of active regions | predicted / measured area |
+|---|---|---|---|---|
+| **57 days never scored before**, 33 stretches (main score) | **.822 [.794, .847]** | .886 / .733 | .695 [.659, .729] | .93 |
+| the 89 days of the section above, 37 stretches | .814 [.794, .832] | .869 / .729 | .694 [.651, .732] | .87 |
+| those 89 days as the section above left them | .766 [.737, .791] | | .381 [.329, .430] | 1.4 |
+
+- Above .8 on both sets, but the lower ends of the intervals are just under it, so "above .8" is not shown by the rule set beforehand. On the 89 days the gain is +.048 [+.033, +.066], better in 34 of 37
+  stretches. Days at .8 or more: 44 % before, 66 % now, 77 % of the fresh ones.
+- **Areas**: overlap (Dice) of regions where the mean strength over about 40 arcsec is above 40 G. Until now the strength was read off the brightness; the network's second answer (Poisson loss on the strength) nearly doubles the
+  overlap, better in every stretch. With as much area drawn as measured the median day has .77 against .47.
+- What gave how much, on teaching days: Kanzelhoehe's film as the main image instead of Mitaka's about +6 points with the same network (full_disk_net); mean over both films and 3 days either side +1.7 to 2; teaching on both films +1.2;
+  laying the field once more by the strength that the network sees (one shift for the disk; the sign is never used) +1.0 there but +.2 at most on the days kept aside; teaching on with the pairs so laid +.4; counting each
+  place by how squarely it was seen +.2.
+- What gave nothing: the map of a month earlier carried forward (+.1, though the measured one would give +1.5); a second network that sees the whole disk at once, on 104 x 104 points (+.1 on its own teaching days; removed);
+  shifting the maps of other days region by region before the mean.
+- The cycle rule was wrong round a minimum: for 1.3 years after it, regions within 14 degrees of the equator still belong to the old cycle (`leading`, on 268 regions of teaching days). This explains 7 March 1987.
+- All 828 Kitt Peak files here were set against their neighbours within 5 days: two have plus and minus swapped, 2 July 1983 (known) and **15 August 1989** (-.88 with 13 August, -.84 with 17 August). Their signs are turned over
+  in these scores; none is among the teaching days (days without two neighbours that near could not be checked so).
+- Weakest: 14 September 1974 (.47), and days near the minimum, when there is little field (.78 on the quietest third, .85 on the most active).
+- For today's images keep `full_disk_net` for the sign (1 November 2026: .895 against .881 with these weights); the strength answer looks better there too (overlap .66 against .44), on that single day.
+
+Weights: `data/full_disk_two_films/fold1_sharp_s0.pt` to `fold4`. Film from Kanzelhoehe Observatory, University of Graz, Austria (2,005 images, one a day, two files at a time) and NAOJ. NSO/Kitt Peak data used here are produced
+cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
