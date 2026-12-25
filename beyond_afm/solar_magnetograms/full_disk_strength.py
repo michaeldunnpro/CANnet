@@ -1,0 +1,157 @@
+"""The network of full_disk_net.py taught on both observatories' film, with a second answer: how strong the field is, so that the areas of regions are learnt and not read off brightness.
+
+Teaching set on disk as two arrays, H-alpha (820 x 820, steps of .01) and field (410 x 410, laid on the film), so that several networks can be taught at once.
+"""
+import datetime as dt
+import json
+import sys
+import time
+
+import numpy as np
+import torch
+from torch import nn
+
+import full_disk as D
+import full_disk_net as N
+
+SET, TOP = "/dev/shm/film_set", 1000.  # gauss; stronger field counts as this
+SIZE = N.SIZE
+Y, X = D.GRID
+
+
+class Net(N.Net):
+    """Two answers for each place: log odds for the leading sign, log of the strength in units of 100 gauss"""
+    def __init__(self, width=N.WIDTH, more=0):
+        super().__init__(width)
+        w = self.out.in_channels
+        self.out = nn.Conv2d(w, 2, 1)
+        if more:
+            self.first = nn.Conv2d(more, 7, 1)
+            nn.init.zeros_(self.first.weight), nn.init.zeros_(self.first.bias)
+        self.more = more
+
+    def forward(self, x):
+        if self.more:
+            x = x[:, :7] + self.first(x[:, 7:])
+        S = []
+        for i, d in enumerate(self.down):
+            x = d(x if i == 0 else nn.functional.max_pool2d(x, 2))
+            S.append(x)
+        x = self.drop(x)
+        for u, s in zip(self.up, S[-2::-1]):
+            x = u(torch.cat([nn.functional.interpolate(x, scale_factor=2, mode="nearest"), s], 1))
+        return self.out(x)
+
+    @classmethod
+    def begin(cls, seed, more=0):
+        """From the network taught on 1996 to 2026"""
+        q = {k: v.float() for k, v in torch.load(sorted(N.KEEP.glob("s*.pt"))[seed]).items()}
+        net = cls(q["down.0.0.weight"].shape[0], more)
+        out = {"weight": q.pop("out.weight"), "bias": q.pop("out.bias")}
+        net.load_state_dict(q, strict=False)
+        with torch.no_grad():
+            net.out.weight[0], net.out.bias[0] = out["weight"][0], out["bias"][0]
+            net.out.weight[1], net.out.bias[1] = 0, float(np.log(.12))
+        return net
+
+
+class Tiles:
+    def __init__(self, keep):
+        """keep(day) says whether a day is used"""
+        T = [t for t in json.load(open(f"{SET}/list.json"))]
+        self.ha = np.load(f"{SET}/ha.npy", mmap_mode="r")
+        self.v = np.load(f"{SET}/field.npy", mmap_mode="r")
+        self.Q = []
+        r = np.hypot(X, Y)[::2, ::2]
+        for k, t in enumerate(T):
+            if not keep(t["day"]):
+                continue
+            a = np.abs(self.v[k].astype(np.float32))
+            w = np.minimum(a, 500) * (r < .92) * (a > 30)
+            w = D.ndimage.uniform_filter(w, 21)[::4, ::4].ravel()
+            if w.max() > 4:
+                self.Q.append((k, np.cumsum(w**.5).astype(np.float32), dt.datetime.fromisoformat(t["time"]).date(), t["b0"]))
+
+    def draw(self, q, rng, bend=True):
+        k, c, when, b0 = self.Q[q]
+        i, j = divmod(int(np.searchsorted(c, rng.random() * c[-1])), 103)
+        i, j = (2 * int(np.clip(u * 4 + rng.integers(-12, 13), 30, 380)) for u in (i, j))
+        south, m = N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0) < 0, None
+        if bend and rng.random() < .8:
+            a, s, z = rng.uniform(-.21, .21), rng.uniform(.85, 1.2, 2), rng.uniform(-.1, .1)
+            m = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) @ np.array([[s[0], z], [0, s[1]]])
+        h = SIZE // 2
+        a, b = max(i - 150, 0), max(j - 150, 0)  # the part of the image that a bent tile can touch
+        ha = np.zeros((820, 820), np.float32)
+        ha[a:i + 150, b:j + 150] = self.ha[k, a:i + 150, b:j + 150] / np.float32(100)
+        x = N.tile(ha, i, j, south, b0, bend=m)
+        v = N.cut(np.asarray(self.v[k], np.float32), i // 2, j // 2, h, m)
+        v = (v[::-1] if south else v) * float(N.cycle(when, N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0)))
+        x[:4] = x[:4] * rng.uniform(.7, 1.4) + rng.uniform(-.2, .2) * x[6]
+        return x, v.astype(np.float32)
+
+
+def loss(p, y, on):
+    a = y.abs()
+    w = a.clamp(max=500) * (a > 30)
+    sign = (w * nn.functional.binary_cross_entropy_with_logits(p[:, 0], (y > 0).float(), reduction="none")).sum() / w.sum()
+    s, l = a.clamp(max=TOP) / 100, p[:, 1].clamp(-6, 4)  # Poisson: the mean strength comes out right  # noqa: E741
+    return sign, ((l.exp() - s * l) * on).sum() / on.sum()
+
+
+def train(name, seed, steps, keep, out, batch=16, share=.25):
+    torch.set_num_threads(1)
+    torch.manual_seed(seed)
+    T, rng, net = Tiles(keep), np.random.default_rng(seed), Net.begin(seed)
+    print(name, len(T.Q), "images", flush=True)
+    opt = torch.optim.AdamW(net.parameters(), 1e-3, weight_decay=.02)
+    sch = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps)
+    order, t0, L = [], time.time(), []
+    net.train()
+    for b in range(steps):
+        while len(order) < batch:
+            order += rng.permutation(len(T.Q)).tolist()
+        q, order = [T.draw(k, rng) for k in order[:batch]], order[batch:]
+        x, y = (torch.from_numpy(np.stack([a[i] for a in q])) for i in (0, 1))
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            p = net(x)
+        a, s = loss(p.float(), y, x[:, 6])
+        opt.zero_grad()
+        (a + share * s).backward()
+        nn.utils.clip_grad_norm_(net.parameters(), 1)
+        opt.step()
+        sch.step()
+        L.append((a.item(), s.item()))
+        if (b + 1) % 100 == 0:
+            print(name, b + 1, "sign %.3f strength %.3f" % tuple(np.mean(L[-100:], 0)), f"{time.time() - t0:.0f} s", flush=True)
+    torch.save({k: v.half() for k, v in net.state_dict().items()}, out)
+
+
+def load(f):
+    q = torch.load(f)
+    n = Net(q["down.0.0.weight"].shape[0], q["first.weight"].shape[1] if "first.weight" in q else 0)
+    n.load_state_dict({k: v.float() for k, v in q.items()})
+    return n.eval()
+
+
+def maps(ha, when, b0, nets, stride=64):
+    """The whole disk, a value per two pixels: log odds for plus and, for networks that answer it, log of the strength (100 gauss). As full_disk_map.log_odds, fewer tiles"""
+    n, h = SIZE // 2, SIZE // 4
+    w = np.outer(*[np.sin(np.pi * (np.arange(n) + .5) / n) ** 2] * 2)
+    P = [(i, j) for i in range(10, 820, stride) for j in range(10, 820, stride) if np.hypot(i - 410, j - 410) * D.STEP < 1]
+    lat = [float(N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0)) for i, j in P]
+    X = torch.from_numpy(np.stack([N.tile(ha, i, j, q < 0, b0) for (i, j), q in zip(P, lat)]))
+    R = torch.stack([N.predict(m, X) for m in nets]).mean(0).numpy()
+    R = R[:, None] if R.ndim == 3 else R
+    A, S = np.zeros((R.shape[1], 410 + n, 410 + n)), np.zeros((410 + n, 410 + n))
+    for (i, j), q, o in zip(P, lat, R):
+        o = np.concatenate([o[:1] * float(N.cycle(when, q)), o[1:]])
+        s = np.s_[i // 2:i // 2 + n, j // 2:j // 2 + n]  # the sums have a margin of h
+        A[(slice(None), *s)] += (o[:, ::-1] if q < 0 else o) * w
+        S[s] += w
+    out = (A / np.maximum(S, 1e-9))[:, h:h + 410, h:h + 410]
+    return out if len(out) > 1 else out[0]
+
+
+if __name__ == "__main__":
+    sys.exit("used by full_disk_two_films.py")

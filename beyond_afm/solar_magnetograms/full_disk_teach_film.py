@@ -112,7 +112,8 @@ def get(mag, only=""):
         for day, (v, when) in zip(L, p.map(O.measured, [(Path(mag) / f"{d[2:]}MA.Z").read_bytes() for d in L], L)):
             np.save(STORE / "field" / f"{day}.npy", v.astype(np.float32))
             L[day] = dict(use=L[day], when=str(when))
-    film_of(L)
+    f = STORE / "days.json"
+    film_of((json.loads(f.read_text()) if f.exists() else {}) | L)
 
 
 def kitt_peak(u):
