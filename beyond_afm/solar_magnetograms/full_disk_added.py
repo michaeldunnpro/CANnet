@@ -12,7 +12,8 @@
     python beyond_afm/solar_magnetograms/full_disk_added.py teach NAME SEED    NAME: plain, older, light or both
     python beyond_afm/solar_magnetograms/full_disk_added.py maps USE NAMES...  maps of all images that the days for USE (choose, test) need
     python beyond_afm/solar_magnetograms/full_disk_added.py sure USE NAME      how often the map is right by how sure it is
-    python beyond_afm/solar_magnetograms/full_disk_added.py tell USE NAMES...  scores and gains
+    python beyond_afm/solar_magnetograms/full_disk_added.py tell USE NAMES...  scores and gains of plain, light and film (the networks in use)
+    python beyond_afm/solar_magnetograms/full_disk_added.py aged USE NAME      scores and gains of older or both by the age of the magnetogram
 
 How it is judged, written down on 25 December 2026 before any of these networks was taught or scored:
 
@@ -31,6 +32,7 @@ How it is judged, written down on 25 December 2026 before any of these networks 
 
 Images: Kanzelhoehe Observatory, University of Graz, Austria. Field: courtesy of NASA/SDO and the HMI science team.
 """
+import csv
 import datetime as dt
 import io
 import json
@@ -58,6 +60,7 @@ import full_disk_two_films as Q
 KSO, KINDS = "https://cesar.kso.ac.at", ("calcium", "white")
 NETS = D.STORE.parent / "full_disk_added_net"
 WIDE = dict(plain=0, light=4, older=4, both=8)
+SUREST = .975  # no place is surer than this
 OLDEST, NONE = 10, -32768  # days; marks places that an older magnetogram did not see
 FRESH, BEFORE = 4, 110  # fresh days per stretch; teaching days that get a magnetogram of 1 or 2 days before
 
@@ -267,6 +270,154 @@ def teach(name, seed, steps=2000):
     W.train(f"{name} {seed}", int(seed), int(steps), None, NETS / f"{name}_s{seed}.pt", start=K.NETS / f"film_s{seed}.pt", tiles=Tiles(name), wide=WIDE[name])
 
 
+CLASSES = ((1, 1), (2, 3), (4, 6), (7, 10))
+
+
+def scored(which):
+    """Days for choose or test, fresh ones and those used before, with a region on them (as full_disk_today.tell)"""
+    L = sorted(set(K.ready(which)) | {d for d in fresh() if use(d) == which and d in measured()})
+    return [d for d in L if A.G(np.abs(K.field(d)) * (A.R < .97), 4)[A.R < .9].max() > 40]
+
+
+def near_by(day):
+    return [n for n in K.around(day) if (K.STORE / f"h_{n}.npy").exists()]
+
+
+def youngest(day):
+    """For each class of ages the youngest older magnetogram: (class, day, age)"""
+    q = sorted((a, e) for e, a in ages(day).items())
+    return [(c, *next((e, a) for a, e in q if c[0] <= a <= c[1])) for c in CLASSES if any(c[0] <= a <= c[1] for a, e in q)]
+
+
+def map_some(q):
+    import torch
+    torch.set_num_threads(1)
+    name, L = q
+    net = [W.load((K.NETS if name == "film" else NETS) / f"{name}_s{k}.pt") for k in (0, 1)]
+    for n, e in L:
+        t, E = K.time(n), []
+        if name in ("light", "both"):
+            E.append(light(n))
+        if name in ("older", "both"):
+            E.append(older_inputs(carried(n, e), Q.number(n) - Q.number(e)))
+        o = W.maps(K.read(n), t, M.tilt(t), net, extra=np.concatenate(E) if E else None, signed={"older": (0,), "both": (4,)}.get(name, ()))
+        np.save(K.MAPS / name / (f"{n}_{e}.npy" if e else f"{n}.npy"), o.astype(np.float16))
+
+
+def maps(which, *names):
+    for name in names:
+        (K.MAPS / name).mkdir(exist_ok=True, parents=True)
+        if name in ("older", "both"):
+            L = {(n, e) for d in scored(which) for _, e, _ in youngest(d) for n in near_by(d) if 1 <= Q.number(n) - Q.number(e) <= OLDEST}
+        else:
+            L = {(n, None) for d in scored(which) for n in near_by(d)}
+        if name in ("light", "both"):
+            print(sum(not (K.STORE / f"c_{n}.npz").exists() for n in {n for n, _ in L}), "images without other light")
+        L = sorted((n, e) for n, e in L if not (K.MAPS / name / (f"{n}_{e}.npy" if e else f"{n}.npy")).exists())
+        t0 = dt.datetime.now()
+        with ProcessPoolExecutor(4, get_context("spawn")) as p:
+            for i, _ in enumerate(p.map(map_some, [(name, L[k:k + 12]) for k in range(0, len(L), 12)])):
+                if i % 10 == 0:
+                    print(name, which, min(12 * i + 12, len(L)), "of", len(L), (dt.datetime.now() - t0).seconds, "s", flush=True)
+
+
+def compare(R, names, keys, what):
+    """Means over stretches of rows with day, name and scores, and differences from the first name with 95 % intervals"""
+    S = sorted({r["stretch"] for r in R})
+    J = np.random.default_rng(0).integers(0, len(S), (4000, len(S)))
+    ci = lambda e, g: f"{e.mean():{g}} [{np.quantile(e[J].mean(1), .025):{g}}, {np.quantile(e[J].mean(1), .975):{g}}]"  # noqa: E731
+    print(f"{what}: {len({r['day'] for r in R})} days in {len(S)} stretches")
+    for k in keys:
+        by = {n: np.array([np.mean([r[k] for r in R if r["stretch"] == s and r["name"] == n]) for s in S]) for n in names}
+        print("  " + k)
+        for n in names:
+            e = by[n] - by[names[0]]
+            print(f"     {n:8s} {ci(by[n], '.3f')}" + ("" if n == names[0] else f"  against {names[0]} {ci(e, '+.3f')}, better in {(e > 0).sum()} of {len(S)}"), flush=True)
+
+
+def save(R, f):
+    with (Path(__file__).parent / f).open("w", newline="") as g:
+        w = csv.DictWriter(g, R[0], lineterminator="\n")
+        w.writeheader()
+        w.writerows({k: round(x, 4) if isinstance(x, float) else x for k, x in r.items()} for r in R)
+
+
+def tell(which, *names):
+    """Networks that need no older magnetogram"""
+    with ProcessPoolExecutor(4) as p:
+        R = [dict(r, fresh=r["day"] in fresh()) for q in p.map(K.rate, [(d, names) for d in scored(which)]) for r in q]
+    keys = ("mean right", "mean right in regions", "mean right outside", "mean overlap", "mean overlap_equal", "mean strength r", "one right", "one overlap")
+    for L, what in (([r for r in R if r["fresh"]], f"{which}, fresh days"), (R, f"{which}, all days")):
+        compare(L, names, keys, what)
+    if which == "test":
+        save(R, "full_disk_added.csv")
+
+
+def rate_older(q):
+    """A day with each class of older magnetogram: the network without it, the old field by itself, the simple rule, the taught network with one image and with the mean"""
+    day, name = q
+    v, near, out = K.field(day), K.matches(day), []
+    base = K.mean(day, "plain" if name == "older" else "light", near)[1]
+    for c, e, a in youngest(day):
+        u = carried(day, e)
+        see, u = u != NONE, np.where(u != NONE, u, 0).astype(np.float32)
+        u15 = np.where(see, A.G(u, 1.5), 0)
+        some = {n: r for n, r in near.items() if 1 <= Q.number(n) - Q.number(e) <= OLDEST}
+        one, many = K.mean(day, name, some, f"_{e}")
+        P = dict(without=base, old=(np.where(see, u15, base[0]), np.where(see, np.abs(u), base[1])), rule=(base[0] + np.clip(u15 / 15, -3, 3), np.where(see, (np.abs(u) + base[1]) / 2, base[1])), one=one, mean=many)
+        for n, (o, s) in P.items():
+            out.append(dict(day=day, stretch=Q.number(day) // 28, name=n, ages=f"{c[0]}-{c[1]}", age=a, seen=float((see * np.abs(v) * (np.abs(v) > 30) * (A.R < M.EDGE)).sum() / (np.abs(v) * (np.abs(v) > 30) * (A.R < M.EDGE)).sum()),
+                            right=Q.right(o, v), right_seen=Q.right(o, v, see), right_unseen=Q.right(o, v, ~see), overlap=Q.areas(s, v)["overlap"], fresh=day in fresh()))
+    return out
+
+
+def aged(which, name="older"):
+    with ProcessPoolExecutor(4) as p:
+        R = [r for q in p.map(rate_older, [(d, name) for d in scored(which)]) for r in q]
+    names = ("without", "old", "rule", "one", "mean")
+    for L, what in (([r for r in R if r["fresh"]], f"{which}, fresh days"), (R, f"{which}, all days")):
+        for c in CLASSES:
+            q = [r for r in L if r["ages"] == f"{c[0]}-{c[1]}"]
+            if len({r["stretch"] for r in q}) > 2:
+                print(f"\n{name}, magnetogram {c[0]} to {c[1]} days old, seen part of the field {np.mean([r['seen'] for r in q]):.2f}")
+                compare(q, names, ("right", "right_seen", "right_unseen", "overlap"), what)
+    if which == "test":
+        save(R, f"full_disk_added_{name}.csv")
+
+
+def chance(o):
+    """How likely plus or minus is right, from the log odds. On the days for choosing the network's own odds proved true up to .97, above that they promise too much"""
+    return np.minimum(1 / (1 + np.exp(-np.abs(o))), SUREST)
+
+
+def sure_one(q):
+    day, name = q
+    v, o = K.field(day), K.mean(day, name, K.matches(day))[1][0]
+    k = (np.abs(v) > 30) & (A.R < M.EDGE)
+    return Q.number(day) // 28, chance(o[k]), np.abs(v[k]), (o > 0)[k] == (v > 0)[k]
+
+
+def sure(which, name="film"):
+    L = scored(which)
+    with ProcessPoolExecutor(4) as p:
+        R = list(p.map(sure_one, [(d, name) for d in L]))
+    for only, what in ((True, "fresh days"), (False, "all days")):
+        q = [r for d, r in zip(L, R) if not only or d in fresh()]
+        T = sorted({r[0] for r in q})
+        J = np.random.default_rng(0).integers(0, len(T), (4000, len(T)))
+
+        def part(lo, hi):
+            """Share of the field that is given such a chance, how much of that is right, and the chance promised: means over the days of a stretch, then ratio of sums over stretches"""
+            g = lambda c, w, r: np.array([(w * (k := (c >= lo) & (c < hi))).sum(), (w * k * r).sum(), (w * k * c).sum()]) / w.sum()  # noqa: E731
+            m = np.array([np.mean([g(*r[1:]) for r in q if r[0] == s], 0) for s in T])
+            b = m[J].mean(1)
+            return m.mean(0), np.quantile(b[:, 1] / b[:, 0], (.025, .975))
+        print(f"{name}, {which}, {what}: {len(q)} in {len(T)} stretches")
+        for lo, hi in ((.5, .6), (.6, .7), (.7, .8), (.8, .9), (.9, .95), (.95, 1), (.8, 1), (.9, 1), (.5, 1)):
+            m, c = part(lo, hi)
+            print(f"   said {lo:.2f} to {hi:.2f} (mean {m[2] / m[0]:.3f}): right {m[1] / m[0]:.3f} [{c[0]:.3f}, {c[1]:.3f}], {m[0]:.2f} of the field")
+
+
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(fields=fields, pictures=pictures, gather=gather, teach=teach)[sys.argv[1]](*sys.argv[2:])
+    dict(fields=fields, pictures=pictures, gather=gather, teach=teach, maps=maps, tell=tell, aged=aged, sure=sure)[sys.argv[1]](*sys.argv[2:])

@@ -206,20 +206,25 @@ def maps(use, *names):
 
 def matches(day):
     """How well the bright and dark patterns of the images around a day go with its own, turned to its time"""
+    L = [n for n in around(day) if n != day and (STORE / f"h_{n}.npy").exists()]
+    f = STORE / "near" / f"{day}.json"  # slow to work out and asked for by every comparison
+    if f.exists() and list(out := json.loads(f.read_text())) == L:
+        return out
     me, t, k, out = A.flat(M.halves(read(day))), time(day), A.R < .8, {}
-    for n in around(day):
-        if n != day and (STORE / f"h_{n}.npy").exists():
-            q = F.back(A.flat(M.halves(read(n))), M.tilt(t), (time(n) - t).total_seconds() / 3600)
-            out[n] = float(np.corrcoef(A.G(q, 1)[k], A.G(me, 1)[k])[0, 1])
+    for n in L:
+        q = F.back(A.flat(M.halves(read(n))), M.tilt(t), (time(n) - t).total_seconds() / 3600)
+        out[n] = float(np.corrcoef(A.G(q, 1)[k], A.G(me, 1)[k])[0, 1])
+    f.parent.mkdir(exist_ok=True)
+    f.write_text(json.dumps(out))
     return out
 
 
-def mean(day, name, near):
-    """Log odds for plus and strength (gauss) of the day's image and averaged with those of the days around it, weights as for film (full_disk_two_films.mean)"""
+def mean(day, name, near, tail=""):
+    """tail: end of the names of the maps, for those of full_disk_added.py that also start from another day. Log odds for plus and strength (gauss) of the day's image and averaged with those of the days around it, weights as for film (full_disk_two_films.mean)"""
     t, square = time(day), np.sqrt(np.maximum(1 - A.R**2, 1e-4)).astype(np.float32)
 
     def one(n):
-        o = np.load(MAPS / name / f"{n}.npy").astype(np.float32)
+        o = np.load(MAPS / name / f"{n}{tail}.npy").astype(np.float32)
         return (o, M.usual_strength(read(n))) if o.ndim == 2 else (o[0], 100 * np.exp(np.clip(o[1], -6, 4)))
     me = one(day)
     O_, S_, W_ = square * me[0], square * me[1], square.copy()
