@@ -838,3 +838,14 @@ was chosen on 43 days in 12 stretches, then scored once on 90 days in the 24 oth
 
 Weights: `data/full_disk_today_net/film_s0.pt`, `film_s1.pt` (and `disk_*`); scores of every day: `full_disk_today.csv`. H-alpha: Kanzelhoehe Observatory, University of Graz, Austria. Field: courtesy of
 NASA/SDO and the HMI science team.
+
+### How much better could it get? (`full_disk_limits.py`)
+
+On the 43 days for choosing (overall .815), not on the test days:
+
+- Two real magnetographs, SOHO/MDI and SDO/HMI on 14 days of 2010 and 2011: same sign for .989 of the field, regions overlap by .931. The network's .79 to .80 for the areas is not at a limit; .83 of the wrong area lies
+  within 3 pixels of the measured outline.
+- Of the .185 of the field with the wrong sign, .111 lies in patches of one sign smaller than 9 pixels (about 10,000 km across), .047 in larger patches wrong as a whole, .028 in parts of larger ones.
+- A real magnetogram of 2 or 3 days before, turned to the day, has the right sign for .852 of the field it saw; the network .822 there from images alone, both together .866 (whole disk .816 to .846). Of 4 to 6 days before: .752.
+- On the surest .7 of the field the network is right for .904, on the surest half .953.
+- Images blurred by .7 pixels (2.4 arcsec each) score the same, by 1.2 pixels .010 less, by 2 pixels .056 less (one image, one network): sharper images alone promise little.
