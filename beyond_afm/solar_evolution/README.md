@@ -110,7 +110,7 @@ near Earth means that plus wins over a wide area round the middle of the disk th
 | 1844 on | observatories further south (St Petersburg, Helsinki, later others), same paper | 80 to 82 % |
 
 **Does it follow the Sun?** Yes. Share of days on which the net field of a wide patch of the map has the sign that comes by the Earth 4.75 days later:
-SDO's magnetograms .81; Kitt Peak's of 1974 to 1992 .69 (only once each file's zero, off by a few gauss, is put right; .56 without); our map from one image .63, from a week .64, with the past two months .68. So it is also an
+SDO's magnetograms .81; Kitt Peak's of 1974 to 1992 .68 (only once each file's zero, off by a few gauss, is put right; .57 without); our map from one image .63, from a week .64, with the past two months .68. So it is also an
 independent referee: it confirms the gain of the past two months without any magnetogram.
 
 **Does it help?** Rules committed first, weights from the 127 days for choosing, then once on the 258 test days (24 stretches):
