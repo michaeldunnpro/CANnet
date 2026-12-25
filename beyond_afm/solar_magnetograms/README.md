@@ -849,3 +849,32 @@ On the 43 days for choosing (overall .815), not on the test days:
 - A real magnetogram of 2 or 3 days before, turned to the day, has the right sign for .852 of the field it saw; the network .822 there from images alone, both together .866 (whole disk .816 to .846). Of 4 to 6 days before: .752.
 - On the surest .7 of the field the network is right for .904, on the surest half .953.
 - Images blurred by .7 pixels (2.4 arcsec each) score the same, by 1.2 pixels .010 less, by 2 pixels .056 less (one image, one network): sharper images alone promise little.
+
+### Three additions tried: certainty, calcium, an older magnetogram (`full_disk_added.py`)
+
+Rules written down before anything was taught or scored, choices made on the 12 stretches for choosing, then one score on the 24 test stretches. The numbers below are those of 90 fresh days
+whose magnetograms were fetched for this and had never been looked at; with the 90 test days used before the picture is the same (`full_disk_added.csv`, `full_disk_added_older.csv`,
+`full_disk_added_both.csv`, `full_disk_added_sure.csv`). Means over stretches, 95 % intervals from drawing stretches again.
+
+| | field with the right plus or minus | overlap of regions |
+|---|---|---|
+| network in use so far (`full_disk_today.py`) | .846 [.821, .868] | .775 [.722, .819] |
+| taught 2,000 steps further, nothing added (the control) | .850 | .780 |
+| with calcium K and white light | .851, +.001 [-.001, +.002] | .816, +.035 [+.019, +.054] |
+| the same, with a magnetogram 1 day old | .861 to .942 | .831 to .839 |
+| 2 to 3 days old | .851 to .924, +.073 [+.062, +.085], better in 24 of 24 stretches | .831 to .838, +.007 [-.001, +.016] |
+| 4 to 6 days old | .848 to .893, +.045 [+.036, +.054] | .814 to .812 |
+| 7 to 10 days old | .857 to .864, +.007 [-.000, +.013] | .822 to .820 |
+
+- **Certainty.** The network's own odds, capped at .975, are honest: places called 80 % sure or more hold .65 of the field and are right for .955 [.939, .968] of it; those called 90 % sure hold .55 and
+  are right for .971. With a magnetogram 2 to 3 days old it is .80 of the field, right for .978, and the network is then a little too modest. `sun` writes the certainty of every place.
+- **Calcium and white light** come from Kanzelhöhe itself, daily since the end of July 2010; no archive but this one is needed. They say nothing new about plus and minus, but where field is and how
+  strong: correlation of the strength .883 to .907. Nearly all of it is calcium (40 days for choosing, one image, overlap without either .706, with white light .718, with calcium .823, with both .829;
+  the first is low as this network counts on calcium). Bringing the changing contrast of the calcium camera to one scale changed nothing. Without a calcium image the network without it stands in.
+- **An older magnetogram**, turned to the day, is a fourth kind of input; the map is then no longer made from images alone. By itself it is right for .946, .888, .831 and .848 at the four ages (with
+  the network where it had not seen the Sun): a day later it needs no help, after 2 to 6 days the two together are clearly better than either, after a week most of what it saw has turned away.
+  Where it did see the Sun, the two together are right for .92 after 4 to 6 days and .90 after 7 to 10, against .83 and .82 from images alone.
+- Mitaka's archive, the one with H-alpha wings (+.013 on an older network), is switched off until 4 January 2027, so the wings were not tried here.
+
+`python beyond_afm/solar_magnetograms/full_disk_added.py sun 20261219 20261216` draws the map of a day, here with SDO's magnetogram of three days before; without the second date, from images alone. Weights:
+`data/full_disk_added_net` (plain, light, older, both; two of each).

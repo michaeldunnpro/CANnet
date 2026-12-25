@@ -1,0 +1,37 @@
+from,days,said_from,said_to,said_mean,right,right_low,right_high,share_of_field
+images,fresh,0.50,0.60,0.545,0.556,0.542,0.572,0.16
+images,fresh,0.60,0.70,0.647,0.685,0.653,0.715,0.10
+images,fresh,0.70,0.80,0.750,0.808,0.774,0.841,0.08
+images,fresh,0.80,0.90,0.853,0.871,0.846,0.895,0.10
+images,fresh,0.90,0.95,0.928,0.921,0.898,0.943,0.09
+images,fresh,0.95,1.00,0.973,0.980,0.964,0.992,0.46
+images,fresh,0.80,1.00,0.948,0.955,0.939,0.968,0.65
+images,fresh,0.90,1.00,0.966,0.971,0.954,0.983,0.55
+images,fresh,0.50,1.00,0.836,0.851,0.827,0.873,1.00
+images,all,0.50,0.60,0.545,0.558,0.543,0.573,0.16
+images,all,0.60,0.70,0.647,0.684,0.654,0.711,0.10
+images,all,0.70,0.80,0.750,0.805,0.771,0.836,0.08
+images,all,0.80,0.90,0.853,0.866,0.843,0.888,0.10
+images,all,0.90,0.95,0.928,0.922,0.898,0.943,0.09
+images,all,0.95,1.00,0.973,0.981,0.967,0.991,0.47
+images,all,0.80,1.00,0.948,0.955,0.941,0.967,0.66
+images,all,0.90,1.00,0.966,0.971,0.958,0.982,0.56
+images,all,0.50,1.00,0.838,0.853,0.831,0.872,1.00
+images and magnetogram of 2 to 3 days before,fresh,0.50,0.60,0.549,0.591,0.579,0.600,0.07
+images and magnetogram of 2 to 3 days before,fresh,0.60,0.70,0.650,0.732,0.705,0.756,0.06
+images and magnetogram of 2 to 3 days before,fresh,0.70,0.80,0.751,0.819,0.777,0.851,0.07
+images and magnetogram of 2 to 3 days before,fresh,0.80,0.90,0.855,0.908,0.884,0.927,0.10
+images and magnetogram of 2 to 3 days before,fresh,0.90,0.95,0.928,0.962,0.956,0.968,0.11
+images and magnetogram of 2 to 3 days before,fresh,0.95,1.00,0.973,0.993,0.991,0.995,0.59
+images and magnetogram of 2 to 3 days before,fresh,0.80,1.00,0.952,0.978,0.973,0.983,0.80
+images and magnetogram of 2 to 3 days before,fresh,0.90,1.00,0.966,0.988,0.986,0.991,0.69
+images and magnetogram of 2 to 3 days before,fresh,0.50,1.00,0.890,0.924,0.910,0.937,1.00
+images and magnetogram of 2 to 3 days before,all,0.50,0.60,0.549,0.580,0.569,0.590,0.07
+images and magnetogram of 2 to 3 days before,all,0.60,0.70,0.650,0.738,0.713,0.758,0.07
+images and magnetogram of 2 to 3 days before,all,0.70,0.80,0.751,0.830,0.798,0.857,0.07
+images and magnetogram of 2 to 3 days before,all,0.80,0.90,0.855,0.912,0.894,0.927,0.10
+images and magnetogram of 2 to 3 days before,all,0.90,0.95,0.928,0.961,0.955,0.967,0.11
+images and magnetogram of 2 to 3 days before,all,0.95,1.00,0.973,0.993,0.991,0.995,0.58
+images and magnetogram of 2 to 3 days before,all,0.80,1.00,0.952,0.978,0.974,0.982,0.79
+images and magnetogram of 2 to 3 days before,all,0.90,1.00,0.966,0.988,0.986,0.990,0.69
+images and magnetogram of 2 to 3 days before,all,0.50,1.00,0.888,0.922,0.910,0.934,1.00

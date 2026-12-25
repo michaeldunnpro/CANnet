@@ -11,7 +11,8 @@
     python beyond_afm/solar_magnetograms/full_disk_added.py gather WHAT        teaching sets (older, light) in /dev/shm
     python beyond_afm/solar_magnetograms/full_disk_added.py teach NAME SEED    NAME: plain, older, light or both
     python beyond_afm/solar_magnetograms/full_disk_added.py maps USE NAMES...  maps of all images that the days for USE (choose, test) need
-    python beyond_afm/solar_magnetograms/full_disk_added.py sure USE NAME      how often the map is right by how sure it is
+    python beyond_afm/solar_magnetograms/full_disk_added.py sure USE NAME AGES how often the map is right by how sure it is; AGES, such as 2-3, for older and both
+    python beyond_afm/solar_magnetograms/full_disk_added.py sun DAY [OLDER]    the map of any day since August 2010 (YYYYMMDD), with SDO's magnetogram of an OLDER day if one is given
     python beyond_afm/solar_magnetograms/full_disk_added.py tell USE NAMES...  scores and gains of plain, light and film (the networks in use)
     python beyond_afm/solar_magnetograms/full_disk_added.py aged USE NAME      scores and gains of older or both by the age of the magnetogram
 
@@ -37,6 +38,9 @@ How it is judged, written down on 25 December 2026 before any of these networks 
   .817 .818. The first alone with the mean over images as well (2 to 3 days old): .909 .816, three to five times the work.
 - Certainty: a table on the choosing days (field-weighted share right against the size of the log odds) says how sure each place is; on the test days it is asked whether what is called 90 %
   sure is right in 90 %, and how much of the field that is.
+
+LAST SCORE, once, 90 fresh days in 24 stretches (README has all): calcium and white light share right .850 to .851, overlap .780 to .816 (+.035 [+.019, +.054]); with a magnetogram 2 to 3 days
+old as well share right .851 to .924 (+.073 [+.062, +.085]), 4 to 6 days .848 to .893, 7 to 10 days .857 to .864; places called 80 % sure or more are right for .955 and hold .65 of the field.
 
 Images: Kanzelhoehe Observatory, University of Graz, Austria. Field: courtesy of NASA/SDO and the HMI science team.
 """
@@ -421,19 +425,30 @@ def aged(which, name="older"):
         save(R, f"full_disk_added_{name}.csv")
 
 
+def answer(day, name, e=None):
+    """Log odds and strength as chosen. name: one kind of network, two joined by + (signs averaged, strength of the last), or, with an older magnetogram of day e, older or both"""
+    near = K.matches(day)
+    if e:
+        one, base = K.mean(day, name, {}, f"_{e}")[0], K.mean(day, "plain" if name == "older" else "light", near)[1]
+        return (one[0] + base[0]) / 2, (one[1] + base[1]) / 2
+    P = [K.mean(day, n, near)[1] for n in name.split("+")]
+    return np.mean([o for o, _ in P], 0), P[-1][1]
+
+
 def sure_one(q):
-    day, name = q
-    v, o = K.field(day), K.mean(day, name, K.matches(day))[1][0]
+    day, name, e = q
+    v, o = K.field(day), answer(day, name, e)[0]
     k = (np.abs(v) > 30) & (A.R < M.EDGE)
     return Q.number(day) // 28, K.chance(o[k]), np.abs(v[k]), (o > 0)[k] == (v > 0)[k]
 
 
-def sure(which, name="film"):
-    L = scored(which)
+def sure(which, name="film", ages=None):
+    """ages: for older and both, the class of ages, such as 2-3"""
+    L = [(d, None) for d in scored(which)] if ages is None else [(d, e) for d in scored(which) for c, e, _ in youngest(d) if ages == f"{c[0]}-{c[1]}"]
     with ProcessPoolExecutor(4) as p:
-        R = list(p.map(sure_one, [(d, name) for d in L]))
+        R = list(p.map(sure_one, [(d, name, e) for d, e in L]))
     for only, what in ((True, "fresh days"), (False, "all days")):
-        q = [r for d, r in zip(L, R) if not only or d in fresh()]
+        q = [r for (d, _), r in zip(L, R) if not only or d in fresh()]
         T = sorted({r[0] for r in q})
         J = np.random.default_rng(0).integers(0, len(T), (4000, len(T)))
 
@@ -449,6 +464,45 @@ def sure(which, name="film"):
             print(f"   said {lo:.2f} to {hi:.2f} (mean {m[2] / m[0]:.3f}): right {m[1] / m[0]:.3f} [{c[0]:.3f}, {c[1]:.3f}], {m[0]:.2f} of the field")
 
 
+def sun(day, older=None):
+    """A day's map from the images of Kanzelhoehe up to 3 days before and after (H-alpha, calcium, white light) and, if a day is given for it, SDO's magnetogram of 1 to 10 days before.
+    -> STORE/added_DAY.npz as full_disk_today.py's sun: field in gauss, log odds, how likely plus or minus is right (sure), strength; 410 x 410, north up, west right"""
+    K.STORE.mkdir(exist_ok=True)
+    f = K.STORE / "listed.json"
+    if day not in K.images() or day not in listed():
+        y = dt.datetime.strptime(day, "%Y%m%d").year
+        (K.STORE / "images.json").write_text(json.dumps(K.images() | {f"{d:%Y%m%d}": (str(t), u) for d, (t, u) in D.synoptic(y).items()}))
+        f.unlink(missing_ok=True)
+        K.images.cache_clear(), listed.cache_clear()
+    L = [n for n in K.around(day) if (K.STORE / f"h_{n}.npy").exists() or K.picture(Q.once(K.images()[n][1]), n) is None]
+    if day not in L:
+        raise SystemExit(f"{day}: no H-alpha image")
+    for n in L:
+        if not (K.STORE / f"c_{n}.npz").exists():
+            u = {k: min(v, key=lambda q: abs(when(q) - K.time(n))) for k, v in listed().get(n, {}).items()}  # noqa: B023
+            lay(n, u, {k: Q.once(v) for k, v in u.items()})
+    for name in ("plain", "light"):
+        (K.MAPS / name).mkdir(exist_ok=True, parents=True)
+        todo = [(n, None) for n in L if not file(name, n).exists()]
+        for n, _ in [q for q in todo if name == "light" and not has_calcium(q[0])]:
+            np.save(file(name, n), np.load(file("plain", n)))
+        map_some((name, [q for q in todo if not file(name, *q).exists()]))
+    name = "both" if has_calcium(day) else "older"
+    if older:
+        if not 1 <= Q.number(day) - Q.number(older) <= OLDEST:
+            raise SystemExit("the older magnetogram has to be 1 to 10 days older")
+        if not (K.STORE / f"v_{older}.npy").exists():
+            with ProcessPoolExecutor(1, get_context("spawn")) as cpu:
+                K.get_fields([older], cpu)
+        (K.MAPS / name).mkdir(exist_ok=True, parents=True)
+        if not file(name, day, older).exists():
+            map_some((name, [(day, older)]))
+    o, s = answer(day, name, older) if older else answer(day, "plain+light")
+    f = K.STORE / f"added_{day}.npz"
+    np.savez_compressed(f, field=(s * np.tanh(o / 2)).astype(np.float32), odds=o.astype(np.float32), sure=K.chance(o).astype(np.float32), strength=s.astype(np.float32), ha=M.halves(K.read(day)), time=str(K.time(day)))
+    print(f, "from", len(L), "days of images" + (f" and the magnetogram of {older}" if older else ""))
+
+
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(fields=fields, pictures=pictures, gather=gather, teach=teach, maps=maps, tell=tell, aged=aged, sure=sure)[sys.argv[1]](*sys.argv[2:])
+    dict(fields=fields, pictures=pictures, gather=gather, teach=teach, maps=maps, tell=tell, aged=aged, sure=sure, sun=sun)[sys.argv[1]](*sys.argv[2:])
