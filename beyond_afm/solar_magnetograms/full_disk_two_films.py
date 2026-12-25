@@ -175,15 +175,83 @@ def fresh():
             if t:
                 np.save(T.STORE / "field" / f"{d}.npy", v.astype(np.float32))
             when.write_text(json.dumps(json.loads(when.read_text()) | {d: str(t)}))
+    mitaka_round(C)
+    print("done", flush=True)
+
+
+def mitaka_round(days):
+    """Mitaka's film within DAYS days of these, one image a day, three requests at a time"""
     with ThreadPoolExecutor(3) as p:
         S = T.film_list(p)
-        near = {f"{dt.datetime.strptime(d, '%Y%m%d') + dt.timedelta(days=k):%y%m%d}" for d in C for k in range(-DAYS, DAYS + 2)}
-        want = [n for k in sorted(near) for n in sorted(S.get(k, []), key=lambda n: abs(int(n[8:10]) - 10))[:1] if not (T.STORE / "film" / f"{n}.jpg").exists()]
+        near = {f"{dt.datetime.strptime(d, '%Y%m%d') + dt.timedelta(days=k):%y%m%d}" for d in days for k in range(-DAYS, DAYS + 2)}
+        want = [n for k in sorted(near) if not any((T.STORE / "film" / f"{n}.jpg").exists() for n in S.get(k, [])) for n in sorted(S.get(k, []), key=lambda n: abs(int(n[8:10]) - 10))[:1]]
         print(len(want), "images of Mitaka", flush=True)
         for n, b in zip(want, p.map(lambda n: Y.read(f"{Y.URL}/19{n[2:4]}/{n}.jpg"), want)):
             if b:
                 (T.STORE / "film" / f"{n}.jpg").write_bytes(b)
-    print("done", flush=True)
+
+
+def field(day):
+    """Kitt Peak's field of a day as measured, 410 x 410"""
+    return np.load(T.STORE / "field" / f"{day}.npy").astype(np.float32)
+
+
+def more(which="teach"):
+    """teach: all other days of the teaching stretches with a magnetogram and Kanzelhoehe's film of the same day, a week either side of the stretches kept aside left out.
+    check: the days of the middle fortnights of the stretches kept aside that were left, with both films within DAYS days"""
+    K, L = json.loads((T.STORE / "kitt_peak.json").read_text()), film_list()
+    side = lambda d: d // 28 % 5 == 1 and d % 28 < 7 or d // 28 % 5 == 4 and d % 28 >= 21  # noqa: E731
+    good = (lambda d: d // 28 % 5 and not side(d)) if which == "teach" else (lambda d: d // 28 % 5 == 0 and 7 <= d % 28 < 21)
+    C = {"19" + n[:6]: (folder, n) for n, folder in K.items() if "19" + n[:6] in L and good(number("19" + n[:6]))}
+    order = sorted(C, key=lambda d: (number(d) % 3, d))  # every third day first, so that a run that is cut short has days from all years
+    fields_, films = [d for d in order if d not in fetched()], order
+    if which == "check":
+        films = sorted({x for d in order for k in range(-DAYS, DAYS + 1) for x in [f"{dt.datetime.strptime(d, '%Y%m%d') + dt.timedelta(days=k):%Y%m%d}"] if x in L})
+        mitaka_round(order)
+    films = [d for d in films if not (STORE / f"{d}.npz").exists()]
+    print(len(C), "days;", len(fields_), "magnetograms and", len(films), "images to fetch", flush=True)
+    f = T.STORE / "when_more.json"
+    W_ = json.loads(f.read_text()) if f.exists() else {}
+
+    def magnetogram(d):
+        b = T.kitt_peak(f"{O.KP}512_cdrom/512_{C[d][0]}/{C[d][1]}")
+        return d, *cpu.submit(measured, b, d).result()
+
+    def film(d):
+        return d, cpu.submit(keep, once(f"{KSO}{d[:4]}/{L[d][1]}"), d).result()
+    with ThreadPoolExecutor(2) as p, ThreadPoolExecutor(2) as q, ProcessPoolExecutor(4) as cpu:
+        A_, B_ = [p.submit(magnetogram, d) for d in fields_], [q.submit(film, d) for d in films]
+        try:
+            for i, r in enumerate(A_):
+                d, t, why = r.result()
+                W_[d] = t
+                if why:
+                    print(d, why, flush=True)
+                if i % 50 == 49:
+                    f.write_text(json.dumps(W_))
+                    print(i + 1, "magnetograms,", sum(x.done() for x in B_), "images", flush=True)
+            f.write_text(json.dumps(W_))
+            bad = [r.result() for r in B_]
+        except RuntimeError:
+            p.shutdown(wait=False, cancel_futures=True), q.shutdown(wait=False, cancel_futures=True)
+            raise
+    print("done; not readable:", [r for r in bad if r[1]], flush=True)
+
+
+def measured(b, d):
+    warnings.filterwarnings("ignore")
+    try:
+        v, t = O.measured(b, d)
+    except (ValueError, KeyError, TypeError, StopIteration, OSError, EOFError, IndexError) as e:
+        return "", repr(e)[:80]
+    np.save(T.STORE / "field" / f"{d}.npy", v.astype(np.float16))
+    return str(t), ""
+
+
+def fetched():
+    """Days whose magnetogram was fetched, with those whose header gives no time"""
+    f = T.STORE / "when_more.json"
+    return set(json.loads((T.STORE / "days.json").read_text())) | set(json.loads((T.STORE / "when.json").read_text())) | set(json.loads(f.read_text()) if f.exists() else {})
 
 
 def tokyo_one(n):
@@ -228,7 +296,7 @@ def lay_one(q):
     warnings.filterwarnings("ignore")
     day, film = q
     (ha, t), w = image(film), dt.datetime.fromisoformat(times()[day])
-    v, b0, hours = np.load(T.STORE / "field" / f"{day}.npy"), M.tilt(t), (w - t).total_seconds() / 3600
+    v, b0, hours = field(day), M.tilt(t), (w - t).total_seconds() / 3600
     v, turn, shift, clear = O.lay(ha, v, b0, hours)
     big = np.repeat(np.repeat(v, 2, 0), 2, 1)
     out = dict(day=day, film=film, time=str(t), b0=b0, hours=round(hours, 2), turn=turn, shift=shift, clear=round(clear, 3), r=round(D.agree(ha, big), 3))
@@ -239,10 +307,14 @@ def lay_one(q):
     return out
 
 
+@cache
 def times():
     """Day -> time of Kitt Peak's magnetogram"""
-    W = {d: q["when"] for d, q in json.loads((T.STORE / "days.json").read_text()).items()}
-    return W | {d: t for d, t in json.loads((T.STORE / "when.json").read_text()).items() if t}
+    out = {d: q["when"] for d, q in json.loads((T.STORE / "days.json").read_text()).items()}
+    for n in ("when.json", "when_more.json"):
+        if (T.STORE / n).exists():
+            out |= {d: t for d, t in json.loads((T.STORE / n).read_text()).items() if t}
+    return out
 
 
 def lay():
@@ -250,7 +322,9 @@ def lay():
     f = STORE / "laid.json"
     R = json.loads(f.read_text()) if f.exists() else []
     R = {(q["day"], q["film"]): q for q in R if "drop" in q or (PAIRS / f"{q['day']}_{q['film']}.npy").exists()}
-    todo = [(d, n) for d in sorted(times()) for n in (d, f"{dt.datetime.strptime(d, '%Y%m%d') + dt.timedelta(1):%Y%m%d}") if (d, n) not in R and (STORE / f"{n}.npz").exists()]
+    f_ = T.STORE / "when_more.json"
+    later = set(json.loads(f_.read_text())) if f_.exists() else set()  # these with the film of the same day alone
+    todo = [(d, n) for d in sorted(times()) for n in (d, f"{dt.datetime.strptime(d, '%Y%m%d') + dt.timedelta(1):%Y%m%d}")[:1 if d in later else 2] if (d, n) not in R and (STORE / f"{n}.npz").exists()]
     with ProcessPoolExecutor(4) as p:
         R |= {(q["day"], q["film"]): q for q in p.map(lay_one, todo, chunksize=4)}
     f.write_text(json.dumps([R[k] for k in sorted(R)], indent=0))
@@ -312,13 +386,57 @@ def again(name):
     print("done")
 
 
-def teach(name, seed, steps, fold="", start=""):
+def look_new(q):
+    import torch
+    torch.set_num_threads(1)
+    name, fold, L = q
+    net, out = nets(name, fold), []
+    for i, day in L:
+        ha, t = image(day)
+        v = np.load(PAIRS / f"{day}_{day}.npy").astype(np.float32) * (-1 if swapped(day) else 1)
+        p = W.maps(ha, t, M.tilt(t), net, stride=80)
+        out.append((i, np.round(ha * 100).astype(np.uint8), A.lay_by_strength(100 * np.exp(np.clip(p[1], -6, 4)), v, "all").astype(np.float16)))
+    return out
+
+
+def extend(name):
+    """The days of more added to the teaching set, their field laid by the strength that the network not taught on their stretch sees; signs that neighbours say are swapped turned over, in the older part too"""
+    out = Path(W.SET)
+    Q = json.loads((out / "list.json").read_text())
+    there = {(q["day"], q["film"]) for q in Q}
+    new = [q for q in json.loads((STORE / "laid.json").read_text()) if "drop" not in q and use(q["day"]) == "teach" and q["film"] == q["day"] and (q["day"], q["film"]) not in there]
+    n = len(Q)
+    big = {k: np.lib.format.open_memmap(out / f"{k}_more.npy", "w+", a.dtype, (n + len(new), *a.shape[1:])) for k in ("ha", "field_again") for a in [np.load(out / f"{k}.npy", mmap_mode="r")]}
+    for k, b in big.items():
+        a = np.load(out / f"{k}.npy", mmap_mode="r")
+        for i in range(0, n, 100):
+            b[i:min(i + 100, n)] = a[i:i + 100]
+    todo = {f: [(n + i, q["day"]) for i, q in enumerate(new) if number(q["day"]) // 28 % 5 == f] for f in (1, 2, 3, 4)}
+    done, t0 = 0, time.time()
+    with ProcessPoolExecutor(4, get_context("spawn")) as p:
+        turned = [d for d, x in zip(sorted({q["day"] for q in Q}), p.map(swapped, sorted({q["day"] for q in Q}), chunksize=8)) if x]
+        for i, q in enumerate(Q):
+            if q["day"] in turned:
+                big["field_again"][i] *= -1
+        for r in p.map(look_new, [(name, f, L[i:i + 12]) for f, L in todo.items() for i in range(0, len(L), 12)]):
+            for i, a, v in r:
+                big["ha"][i], big["field_again"][i] = a, v
+            done += len(r)
+            if done // 12 % 10 == 0:
+                print(done, len(new), f"{time.time() - t0:.0f} s", flush=True)
+        turned += [d for d, x in zip([q["day"] for q in new], p.map(swapped, [q["day"] for q in new], chunksize=8)) if x]
+    Q += [dict(day=q["day"], film=q["film"], time=q["time"], b0=q["b0"], kind="kso") for q in new]
+    (out / "list_more.json").write_text(json.dumps(Q))
+    print("done:", len(Q), "images of", len({q["day"] for q in Q}), "days, from Kanzelhoehe", sum(q["kind"] == "kso" for q in Q), "; signs turned over:", turned)
+
+
+def teach(name, seed, steps, fold="", start="", more=""):
     """start: name of the networks to go on from, now with the field laid by strength; fold 1 to 4: without that fold's stretches, and without days within two weeks of the days it is scored on"""
     left = [number(d) for d, u in T.listed().items() if u == "teach" and fold and number(d) // 28 % 5 == int(fold)]
     keep = lambda d: not (fold and number(d) // 28 % 5 == int(fold)) and all(abs(number(d) - k) >= 14 for k in left)  # noqa: E731
     NETS.mkdir(exist_ok=True)
     f = lambda n: NETS / (f"{n}_s{seed}.pt" if not fold else f"fold{fold}_{n}_s{seed}.pt")  # noqa: E731
-    how = dict(start=f(start), field="field_again", top=1.5e-3) if start else {}
+    how = dict(start=f(start), field="field_again", top=1.5e-3, more="_more" if more else "") if start else {}
     W.train(f"{name}_s{seed}" + (f"_without{fold}" if fold else ""), int(seed), int(steps), keep, f(name), **how)
 
 
@@ -493,7 +611,7 @@ def swapped(day):
     """True where Kitt Peak's file has plus and minus the wrong way round: its other magnetograms within 5 days, two or more, say the opposite. The network is not asked"""
     t, r = dt.datetime.fromisoformat(times()[day]), []
     k, b0 = A.R < .8, M.tilt(t)
-    read_ = lambda d: A.G(np.nan_to_num(np.load(T.STORE / "field" / f"{d}.npy")) * (A.R < .95), 6)  # noqa: E731
+    read_ = lambda d: A.G(np.nan_to_num(field(d)) * (A.R < .95), 6)  # noqa: E731
     for d, w in times().items():
         h = (dt.datetime.fromisoformat(w) - t).total_seconds() / 3600
         if d != day and abs(h) <= 125 and (T.STORE / "field" / f"{d}.npy").exists():
@@ -583,4 +701,4 @@ def tell_score(lab, R):
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(get=get, fresh=fresh, tokyo=tokyo, lay=lay, gather=gather, again=again, teach=teach, maps=maps, folds=folds, tell=tell, score=score)[sys.argv[1]](*sys.argv[2:])
+    dict(get=get, fresh=fresh, more=more, tokyo=tokyo, lay=lay, gather=gather, again=again, extend=extend, teach=teach, maps=maps, folds=folds, tell=tell, score=score)[sys.argv[1]](*sys.argv[2:])
