@@ -71,18 +71,19 @@ def start():
     NETS = N.nets()
 
 
-def turn(b0, hours):
-    """Where a place on the grid is `hours` later (Snodgrass rotation, seen from Earth): row, column, is it in view"""
+def turn(b0, hours, then=None):
+    """Where a place on the grid is `hours` later (Snodgrass rotation, seen from Earth): row, column, is it in view; then: tilt of the axis at that time, where it has changed"""
     b, z = np.radians(b0), np.sqrt(np.maximum(1 - X**2 - Y**2, 0))
     s = np.clip(Y * np.cos(b) + z * np.sin(b), -1, 1)
     la, lo = np.arcsin(s), np.arctan2(X, z * np.cos(b) - Y * np.sin(b))
     lo = lo + np.radians(14.713 - 2.396 * s**2 - 1.787 * s**4 - .9856) * hours / 24
+    b = b if then is None else np.radians(then)
     y, x = np.sin(la) * np.cos(b) - np.cos(la) * np.cos(lo) * np.sin(b), np.cos(la) * np.sin(lo)
     return y / STEP + D.HALF / 2 - .5, x / STEP + D.HALF / 2 - .5, np.sin(la) * np.sin(b) + np.cos(la) * np.cos(lo) * np.cos(b) > .1
 
 
-def back(a, b0, hours):
-    y, x, seen = turn(b0, hours)
+def back(a, b0, hours, then=None):
+    y, x, seen = turn(b0, hours, then)
     return np.where(seen, D.ndimage.map_coordinates(np.asarray(a, np.float32), [y, x], order=1), 0).astype(np.float32)
 
 

@@ -29,8 +29,12 @@ def leading(when, lat):
 
 class Net(N.Net):
     """Two answers for each place: log odds for the leading sign, log of the strength in units of 100 gauss"""
-    def __init__(self, width=N.WIDTH, more=0):
+    def __init__(self, width=N.WIDTH, more=0, wide=0):
+        """more: further inputs added to the seven through a 1 x 1 convolution (full_disk_extra.py); wide: further inputs of the first convolution itself (full_disk_added.py)"""
         super().__init__(width)
+        if wide:
+            c = self.down[0][0]
+            self.down[0][0] = nn.Conv2d(7 + wide, c.out_channels, 3, padding=1, bias=False)
         w = self.out.in_channels
         self.out = nn.Conv2d(w, 2, 1)
         if more:
@@ -64,6 +68,9 @@ class Net(N.Net):
 
 
 class Tiles:
+    def extra(self, k, cut, lead, rng):
+        """Further inputs of a tile of image k for full_disk_added.py; cut(map) cuts them as the field is cut"""
+
     def __init__(self, keep, field="field", more=""):
         """keep(day) says whether a day is used; field: "field" as laid by brightness or "field_again" as laid by the strength a first network sees. Kanzelhoehe's images, fewer and better, count twice"""
         T = [t for t in json.load(open(f"{SET}/list{more}.json"))]
@@ -93,10 +100,12 @@ class Tiles:
         ha = np.zeros((820, 820), np.float32)
         ha[a:i + 150, b:j + 150] = self.ha[k, a:i + 150, b:j + 150] / np.float32(100)
         x = N.tile(ha, i, j, south, b0, bend=m)
-        v = N.cut(np.asarray(self.v[k], np.float32), i // 2, j // 2, h, m)
-        v = (v[::-1] if south else v) * float(leading(when, N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0)))
+        cut = lambda a: N.cut(a, i // 2, j // 2, h, m)[::-1 if south else 1]  # noqa: E731
+        lead = float(leading(when, N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0)))
+        v = cut(np.asarray(self.v[k], np.float32)) * lead
         x[:4] = x[:4] * rng.uniform(.7, 1.4) + rng.uniform(-.2, .2) * x[6]
-        return x, v.astype(np.float32)
+        e = self.extra(k, cut, lead, rng)
+        return x if e is None else np.concatenate([x, e]), v.astype(np.float32)
 
 
 def loss(p, y, on):
@@ -107,11 +116,11 @@ def loss(p, y, on):
     return sign, ((l.exp() - s * l) * on).sum() / on.sum()
 
 
-def train(name, seed, steps, keep, out, batch=16, share=.25, start=None, field="field", top=2e-3, more=""):
-    """start: weights to go on from, else full_disk_net.py's"""
+def train(name, seed, steps, keep, out, batch=16, share=.25, start=None, field="field", top=2e-3, more="", tiles=None, wide=0):
+    """start: weights to go on from, else full_disk_net.py's; tiles: another teaching set, with `wide` further inputs"""
     torch.set_num_threads(1)
     torch.manual_seed(seed)
-    T, rng, net = Tiles(keep, field, more), np.random.default_rng(seed), load(start) if start else Net.begin(seed)
+    T, rng, net = tiles or Tiles(keep, field, more), np.random.default_rng(seed), load(start, wide) if start else Net.begin(seed)
     print(name, len(T.Q), "images", flush=True)
     opt = torch.optim.AdamW(net.parameters(), 1e-3, weight_decay=.02)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, top, total_steps=steps)
@@ -136,20 +145,27 @@ def train(name, seed, steps, keep, out, batch=16, share=.25, start=None, field="
     torch.save({k: v.half() for k, v in net.state_dict().items()}, out)
 
 
-def load(f):
+def load(f, wide=0):
+    """wide: add that many inputs, which do nothing until taught"""
     q = torch.load(f)
-    n = Net(q["down.0.0.weight"].shape[0], q["first.weight"].shape[1] if "first.weight" in q else 0)
+    c = q["down.0.0.weight"]
+    if wide:
+        c = q["down.0.0.weight"] = torch.cat([c, torch.zeros(len(c), wide, 3, 3, dtype=c.dtype)], 1)
+    n = Net(c.shape[0], q["first.weight"].shape[1] if "first.weight" in q else 0, c.shape[1] - 7)
     n.load_state_dict({k: v.float() for k, v in q.items()})
     return n.eval()
 
 
-def maps(ha, when, b0, nets, stride=64, rule=leading):
-    """The whole disk, a value per two pixels: log odds for plus and, for networks that answer it, log of the strength (100 gauss). As full_disk_map.log_odds, fewer tiles"""
+def maps(ha, when, b0, nets, stride=64, rule=leading, extra=None, signed=()):
+    """extra: further inputs, maps with a value per two pixels; signed: those of them that hold plus and minus. The whole disk, a value per two pixels: log odds for plus and, for networks that answer it, log of the strength (100 gauss). As full_disk_map.log_odds, fewer tiles"""
     n, h = SIZE // 2, SIZE // 4
     w = np.outer(*[np.sin(np.pi * (np.arange(n) + .5) / n) ** 2] * 2)
     P = [(i, j) for i in range(10, 820, stride) for j in range(10, 820, stride) if np.hypot(i - 410, j - 410) * D.STEP < 1]
     lat = [float(N.latitude((i - 409.5) * D.STEP, (j - 409.5) * D.STEP, b0)) for i, j in P]
     X = torch.from_numpy(np.stack([N.tile(ha, i, j, q < 0, b0) for (i, j), q in zip(P, lat)]))
+    if extra is not None:
+        E = np.stack([[N.cut(a, i // 2, j // 2, n)[::-1 if q < 0 else 1] * (float(rule(when, q)) if c in signed else 1) for c, a in enumerate(extra)] for (i, j), q in zip(P, lat)])
+        X = torch.cat([X, torch.from_numpy(E.astype(np.float32))], 1)
     R = torch.stack([N.predict(m, X) for m in nets]).mean(0).numpy()
     R = R[:, None] if R.ndim == 3 else R
     A, S = np.zeros((R.shape[1], 410 + n, 410 + n)), np.zeros((410 + n, 410 + n))
