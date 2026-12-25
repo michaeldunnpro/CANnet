@@ -29,6 +29,18 @@ PROTOCOL, written before any of these networks was used on a day kept aside.
 - Areas: active regions as measured (mean strength over about 40 arcsec above 40 G, within .9 radii) against the same from the predicted strength: overlap (Dice) and area ratio, beside
   the strength read off the brightness of the film as before.
 
+MORE DAYS (asked for after that score):
+
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py more                every other day of the teaching stretches with Kanzelhoehe's film (then lay)
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py more check          the days left in the middle fortnights of the stretches kept aside (then tokyo, lay)
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py extend sharp        the new days into the teaching set
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py teach more 0 4000 1 sharp more       (folds 1 to 4) taught on with them
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py compare more sharp  both sets of networks on every day kept aside
+
+Rules, written before "more" was used on a day kept aside: whether it is better than "sharp" is judged first on the 125 teaching days (tell list sharp more); then once on all days kept aside, by the
+difference of the share with the right sign (mean of maps, everything as in the protocol above) by stretches, with its 95 % interval. The level is read on the days never scored before; they lie a day
+or two from days scored before, in the same stretches, so they are no new test of what holds at other times.
+
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria; credit NAOJ. NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
 """
 import csv
@@ -63,7 +75,7 @@ import full_disk_teach_film as T
 
 STORE, PAIRS, TOKYO = T.STORE / "kso", Path("/dev/shm/kso_pairs"), T.STORE / "tokyo"
 MAPS, NETS, DAYS, LEAST = Path("/dev/shm/two_maps"), D.X.DATA / "full_disk_two_films", 3, .15
-TABLE = Path(__file__).parent / "full_disk_two_films.csv"
+TABLE, MORE = (Path(__file__).parent / f"full_disk_{n}.csv" for n in ("two_films", "two_films_more"))
 HM, FADE = .25, 4  # weight of Mitaka's maps against Kanzelhoehe's; days over which a map's weight falls to 1/e
 KSO = "https://cesar.kso.ac.at/hafilm/FITS/synoptic/"
 
@@ -682,6 +694,30 @@ def score(name):
         w.writerows({k: round(x, 4) if isinstance(x, float) else x for k, x in r.items()} for r in out)
 
 
+def compare(new, old):
+    """Two sets of networks on every day of the stretches kept aside: those scored before (TABLE) and those never scored"""
+    before = {r["day"] for r in csv.DictReader(TABLE.open())}
+    days = sorted(d for d in mains() if use(d) == "check")
+    with ProcessPoolExecutor(4) as p:
+        list(p.map(join_one, days, chunksize=2))
+        R = list(p.map(rate, [(d, n) for n in (new, old) for d in days], chunksize=2))
+    A_, B_ = ({r["day"]: r for r in R if r["name"] == n} for n in (new, old))
+    keep_ = ("day", "stretch", "main", "swapped", "one right", "mean right", "mean right in regions", "mean right outside", "mean area", "mean area_ratio", "mean overlap", "mean overlap_equal")
+    out = [{k: A_[d][k] for k in keep_} | {f"{old} {k}": B_[d][k] for k in keep_[4:]} | dict(scored_before=d in before) for d in days]
+    with MORE.open("w", newline="") as f:
+        w = csv.DictWriter(f, out[0], lineterminator="\n")
+        w.writeheader()
+        w.writerows({k: round(x, 4) if isinstance(x, float) else x for k, x in r.items()} for r in out)
+    for lab, Q in (("all days", out), ("never scored before", [r for r in out if not r["scored_before"]]), ("scored before", [r for r in out if r["scored_before"]])):
+        S = sorted({r["stretch"] for r in Q})
+        J = np.random.default_rng(0).integers(0, len(S), (4000, len(S)))
+        print(f"\n{lab}: {len(Q)} days in {len(S)} stretches; signs turned over on", [r["day"] for r in Q if r["swapped"]])
+        for k in ("one right", "mean right", "mean right in regions", "mean right outside", "mean overlap", "mean overlap_equal"):
+            m = np.array([[np.mean([r[c] for r in Q if r["stretch"] == s]) for c in (k, f"{old} {k}")] for s in S])
+            ci = lambda e: f"{e.mean():.3f} [{np.quantile(e[J].mean(1), .025):+.3f}, {np.quantile(e[J].mean(1), .975):+.3f}]"  # noqa: B023, E731
+            print(f"   {k:24s} {new} {ci(m[:, 0])}  {old} {ci(m[:, 1])}  difference {ci(m[:, 0] - m[:, 1])}, better in {(m[:, 0] > m[:, 1]).sum()} of {len(S)}")
+
+
 def tell_score(lab, R):
     S = sorted({r["stretch"] for r in R})
     J = np.random.default_rng(0).integers(0, len(S), (4000, len(S)))
@@ -701,4 +737,4 @@ def tell_score(lab, R):
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    dict(get=get, fresh=fresh, more=more, tokyo=tokyo, lay=lay, gather=gather, again=again, extend=extend, teach=teach, maps=maps, folds=folds, tell=tell, score=score)[sys.argv[1]](*sys.argv[2:])
+    dict(get=get, fresh=fresh, more=more, tokyo=tokyo, lay=lay, gather=gather, again=again, extend=extend, teach=teach, maps=maps, folds=folds, tell=tell, score=score, compare=compare)[sys.argv[1]](*sys.argv[2:])
