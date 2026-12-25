@@ -455,17 +455,18 @@ def folds(name):
 
 
 def mean(day, name, hm=HM, fade=FADE):
-    """Main image, time, field, then log odds for plus and strength (gauss) of the main image alone and averaged over both observatories and the days around it"""
+    """Main image, time, field, then log odds for plus and strength (gauss) of the main image alone and averaged over both observatories and the days around it.
+    A place counts by how squarely it was seen: the cosine of its distance from the middle of the disk at the time"""
     ha, t, v, o, L = together(day, name)
     split = lambda p, h: (p[0], 100 * np.exp(np.clip(p[1], -6, 4))) if p.ndim == 3 else (p, h)  # noqa: E731
     o, s = split(o, M.usual_strength(ha))
-    w = 1. if mains()[day][2] == "kso" else hm
-    O_, S_, W_ = w * o, w * s, np.full_like(o, w)
+    square = np.sqrt(np.maximum(1 - A.R**2, 1e-4)).astype(np.float32)
+    w = square * (1. if mains()[day][2] == "kso" else hm)
+    O_, S_, W_ = w * o, w * s, w.copy()
     for k, days, _, p, see in L:
-        q = (1. if k == "kso" else hm) * np.exp(-abs(days) / fade)
-        p = split(p, None)
-        O_, W_ = O_ + q * p[0], W_ + q * see
-        S_ = S_ + q * (p[1] * (see > .5) if p[1] is not None else s * see)
+        q = (1. if k == "kso" else hm) * np.exp(-abs(days) / fade) * F.back(square, M.tilt(t), 24 * days) * (see > .5)
+        p = split(p, s)
+        O_, S_, W_ = O_ + q * p[0], S_ + q * p[1], W_ + q
     return ha, t, v, (o, s), (O_ / W_, S_ / W_)
 
 
