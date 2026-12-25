@@ -18,6 +18,8 @@ PROTOCOL, written before any of these maps was scored.
   overlap (Dice) of active regions (mean strength over about 40 arcsec above 40 G, within .9 radii); both of the mean over the images up to 3 days before and after, weights as for film.
 - Last score, once: the chosen version against "now", means over a stretch's days and then over stretches, 95 % interval by drawing stretches. The new strength is adopted if the interval of the
   difference in overlap lies above 0; the new sign only if that of the share right has its lower end above -.005, otherwise the sign stays with full_disk_net.py's networks.
+- Added when "now" and "old film" had been scored on the days for choosing, before anything was taught here and before the test days: places seen beyond .95 radii do not count in the mean (there
+  "now" read off strong field at the dark edge), and the overlap of the chosen version is compared with that of "now" from the day's image alone as well, whichever of the two is better.
 - Days without an active region have no overlap to score and are left out.
 
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria. Field: SDO/HMI, courtesy of NASA/SDO and the HMI science team, times 1.4 (SOHO/MDI's scale, full_disk.field).
@@ -220,7 +222,7 @@ def mean(day, name, near):
     for n, r in near.items():
         if r >= Q.LEAST:
             h = (time(n) - t).total_seconds() / 3600
-            w = np.exp(-abs(h) / 24 / Q.FADE) * F.back(square, M.tilt(t), h) * (F.back(np.ones_like(square), M.tilt(t), h) > .5)
+            w = np.exp(-abs(h) / 24 / Q.FADE) * F.back(square, M.tilt(t), h) * (F.back((A.R < .95).astype(np.float32), M.tilt(t), h) > .99)  # the last bit of the disk has no brightness to go by
             o, s = (F.back(a, M.tilt(t), h) for a in one(n))
             O_, S_, W_ = O_ + w * o, S_ + w * s, W_ + w
     return me, (O_ / W_, S_ / W_)
