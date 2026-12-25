@@ -2,20 +2,22 @@
 
     python beyond_afm/solar_history/births.py flux        flux within 60,000 km of every place, for every map of the film and every magnetogram -> /dev/shm/births.npz
     python beyond_afm/solar_history/births.py check       growth on film against growth in Kitt Peak's magnetograms, same places, same days
+    python beyond_afm/solar_history/births.py yardstick   the same sums for the two fastest regions of SDO's time
     python beyond_afm/solar_history/births.py run         the list of fastest growths -> births.csv
 
 Kitt Peak measured the field once on seven days of ten; film from Austria (about 8 h UT) and Tokyo (about 1 h UT) fills days between and shows a region at up to three times a day.
 
 RULES, written on 26 December 2026 before it was run.
 - Flux: strength (network's for the film, measured for magnetograms, zero of the magnetograph taken out) above 50 G, divided by mu squared (field taken as upright, areas seen aslant), summed within 60,000 km;
-  only where mu is above .6.
+  only where mu is above .77 (within 40 degrees of the middle): nearer the limb the yardstick region of 2014, long full grown, still "grew" by 1.5e21 Mx per hour, which is the slant of its field.
 - Growth: flux of a place less the flux of the same place, carried by the Sun's rotation, in another image of the same observatory 15 to 36 hours before, per hour. Magnetograms the same among themselves.
 - One birth or growth is counted once: the largest growth within 3 days and 100,000 km. It is listed only if the next image within 36 hours, of either observatory or Kitt Peak, still has 60 % of the flux after it,
   and files flagged by archive_audit.py are left out.
 - The film's growth counts as a measurement only if `check` shows r of .6 or more with Kitt Peak's growth on the same days at places with 5e20 Mx of growth in either; the film's numbers are then scaled by the
   ratio found there.
-- Yardstick: AR 12673 on 3 September 2017, 4.93 (+.11, -.13) x 10^20 Mx per hour in both signs together at its fastest (Sun and Norton 2017), but that is a rate over a few hours of much finer data; so the same
-  sum of the same kind, a day apart, is taken from SDO's magnetograms of 1 to 5 September 2017, brought to this grid.
+- Yardstick: AR 12673 of September 2017, "one of the fastest magnetic flux emergence ever observed" (Sun and Norton 2017, arXiv 1711.08383): both signs together 4.93 x 10^20 Mx per hour on average from
+  3 September on, up to 1.12 x 10^21 over six hours; and AR 12192 of October 2014, there 8.04 x 10^20 on average. They measured much finer data in another way, so the same sum of the same kind, a day apart, is taken
+  from SDO's magnetograms of both, brought to this grid (`yardstick`), and only that is compared.
 """
 import csv
 import datetime as dt
@@ -37,8 +39,8 @@ MU = np.sqrt(np.maximum(1 - B.X**2 - B.Y**2, 1e-4))
 
 def summed(a):
     """Flux in 10^20 Mx within 60,000 km of every fourth place"""
-    q = np.where((MU > .55) & (a > 50), a / MU**2, 0) * (MM * 1e8) ** 2 / 1e20
-    return np.where(MU > .6, signal.fftconvolve(q, DISC, "same"), np.nan)[1::4, 1::4].astype(np.float32)
+    q = np.where((MU > .7) & (a > 50), a / MU**2, 0) * (MM * 1e8) ** 2 / 1e20
+    return np.where(MU > .77, signal.fftconvolve(q, DISC, "same"), np.nan)[1::4, 1::4].astype(np.float32)
 
 
 def one(q):
@@ -162,5 +164,27 @@ def run():
             print(*r.values())
 
 
+def yardstick():
+    """SDO's magnetograms at noon of the days round both regions, kept apart from the teaching data"""
+    import json
+    import full_disk as H
+    import full_disk_today as K
+    here, global_ = Path("/dev/shm/yardstick"), {}
+    here.mkdir(exist_ok=True)
+    for name, first, n in (("AR 12673", dt.datetime(2017, 9, 1, 12), 6), ("AR 12192", dt.datetime(2014, 10, 20, 12), 8)):
+        for k in range(n):
+            t = first + dt.timedelta(k)
+            f = here / f"{t:%Y%m%d}.npy"
+            if not f.exists():
+                j = json.loads(K.Q.once(f"{K.JSOC}/cgi-bin/ajax/jsoc_info?op=rs_list&ds=hmi.M_720s%5B{t:%Y.%m.%d_%H:%M:%S}_TAI/12m%5D&key=QUALITY,CRPIX1,CRPIX2,CDELT1,CROTA2,CRLT_OBS,RSUN_OBS&seg=magnetogram"))
+                m = {q["name"]: q["values"][0] for q in j["keywords"]}
+                np.save(f, F.F.halves(H.field(K.Q.once(K.FILES + j["segments"][0]["values"][0]), m)).astype(np.float32))
+            global_.setdefault(name, []).append((t.toordinal() + .5, A.M.tilt(t), summed(np.abs(np.load(f)))))
+        for (t0, _, a), (t1, b1, b) in zip(global_[name], global_[name][1:]):
+            g = (b - A.moved(a, b1, t0 - t1)) / 24
+            k = np.unravel_index(np.nan_to_num(g, nan=-9).argmax(), g.shape)
+            print(name, dt.date.fromordinal(int(t1)), "fastest growth in a day", round(float(g[k]), 2), "x 1e20 Mx per hour at latitude", round(float(np.degrees(np.arcsin(A.Y[k])) + b1)), "x", round(float(A.X[k]), 2), "to", round(float(b[k])))
+
+
 if __name__ == "__main__":
-    dict(flux=flux, check=check, run=run)[sys.argv[1]]()
+    dict(flux=flux, check=check, yardstick=yardstick, run=run)[sys.argv[1]]()
