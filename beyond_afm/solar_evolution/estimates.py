@@ -5,6 +5,7 @@ magnetogram. What it says of a day is written to data/solar_evolution/estimates/
 Everything else in this folder reads those files and days.json (time of each) through maps.py, and never an image.
 
     python beyond_afm/solar_evolution/estimates.py draw DAYS...       maps for days since August 2010 (YYYYMMDD, or a file with a list); fetches images that are missing, two at a time
+    python beyond_afm/solar_evolution/estimates.py past               maps of the months round the days for scoring, for history.py; the images are not kept
     python beyond_afm/solar_evolution/estimates.py teach PART SEED    the same network taught without one part (a, b) of its teaching days
 
 Why a and b: the network has seen the magnetograms of its teaching days, so its maps are too good there (.883 of the field right on one image, .831 on days kept aside). A model that learnt from
@@ -24,7 +25,7 @@ import full_disk_map as M  # noqa: E402
 import full_disk_strength as W  # noqa: E402
 import full_disk_today as K  # noqa: E402
 import full_disk_two_films as Q  # noqa: E402
-from maps import HERE, MAPS, write  # noqa: E402
+from maps import HERE, MAPS, PAST, write  # noqa: E402
 
 NETS = HERE / "net_without"
 PART = {1: "a", 2: "a", 3: "b", 4: "b"}
@@ -50,6 +51,56 @@ def some(q):
         write(n, np.load(f) if not p and f.exists() else W.maps(K.read(n), t, M.tilt(t), net))
 
 
+def _past(q):
+    """From the file of one image straight to its map, the image is not kept"""
+    import torch
+    torch.set_num_threads(1)
+    n, b = q
+    global LOADED
+    p = part(n)
+    try:
+        LOADED = {} if "LOADED" not in globals() else LOADED
+        LOADED[p] = LOADED.get(p) or [W.load(NETS / f"{p}_s{k}.pt" if p else Z.NETS / f"plain_s{k}.pt") for k in (0, 1)]
+        t = K.time(n)
+        ha = np.clip(np.round(K.D.halpha(b)[0] * 100), 0, 255).astype(np.float32) / 100
+        write(n, W.maps(ha, t, M.tilt(t), LOADED[p]), PAST)
+    except (KeyError, ValueError, OSError, TypeError, IndexError, EOFError) as e:
+        return f"{n} {e!r}"[:80]
+
+
+def past(before=62, after=34, every=3, cpus=3):
+    """history.py's further days: every third day in the two rotations before and the one after each day for choosing or testing -> data/solar_evolution/past, two files at a time"""
+    import datetime as dt
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import truth as T
+    PAST.mkdir(exist_ok=True)
+    scored = [T.number(d) for d in T.measured() if T.number(d) // 28 % 5 == 0 and 7 <= T.number(d) % 28 < 21]  # as in evaluate.kind
+    U = {k for d in scored for k in range(d - int(before), d + int(after) + 1)}
+    name = lambda k: f"{dt.date.fromordinal(k):%Y%m%d}"  # noqa: E731
+    have = {Q.number(p.stem) for f in (MAPS, PAST) for p in f.glob("*.npz")}
+    L, near = [], sorted(have)
+    for k in sorted(U):
+        if name(k) in K.images() and k not in have and min((abs(k - x) for x in near[max(np.searchsorted(near, k) - 1, 0):][:2]), default=99) >= int(every) - 1 and (not L or k - L[-1] >= int(every)):
+            L.append(k)
+    L = [name(k) for k in np.random.default_rng(0).permutation(L)]
+    print(len(L), "images to fetch", flush=True)
+    t0, bad = time.time(), []
+    with ThreadPoolExecutor(2) as net, ProcessPoolExecutor(int(cpus), get_context("spawn")) as cpu:
+        def one(n):
+            try:
+                b = Q.once(K.images()[n][1])
+            except RuntimeError as e:
+                return f"{n} {e}"[-80:]
+            return cpu.submit(_past, (n, b)).result()
+        for i, r in enumerate(net.map(one, L)):
+            bad += [r] if r else []
+            if i % 50 == 0:
+                print(i, len(bad), bad[-1:], f"{time.time() - t0:.0f} s", flush=True)
+    print("done", len(bad), "not there", flush=True)
+
+
 def index():
     """Time of every map there is"""
     (HERE / "days.json").write_text(json.dumps({n: str(K.time(n)) for n in sorted(p.stem for p in MAPS.glob("*.npz"))}))
@@ -69,4 +120,4 @@ def draw(*days, cpus=4, fetch=True):
 
 
 if __name__ == "__main__":
-    dict(draw=draw, teach=teach)[sys.argv[1]](*sys.argv[2:])
+    dict(draw=draw, teach=teach, past=past)[sys.argv[1]](*sys.argv[2:])
