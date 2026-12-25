@@ -16,6 +16,13 @@ PROTOCOL, written on 25 December 2026 before any of these networks was scored. D
 - Main question: with the threshold set so that pairs that are alike are right as often as today (separately below and above 20,000 km), how many of the opposite pairs are right? The idea goes on if
   that is at least .05 more than today and the 95 % interval of the gain (stretches drawn anew) lies above 0. If not, it is dropped. The better of "both" and "pairs" counts.
 - Beside it: area under the curve (.5 is chance), for one image and for the week's map.
+
+RESULT on 127 days in 12 stretches: passed. Opposite pairs right .434 today, "both" .716 (+.282 [+.247, +.315]), "pairs" .726, "both" averaged over the week .768; distance alone .201. Area under the curve
+.68 / .64 today (below / above 20,000 km), .88 / .83 "both", .88 / .86 over the week.
+
+WHOLE SUN (solve). Chosen on the same days: relations of "both" averaged over the week, on top of solar_evolution's map, gain 4, lean 0: .823 -> .830 of the field right (+.0065 [+.0029, +.0104]). Rule for the
+last score, written before any test day was drawn: this one setting, once, on all 24 test stretches (days used before for other questions); a gain counts if its 95 % interval lies above 0.
+    maps both test week; mean both test; test both both_week --test; whole both_week week test 4 0
 """
 import importlib.util
 import json
@@ -225,12 +232,39 @@ def chosen(which):
     return [d for d in T.measured() if V.kind(d) == which and (V.OUT / f"model_{d}.npy").exists()]
 
 
-def maps(name, which, cpus=4):
+def near(day):
+    """Days with an image up to 3 days before and after -> how many days later"""
+    import maps as E
+    return E.around(K.time(day), 3, 3)
+
+
+def maps(name, which, week="", cpus=4):
+    """Answers for the days; week: for the days round them too"""
     (OUT / name).mkdir(exist_ok=True, parents=True)
-    L = [d for d in chosen(which) if not (OUT / name / f"{d}.npy").exists()]
+    L = sorted({n for d in chosen(which) for n in (near(d) if week else [d]) if (K.STORE / f"h_{n}.npy").exists() and not (OUT / name / f"{n}.npy").exists()})
     with ProcessPoolExecutor(int(cpus), get_context("spawn")) as p:
         list(p.map(draw, [(name, L[k:k + 4]) for k in range(0, len(L), 4)]))
     print(name, which, len(L), "images", flush=True)
+
+
+def mean_one(q):
+    import physics as P
+    name, d = q
+    A, W_ = 0, 0
+    for n, x in near(d).items():
+        f = OUT / name / f"{n}.npy"
+        if f.exists():
+            a, m = P.carry(np.load(f).astype(np.float32) / 20, M.tilt(K.time(d)), x, M.tilt(K.time(n)))
+            w = np.exp(-abs(x) / 4) * m**2
+            A, W_ = A + w * a, W_ + w
+    np.save(OUT / f"{name}_week" / f"{d}.npy", np.clip(np.round(A / (W_ + 1e-9) * 20), -127, 127).astype(np.int8))
+
+
+def mean(name, which, cpus=4):
+    """The pairs' log odds averaged over the week, every day's turned to the middle one, as solar_evolution/evolve.py does with the signs -> version NAME_week"""
+    (OUT / f"{name}_week").mkdir(exist_ok=True)
+    with ProcessPoolExecutor(int(cpus)) as p:
+        list(p.map(mean_one, [(name, d) for d in chosen(which)]))
 
 
 BINS, EDGES = ((0, 20), (20, 50)), np.arange(-8, 8.01, .02)
@@ -285,9 +319,11 @@ def one(q):
     one_, week = (np.load(V.OUT / f"{n}_{day}.npy")[0].astype(np.float32) for n in ("one", "model"))
     unsure = np.abs(mean(week)) < np.log(4)
     R = {"today, one image": alike(*np.meshgrid(mean(one_), mean(one_))), "today, week": alike(*np.meshgrid(mean(week), mean(week)))}
+    R["today, place by place"] = relation([alike(one_, shifted(one_, s)) for s in OFFSETS], lab, w)  # averaged as the pairs' answers are
     for n in names:
         o = np.load(OUT / n / f"{day}.npy").astype(np.float32) / 20
         R[n], R[f"{n}, its signs"] = relation(o[2:], lab, w), alike(*np.meshgrid(mean(o[0]), mean(o[0])))
+        R[f"{n}, distance alone"] = relation([np.full_like(x, x[w > 0].mean()) for x in o[2:]], lab, w)  # what the lie of the patches gives away by itself
     far = np.linalg.norm(at[:, None] - at[None], axis=2)
     ok = np.triu(unsure[:, None] & unsure[None], 1) & (far < 50) & np.all([np.isfinite(r) for r in R.values()], 0)
     weight, same = np.minimum(flux[:, None], flux[None]) * ok, sign[:, None] == sign[None]
@@ -321,7 +357,8 @@ def area(H):
     return out
 
 
-def test(*names, which="choose", cpus=4):
+def test(*names, cpus=4):
+    which, names = "test" if "--test" in names else "choose", [n for n in names if n != "--test"]
     with ProcessPoolExecutor(int(cpus)) as p:
         R = [r for r in p.map(one, [(d, names) for d in chosen(which)]) if r]
     s = np.array([r[0] for r in R])
@@ -389,4 +426,4 @@ def whole(name, own="one", which="choose", gains="1 3 6", leans="0 .7", every=1,
 
 
 if __name__ == "__main__":
-    dict(gather=gather, teach=teach, maps=maps, test=test, whole=whole)[sys.argv[1]](*sys.argv[2:])
+    dict(gather=gather, teach=teach, maps=maps, mean=mean, test=test, whole=whole)[sys.argv[1]](*sys.argv[2:])
