@@ -1,11 +1,30 @@
 """Two observatories' film together, 1974 to 1992: Kanzelhoehe (Austria, about 8 h UT) and Mitaka (Tokyo, about 1 h UT), against Kitt Peak's magnetograms.
+A network for the sign and the strength of the field (full_disk_strength.py), and the mean of its maps over both observatories and the days around.
 
-    python beyond_afm/solar_magnetograms/full_disk_two_films.py get        Kanzelhoehe's film round the days of full_disk_teach_film.py, two files at a time -> STORE
-    python beyond_afm/solar_magnetograms/full_disk_two_films.py fresh      days for the last score
-    python beyond_afm/solar_magnetograms/full_disk_two_films.py tokyo      Mitaka's film onto the grid
-    python beyond_afm/solar_magnetograms/full_disk_two_films.py lay        Kitt Peak's field on it
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py get                 Kanzelhoehe's film round the days of full_disk_teach_film.py, two files at a time -> STORE
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py fresh               days for the last score (then get once more)
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py tokyo               Mitaka's film onto the grid
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py lay                 Kitt Peak's field on Kanzelhoehe's film
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py gather              teaching set, both films
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py teach both 0 2500 1          (folds 1 to 4) without a quarter of the teaching stretches
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py again both          the field laid once more, by the strength these networks see
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py teach sharp 0 2000 1 both    (folds 1 to 4) and taught on with that
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py folds sharp         maps of teaching days, each by the network that was not taught on its stretch
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py tell list before both sharp  choices are made here
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py maps sharp check    (and fresh) maps of the days kept aside, by all four networks
+    python beyond_afm/solar_magnetograms/full_disk_two_films.py score sharp         once
 
-On the same 105 days the network of full_disk_net.py is right for .783 of the field on Kanzelhoehe's film and .723 on Mitaka's.
+PROTOCOL, written before any of these networks was used on a day kept aside.
+- Kept aside: every fifth stretch of 28 days (ordinal // 28 % 5 == 0), as in full_disk_teach_film.py. All choices (weights HM and FADE, how the field is laid, which networks) were
+  made on teaching days, each mapped by the network that was not taught on its stretch.
+- Main score: days never scored before, in the middle fortnight of those stretches: the days fetched by fresh, and those of full_disk_teach_film.py's list for which only
+  Kanzelhoehe's film takes the field. Then the 89 days scored in full_disk_teach_film.py, beside what was reached there.
+- Measure: share of the measured field above 30 G within .95 radii whose plus or minus is right, mean over a stretch's days, then over stretches; 95 % interval by drawing stretches.
+  "Above .8" is shown if the lower end of the interval is above .8 on the days never scored before.
+- The field is laid on the film without its sign: turn and shift by brightness, then one common shift to where the predicted strength fits best. The share without that last shift is given too.
+- A magnetogram whose neighbours within 5 days (two or more) say the opposite has its sign turned over: swapped(). The network has no say in that.
+- Areas: active regions as measured (mean strength over about 40 arcsec above 40 G, within .9 radii) against the same from the predicted strength: overlap (Dice) and area ratio, beside
+  the strength read off the brightness of the film as before.
 
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria; credit NAOJ. NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL.
 """
