@@ -4,7 +4,6 @@ The network tells leading from following field by the H-alpha image alone, so th
 
     python beyond_afm/solar_history/lead_follow.py today [EVERY]      Kanzelhoehe's camera since 2010 against SDO, H-alpha and calcium K (teaching days only)
     python beyond_afm/solar_history/lead_follow.py film               Kanzelhoehe's film of 1974 to 1992 against Kitt Peak
-    python beyond_afm/solar_history/lead_follow.py lay                Kitt Peak's field on Mitaka's film, by strength alone
     python beyond_afm/solar_history/lead_follow.py mitaka             Mitaka's film (Tokyo) of the same years against Kitt Peak
 
 How. H-alpha brightness less its surroundings (median over 75 pixels of 3,480 km), in units of the undisturbed Sun, at half resolution; field smoothed by a pixel; within .75 radii, 4 to 40 degrees from the equator,
@@ -85,8 +84,14 @@ def of_film(day):
 
 def of_mitaka(q):
     import full_disk_two_films as F
-    day, film = q
-    ha, v = np.load(F.T.STORE / "pairs" / f"{day}_{film}.npy").astype(np.float32)
+    day, film, when = q
+    f = F.T.file(dict(day=day, film=film))
+    new = not f.exists()
+    if new and "drop" in F.T.lay_one(q):  # Kitt Peak's field on the film, by strength alone
+        return day, {}
+    ha, v = np.load(f).astype(np.float32)
+    if new:
+        f.unlink()  # 3 GB otherwise
     v = F.A.lay(F.F.halves(ha), F.F.halves(v), "shift") * (-1 if F.swapped(day) else 1)
     return day, moved(flat(F.F.halves(ha)), np.nan_to_num(v).astype(np.float32), F.Y.seen(film))
 
@@ -101,15 +106,6 @@ def near_mitaka():
         if Q and min(Q)[0] < 12:
             out.append((d, min(Q)[1], w))
     return out
-
-
-def lay():
-    import full_disk_two_films as F
-    (F.T.STORE / "pairs").resolve().mkdir(exist_ok=True, parents=True)
-    L = [q for q in near_mitaka() if not F.T.file(dict(day=q[0], film=q[1])).exists()]
-    with ProcessPoolExecutor(4) as p:
-        R = list(p.map(F.T.lay_one, L, chunksize=4))
-    print(len(L), "to lay, laid", sum("drop" not in r for r in R))
 
 
 def regions(R, name):
@@ -164,6 +160,7 @@ def tell(R):
 def run(one, L, name):
     with ProcessPoolExecutor(4) as p:
         R = list(p.map(one, L, chunksize=4))
+    R = [r for r in R if r[1]]
     print(len(R), "days")
     all_, keep = tell(R)
     Path(__file__).with_name(f"lead_follow_{name}.json").write_text(json.dumps({k: {a: round(float(b), 5) for a, b in m.items()} for k, m in all_.items()}, indent=0))
@@ -183,8 +180,9 @@ def film():
 
 def mitaka():
     import full_disk_two_films as F
-    run(of_mitaka, [q[:2] for q in near_mitaka() if F.T.file(dict(day=q[0], film=q[1])).exists()], "mitaka")
+    (F.T.STORE / "pairs").resolve().mkdir(exist_ok=True, parents=True)
+    run(of_mitaka, near_mitaka(), "mitaka")
 
 
 if __name__ == "__main__":
-    dict(today=today, film=film, lay=lay, mitaka=mitaka)[sys.argv[1]](*sys.argv[2:])
+    dict(today=today, film=film, mitaka=mitaka)[sys.argv[1]](*sys.argv[2:])
