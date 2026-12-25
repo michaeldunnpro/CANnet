@@ -243,6 +243,8 @@ def tell():
     for use in ("teach", "check"):
         Q = [q for q in R if q["use"] == use]
         ok = [q for q in Q if "drop" not in q and abs(q["hours"]) <= NEAR]
+        if not ok:
+            continue
         print(use, len({q["day"] for q in Q}), "days; laid within", NEAR, "hours:", len(ok), "images of", len({q["day"] for q in ok}), "days; dropped",
               {w: sum(q.get("drop") == w for q in Q) for w in {q["drop"] for q in Q if "drop" in q}}, "turn, percentiles", np.percentile([q["turn"] for q in ok], [2, 10, 50, 90, 98]), "match", np.median([q["r"] for q in ok]))
 
