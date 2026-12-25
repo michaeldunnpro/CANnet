@@ -16,6 +16,7 @@ PROTOCOL, written on 25 December 2026 before any network was taught.
   never saw these years), same days, same steps, same seed.
 - Score: share of the measured field above 30 G within .95 radii with the right plus or minus, mean over a stretch's days, then over stretches; paired difference, 95 % interval from drawing stretches anew.
   Wings help if the interval lies above 0. Beside it: inside and outside active regions, unsure places (centre less than 80 % sure), and overlap of active regions.
+- RESULT, 206 days in 27 stretches: centre .811, wings .822, +.0110 [+.0067, +.0161], better in 24 of 27; where the centre is unsure .615 -> .645; overlap of regions .791 -> .787 (-.004 [-.009, +.002]).
 - Whether a second image in the centre of the line would do the same is not told apart here.
 
 H-alpha: Kanzelhoehe Observatory, University of Graz, Austria. Field: SOHO/MDI (SOHO is a project of ESA and NASA).

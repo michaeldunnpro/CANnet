@@ -248,6 +248,16 @@ def maps(name, which, week="", cpus=4):
     print(name, which, len(L), "images", flush=True)
 
 
+def week(day, name="both", cpus=4):
+    """Answers for one day and the days round it, and their mean -> OUT/NAME_week/DAY.npy (for solar_evolution/history.py)"""
+    for f in (name, f"{name}_week"):
+        (OUT / f).mkdir(exist_ok=True, parents=True)
+    L = [n for n in near(day) if (K.STORE / f"h_{n}.npy").exists() and not (OUT / name / f"{n}.npy").exists()]
+    with ProcessPoolExecutor(int(cpus), get_context("spawn")) as p:
+        list(p.map(draw, [(name, L[k:k + 2]) for k in range(0, len(L), 2)]))
+    mean_one((name, day))
+
+
 def mean_one(q):
     import physics as P
     name, d = q
@@ -471,4 +481,4 @@ def groups(name, which="choose", clear=.7, cpus=4):
 
 
 if __name__ == "__main__":
-    dict(gather=gather, teach=teach, maps=maps, mean=mean, test=test, whole=whole, groups=groups)[sys.argv[1]](*sys.argv[2:])
+    dict(gather=gather, teach=teach, maps=maps, week=week, mean=mean, test=test, whole=whole, groups=groups)[sys.argv[1]](*sys.argv[2:])

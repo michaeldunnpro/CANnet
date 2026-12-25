@@ -902,7 +902,8 @@ groups are the right way round, so 68 % of that field is right today and hardly 
 same; only the sunspot cycle's rule tells them apart, and that rule is what fails for these groups. Knowing the way round of every group would be worth about 2.5 points of all field on the test days. Even so, relations that were always right,
 on the same links, would lift 21 of the days for choosing from .863 to only .886 (patches as measured).
 
-So: use the relations where only the dividing lines between plus and minus matter. For the sign they add a third of a point. More detail in the light (H-alpha wings, a whole line profile) would mostly sharpen
+So: use the relations where only the dividing lines between plus and minus matter. For the sign they add a third of a point by themselves, and nearly a point once the past two months have put more groups the right
+way round (`../solar_evolution/history.py`). More detail in the light (H-alpha wings, a whole line profile) would mostly sharpen
 relations too, which are no longer what is missing; that is an expectation, not a test.
 
 ### The lines between plus and minus (`full_disk_lines.py`): 77 % found, 94 % of the strong ones
@@ -919,3 +920,19 @@ counts as found, or as true, if the other one runs within 10,000 km.
 
 (127 days for choosing: .700 -> .755, one image alone .630.) The pairs strike out lines that are not there, so weaker lines can be let in. A typical day: `lines.png` in the project folder.
 Use: `full_disk_pairs.py maps` and `mean` for a day, then `line(sign times strength, 30) & (across(pairs) >= .65)`.
+
+### Images beside the centre of the H-alpha line (`full_disk_wings.py`): 1.1 points more of plus and minus
+
+From 2003 to 2005 Kanzelhoehe's camera also took images a little to both sides of the line, within seconds of one in its centre. Two sets of networks, three folds each so that every stretch is scored by one that never saw it,
+same start, days, steps and seed; one sees the centre alone, the other all three. Rules committed before any was taught. 376 days, 206 of them scored, 27 stretches, against SOHO's magnetograms:
+
+| | centre alone | with both sides | gain |
+|---|---|---|---|
+| field with the right plus or minus | .811 | .822 | +.011 [+.007, +.016], better in 24 of 27 |
+| inside active regions | .872 | .880 | +.009 [+.004, +.014] |
+| outside | .705 | .717 | +.012 [+.005, +.019] |
+| where the centre alone is unsure | .615 | .645 | +.030 [+.020, +.041] |
+| overlap of regions | .791 | .787 | -.004 [-.009, +.002] |
+
+About what the same test gave on Tokyo's images and an older network (+.013). Whether three images in the centre would do some of the same (less noise) is not told apart. Kanzelhoehe's open archive has no such images for
+today's days; Tokyo's archive has them (switched off until 4 January 2027).

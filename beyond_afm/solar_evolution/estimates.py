@@ -6,6 +6,7 @@ Everything else in this folder reads those files and days.json (time of each) th
 
     python beyond_afm/solar_evolution/estimates.py draw DAYS...       maps for days since August 2010 (YYYYMMDD, or a file with a list); fetches images that are missing, two at a time
     python beyond_afm/solar_evolution/estimates.py past               maps of the months round the days for scoring, for history.py; the images are not kept
+    python beyond_afm/solar_evolution/estimates.py months DAY         the same for one day, every third day of the 68 days before it
     python beyond_afm/solar_evolution/estimates.py teach PART SEED    the same network taught without one part (a, b) of its teaching days
 
 Why a and b: the network has seen the magnetograms of its teaching days, so its maps are too good there (.883 of the field right on one image, .831 on days kept aside). A model that learnt from
@@ -70,24 +71,32 @@ def _past(q):
 
 def past(before=62, after=34, every=3, cpus=3):
     """history.py's further days: every third day in the two rotations before and the one after each day for choosing or testing -> data/solar_evolution/past, two files at a time"""
+    import truth as T
+    scored = [T.number(d) for d in T.measured() if T.number(d) // 28 % 5 == 0 and 7 <= T.number(d) % 28 < 21]  # as in evaluate.kind
+    fill({k for d in scored for k in range(d - int(before), d + int(after) + 1)}, int(every), int(cpus))
+
+
+def months(day, before=68):
+    fill(range(Q.number(day) - int(before), Q.number(day) - 11), 3, 3)
+
+
+def fill(U, every, cpus):
+    """Maps for days (numbers) that have none within `every` days"""
     import datetime as dt
     import time
     from concurrent.futures import ThreadPoolExecutor
 
-    import truth as T
     PAST.mkdir(exist_ok=True)
-    scored = [T.number(d) for d in T.measured() if T.number(d) // 28 % 5 == 0 and 7 <= T.number(d) % 28 < 21]  # as in evaluate.kind
-    U = {k for d in scored for k in range(d - int(before), d + int(after) + 1)}
     name = lambda k: f"{dt.date.fromordinal(k):%Y%m%d}"  # noqa: E731
     have = {Q.number(p.stem) for f in (MAPS, PAST) for p in f.glob("*.npz")}
     L, near = [], sorted(have)
     for k in sorted(U):
-        if name(k) in K.images() and k not in have and min((abs(k - x) for x in near[max(np.searchsorted(near, k) - 1, 0):][:2]), default=99) >= int(every) - 1 and (not L or k - L[-1] >= int(every)):
+        if name(k) in K.images() and k not in have and min((abs(k - x) for x in near[max(np.searchsorted(near, k) - 1, 0):][:2]), default=99) >= every - 1 and (not L or k - L[-1] >= every):
             L.append(k)
     L = [name(k) for k in np.random.default_rng(0).permutation(L)]
     print(len(L), "images to fetch", flush=True)
     t0, bad = time.time(), []
-    with ThreadPoolExecutor(2) as net, ProcessPoolExecutor(int(cpus), get_context("spawn")) as cpu:
+    with ThreadPoolExecutor(2) as net, ProcessPoolExecutor(cpus, get_context("spawn")) as cpu:
         def one(n):
             try:
                 b = Q.once(K.images()[n][1])
@@ -120,4 +129,4 @@ def draw(*days, cpus=4, fetch=True):
 
 
 if __name__ == "__main__":
-    dict(draw=draw, teach=teach, past=past)[sys.argv[1]](*sys.argv[2:])
+    dict(draw=draw, teach=teach, past=past, months=months)[sys.argv[1]](*sys.argv[2:])

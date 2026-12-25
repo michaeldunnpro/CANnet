@@ -17,10 +17,12 @@ estimated maps of a week -> physics -> small taught network -> field at a moment
 | `evolve.py` | brings a week of maps to one moment and adds them up by the physics | maps |
 | `learn.py` | a small network that starts from the physics' answer and corrects it | maps; SDO's magnetograms only while it is taught |
 | `follow.py` | the command: field at any moment, also between and after images | maps |
+| `history.py` | which way round: adds the network's own maps of the two rotations before, and the pairs of neighbours that go together (`../solar_magnetograms/full_disk_pairs.py`) | maps |
 | `measure.py`, `evaluate.py`, `growth.py`, `score.py`, `truth.py` | checks against SDO's magnetograms | maps, magnetograms |
 
     python beyond_afm/solar_evolution/estimates.py draw 20261213 20261214 20261216 20261217 20261218 20261219
     python beyond_afm/solar_evolution/follow.py 20261219 before
+    python beyond_afm/solar_evolution/history.py sun 20261201          best plus and minus: fetches and draws what is missing, a week and 68 days back
 
 Any other network could be put in front, as long as it writes log odds for plus and a strength on the same grid.
 
@@ -69,5 +71,26 @@ What each part does:
   spreading brings nothing, as they are blurred already.
 - **Honest maps to learn from.** On its own teaching days the network's maps are too good (.883 right against .831 on days kept aside). The second model was therefore taught on maps by networks that had not
   seen those days (.841): 317 days, 2,000 steps, two networks.
+
+## Which way round? The past two months (`history.py`, 25 December 2026): 88.5 % of plus and minus right
+
+In light alone plus and minus look the same. What is unsure is mostly weak field between active regions, and most of that is what older regions left behind, whose signs were easier to tell while they were young. So the
+network's own maps of 12 to 68 days before (one every third day, H-alpha only) are carried to the day by rotation and flow, averaged by rotation, blurred, and added to the second model's log odds with five weights learnt
+on 127 other days. Then the network for pairs, which knows which neighbours are alike or opposite, spreads the better guesses over groups of patches. Rules were committed before any score, the version was chosen on 127 days
+(12 stretches) and went to the 258 test days (24 stretches) once. Those test days had been used before for other questions, never for this one.
+
+| 258 test days | right | inside regions | outside | where the second model is unsure |
+|---|---|---|---|---|
+| second model, a week | .861 | .932 | .761 | .643 |
+| with the past two months | .876, +.015 [+.009, +.022] | .927 | .808 | .692 |
+| with the pairs only | .865, +.004 [+.001, +.006] | .931 | .771 | .656 |
+| **with both** | **.885, +.023 [+.017, +.031]**, better in 23 of 24 | .933 | .821 | .721 |
+
+- (Days for choosing: .823 -> .852, better in 12 of 12.) Half of the test days now have more than 90 % right, before 29 %. A typical day: `history.png`.
+- Groups of unsure patches come out the right way round in 82 % of the field in groups, before 72 %. That is why the pairs, worth little by themselves, are worth .9 points here.
+- Maps of the rotation AFTER the day bring nothing (+.0003): what is weak today is weaker then. Older field that was strong tells about weak field now, not the other way about.
+- How strongly the averages are blurred, how the days are grouped and more terms change less than .002. One rotation back gives five sixths of what two give.
+- Certainty: take `sure` from before the pairs (says .850, is .871). The solver's own odds promise too much (say .941, are .880).
+- Maps of the past are drawn by networks that did not see the magnetograms of those months (`estimates.py`), else the gain would flatter itself.
 
 Images: Kanzelhoehe Observatory, University of Graz, Austria. Magnetograms: courtesy of NASA/SDO and the HMI science team.

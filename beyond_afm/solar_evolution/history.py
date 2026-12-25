@@ -6,7 +6,9 @@ Every map 12 to 68 days older (and up to 41 days younger, where the days after a
     python beyond_afm/solar_evolution/estimates.py past                 maps for the days in between
     python beyond_afm/solar_evolution/history.py gather choose|test     averages for the days for scoring, in /dev/shm (needs evaluate.py's maps there)
     python beyond_afm/solar_evolution/history.py choose                 weights and what they give on the days for choosing, each stretch by weights from the others -> history.json
-    python beyond_afm/solar_evolution/history.py test                   once
+    python beyond_afm/solar_evolution/history.py test VERSION           once
+    python beyond_afm/solar_evolution/history.py sun YYYYMMDD           USE: the field of any day since August 2010 from H-alpha alone; fetches what is missing (up to 7 + 19 images, 2 minutes)
+        -> data/solar_evolution/fields/DAY_history.npz: field, strength, odds, sure (before the pairs, whose odds promise too much)
 
 The rules, written on 25 December 2026 before this was scored on any day:
 - The sign's log odds become a sum: the second model's own, and for each of the three averages h two terms, tanh(h / 4 G) and tanh(h / 15 G). Weights by logistic regression on the field above 30 G of the days for
@@ -18,6 +20,7 @@ The rules, written on 25 December 2026 before this was scored on any day:
   It is taken if the interval lies above 0.
 - CHOSEN on 127 days in 12 stretches (written before the test): second model .823, past .845, past and next .845; with the pairs .830, .852 (+.0284 [+.0202, +.0373], better in 12 of 12), .852 (+.0287). The two are
   alike to .0003, so the simpler one goes to the test, "past" with pairs, which needs no images of the months after. Other blurs (4 to 12 pixels), finer groups of days, more terms: within .002, not taken.
+- TEST, once, 258 days in 24 stretches: second model .861, past .876 (+.0148 [+.0092, +.0216]), pairs alone .865, past with pairs .885 (+.0233 [+.0169, +.0310], better in 23 of 24). Taken.
 """
 import json
 import sys
@@ -34,7 +37,9 @@ import physics as P
 import score as S
 import truth as T
 
-OUT, KEEP = Path("/dev/shm/history"), Path(__file__).with_name("history.json")
+HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent / "solar_magnetograms"))
+OUT, KEEP = Path("/dev/shm/history"), HERE / "history.json"
 GROUPS = dict(before=(-41, -12), earlier=(-68, -41), after=(12, 41))
 UP = P.upright(np.sqrt(np.maximum(1 - P.R**2, 0)))
 
@@ -128,7 +133,6 @@ def result(q):
     for n, b in W.items():
         M[n] = np.tensordot(np.asarray(b, np.float32), terms(o, h, VERSIONS[n]), 1)
     if pairs:
-        sys.path.append(str(Path(__file__).resolve().parents[1] / "solar_magnetograms"))
         import full_disk_pairs as A
         r, seen = np.load(A.OUT / "both_week" / f"{day}.npy")[2:].astype(np.float32) / 20, np.load(Q.OUT / f"one_{day}.npy")[1].astype(np.float32)
         M |= {f"{n} + pairs": A.solve(np.clip(m, -E.SURE, E.SURE), r, seen, 4., 0.) for n, m in list(M.items())}
@@ -165,5 +169,26 @@ def test(version):
         tell([r for r in p.map(result, [(d, W, True) for d in days("test")]) if r])
 
 
+def sun(day):
+    import datetime as dt
+    import subprocess
+
+    import follow as F
+    import full_disk_pairs as A
+    run = lambda f, *a: subprocess.run([sys.executable, "-W", "ignore", str(f), *a], check=True)  # noqa: E731
+    d0 = dt.datetime.strptime(day, "%Y%m%d")
+    run(HERE / "estimates.py", "draw", *[f"{d0 + dt.timedelta(k):%Y%m%d}" for k in range(-3, 4)])
+    run(HERE / "estimates.py", "months", day)
+    run(HERE.parent / "solar_magnetograms" / "full_disk_pairs.py", "week", day)
+    t = F.moment(day)
+    (o, s, n), h = F.field(t), averages(t, dict(list(GROUPS.items())[:2]))
+    m = np.tensordot(np.array(json.loads(KEEP.read_text())["past"], np.float32), terms(o, h, VERSIONS["past"]), 1)
+    x = A.solve(np.clip(m, -E.SURE, E.SURE), np.load(A.OUT / "both_week" / f"{day}.npy")[2:].astype(np.float32) / 20, E.read(day)[1], 4., 0.)
+    f = E.HERE / "fields" / f"{day}_history.npz"
+    f.parent.mkdir(exist_ok=True)
+    np.savez_compressed(f, field=(np.sign(x) * s).astype(np.float32), odds=x.astype(np.float32), sure=(1 / (1 + np.exp(-np.minimum(np.abs(m), E.SURE)))).astype(np.float32), strength=s.astype(np.float32))
+    print(day, "from", n, "maps of the week and those of the 68 days before ->", f)
+
+
 if __name__ == "__main__":
-    dict(gather=gather, choose=choose, test=test)[sys.argv[1]](*sys.argv[2:])
+    dict(gather=gather, choose=choose, test=test, sun=sun)[sys.argv[1]](*sys.argv[2:])
