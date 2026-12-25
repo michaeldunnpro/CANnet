@@ -4,6 +4,8 @@ The network tells leading from following field by the H-alpha image alone, so th
 
     python beyond_afm/solar_history/lead_follow.py today [EVERY]      Kanzelhoehe's camera since 2010 against SDO, H-alpha and calcium K (teaching days only)
     python beyond_afm/solar_history/lead_follow.py film               Kanzelhoehe's film of 1974 to 1992 against Kitt Peak
+    python beyond_afm/solar_history/lead_follow.py lay                Kitt Peak's field on Mitaka's film, by strength alone
+    python beyond_afm/solar_history/lead_follow.py mitaka             Mitaka's film (Tokyo) of the same years against Kitt Peak
 
 How. H-alpha brightness less its surroundings (median over 75 pixels of 3,480 km), in units of the undisturbed Sun, at half resolution; field smoothed by a pixel; within .75 radii, 4 to 40 degrees from the equator,
 40 to 300 gauss. Per day, hemisphere and kind of place a least-squares fit of the brightness on the field, the field of the surroundings at three widths, the angle of view, the longitude and the latitude, and one step
@@ -17,6 +19,7 @@ nothing of the kind in plage without spots (+.008 of .131).
 RULES for the film, written on 26 December 2026 before it was looked at. Other telescope set-up, other magnetograph, other sunspot cycles (21 and 22). The finding counts as confirmed if delta in plage without spots
 is below 0 with its whole 95 % interval (stretches of 28 days drawn anew), and is below 0 in all four cases of hemisphere and leading sign. Near spots and scattered field are reported beside it, and the same with the
 field moved 2 pixels east and west, to show what a slip between image and magnetogram would do. All days with Kanzelhoehe's film and a field laid on it count, days with swapped magnetograms turned over.
+Mitaka's film is a third look with a telescope, filter and people that have nothing to do with Kanzelhoehe; the same rule, on images within 12 hours of the magnetogram (written before it was looked at, too).
 """
 import datetime as dt
 import json
@@ -87,6 +90,35 @@ def of_film(day):
     return day, moved(flat(ha.reshape(410, 2, 410, 2).mean((1, 3)).astype(np.float32)), v.astype(np.float32), t)
 
 
+def of_mitaka(q):
+    import full_disk_two_films as F
+    day, film = q
+    ha, v = np.load(F.T.STORE / "pairs" / f"{day}_{film}.npy").astype(np.float32)
+    v = F.A.lay(F.F.halves(ha), F.F.halves(v), "shift") * (-1 if F.swapped(day) else 1)
+    return day, moved(flat(F.F.halves(ha)), np.nan_to_num(v).astype(np.float32), F.Y.seen(film))
+
+
+def near_mitaka():
+    """Day of a magnetogram, the image of Mitaka nearest in time within 12 hours, the magnetogram's time"""
+    import full_disk_two_films as F
+    out = []
+    for d, w in sorted(F.times().items()):
+        t = dt.datetime.fromisoformat(w)
+        Q = [(abs((F.Y.seen(n) - t).total_seconds()) / 3600, n) for k in (0, 1) for n in F.mitaka().get(f"{t + dt.timedelta(days=k):%y%m%d}", [])]
+        if Q and min(Q)[0] < 12:
+            out.append((d, min(Q)[1], w))
+    return out
+
+
+def lay():
+    import full_disk_two_films as F
+    (F.T.STORE / "pairs").resolve().mkdir(exist_ok=True, parents=True)
+    L = [q for q in near_mitaka() if not F.T.file(dict(day=q[0], film=q[1])).exists()]
+    with ProcessPoolExecutor(4) as p:
+        R = list(p.map(F.T.lay_one, L, chunksize=4))
+    print(len(L), "to lay, laid", sum("drop" not in r for r in R))
+
+
 def tell(R):
     rng, all_ = np.random.default_rng(0), {}
     for n in dict.fromkeys(n for _, o in R for n in o):
@@ -124,5 +156,10 @@ def film():
     run(of_film, sorted(d for d, m in F.mains().items() if m[2] == "kso" and Path(m[1]).exists()), "film")
 
 
+def mitaka():
+    import full_disk_two_films as F
+    run(of_mitaka, [q[:2] for q in near_mitaka() if F.T.file(dict(day=q[0], film=q[1])).exists()], "mitaka")
+
+
 if __name__ == "__main__":
-    dict(today=today, film=film)[sys.argv[1]](*sys.argv[2:])
+    dict(today=today, film=film, lay=lay, mitaka=mitaka)[sys.argv[1]](*sys.argv[2:])
