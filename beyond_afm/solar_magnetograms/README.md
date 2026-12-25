@@ -880,3 +880,27 @@ whose magnetograms were fetched for this and had never been looked at; with the 
 `data/full_disk_added_net` (plain, light, older, both; two of each).
 
 What comes after this network, a second model that follows the Sun through a week of its maps, is in [`../solar_evolution/`](../solar_evolution/README.md). The network itself stays at one H-alpha image, optical light only.
+
+### Neighbouring patches together (`full_disk_pairs.py`): the image shows which patches are alike, not which way round they are
+
+Asked for on 25 December 2026: instead of plus or minus place by place, say for neighbouring places whether they have the SAME sign, then solve the whole Sun at once. The same network, from the same start and on the
+same images (528 days), got a third answer: log odds that a place and 32 others round it, 10,000 to 49,000 km away, are alike. Rules were committed before any score. Pairs: patches of measured field less than 50,000 km
+apart of which today's best map (`../solar_evolution`, a week of images) is less than 80 % sure; share of opposite pairs right when as many alike pairs are right as today (86 % below, 78 % above 20,000 km).
+
+| | 127 days for choosing, 12 stretches | 258 test days, 24 stretches |
+|---|---|---|
+| opposite pairs right, today (one image) | .434 | .412 |
+| with the pairs, one image | .716 (+.282 [+.247, +.315]) | .696 (+.284 [+.247, +.325]) |
+| with the pairs, week averaged | .768 (+.334 [+.305, +.366]) | .742 (+.330 [+.262, +.378]) |
+| from the distance alone | .201 | .205 |
+| whole Sun solved, field right | .823 -> .830 (+.0065 [+.0029, +.0104]) | .861 -> .865 (+.0036 [+.0014, +.0060]) |
+
+The test days had been used before for other questions, never for this one; the one setting for them (relations averaged over the week, gain 4, lean 0) was chosen and committed first.
+
+Why so much better pairs move the map so little (`groups`): clear relations tie 64 % of the unsure field into groups. Inside a group 91 % would be right if its way round were known (today's map: 82 %), but only 72 % of the
+groups are the right way round, so 68 % of that field is right today and hardly more afterwards. Putting one patch of an opposite pair right turns the other one wrong as often as not. In light alone plus and minus look the
+same; only the sunspot cycle's rule tells them apart, and that rule is what fails for these groups. Knowing the way round of every group would be worth about 2.5 points of all field on the test days. Even so, relations that were always right,
+on the same links, would lift 21 of the days for choosing from .863 to only .886 (patches as measured).
+
+So: use the relations where only the dividing lines between plus and minus matter. For the sign they add a third of a point. More detail in the light (H-alpha wings, a whole line profile) would mostly sharpen
+relations too, which are no longer what is missing; that is an expectation, not a test.

@@ -23,6 +23,7 @@ RESULT on 127 days in 12 stretches: passed. Opposite pairs right .434 today, "bo
 WHOLE SUN (solve). Chosen on the same days: relations of "both" averaged over the week, on top of solar_evolution's map, gain 4, lean 0: .823 -> .830 of the field right (+.0065 [+.0029, +.0104]). Rule for the
 last score, written before any test day was drawn: this one setting, once, on all 24 test stretches (days used before for other questions); a gain counts if its 95 % interval lies above 0.
     maps both test week; mean both test; test both both_week --test; whole both_week week test 4 0
+SCORED ONCE, 258 days in 24 stretches: opposite pairs right .412 today, .696 one image, .742 over the week; whole Sun .861 -> .865 (+.0036 [+.0014, +.0060]). Why so little: `groups`, and README.md.
 """
 import importlib.util
 import json
@@ -425,5 +426,49 @@ def whole(name, own="one", which="choose", gains="1 3 6", leans="0 .7", every=1,
         print(f"{k:22} right %.3f, in regions %.3f, outside %.3f; gain {d.mean():+.4f} [%+.4f, %+.4f]" % (*h.mean(0), *np.percentile(d[i].mean(1), [2.5, 97.5])))
 
 
+
+def grouped(q):
+    """Unsure patches of a day held together by clear relations: right inside a group, and which way round the whole group is"""
+    import score as S
+    import truth as T
+    from scipy.sparse.csgraph import connected_components
+    day, name, clear = q
+    v = T.field(day)
+    if S.areas(v, v)["area"] <= .002:
+        return None
+    lab, w, flux, _ = patches(v)
+    i = np.arange(1, len(flux) + 1)
+    true, own = np.sign(ndimage.sum(v, lab, i)), ndimage.sum(w * np.load(scoring().OUT / f"model_{day}.npy")[0].astype(np.float32), lab, i) / flux
+    r = np.nan_to_num(relation(np.load(OUT / name / f"{day}.npy")[2:].astype(np.float32) / 20, lab, w))
+    unsure = np.abs(own) < np.log(4)
+    J = np.where((np.abs(r) > clear) & unsure[:, None] & unsure[None], r, 0)
+    n, c = connected_components(J != 0)
+    all_, grown, inside, way, before, turned = flux[unsure].sum(), 0, 0, 0, 0, 0
+    for g in range(n):
+        k = np.flatnonzero(c == g)
+        if len(k) < 2:
+            continue
+        f, j, s = flux[k], J[np.ix_(k, k)], np.zeros(len(k))
+        s[np.argmax(f)] = 1
+        for _ in range(60):  # signs inside the group from the relations alone, from its strongest patch on
+            s = np.tanh(.5 * s + j @ s / 2)
+        s = np.where(s >= 0, 1, -1)
+        ok = (f * (s == true[k])).sum()
+        mine = (f * (np.sign(own[k]) == true[k])).sum()
+        t, o = 1 if 2 * ok >= f.sum() else -1, 1 if (f * s * own[k]).sum() >= 0 else -1
+        grown, inside, way = grown + f.sum(), inside + max(ok, f.sum() - ok), way + f.sum() * (t == o)
+        before, turned = before + mine, turned + max(mine, f.sum() - mine)
+    return T.stretch(day)[0], np.array([grown / all_, *(np.array([inside, way, before, turned]) / max(grown, 1e-9))])
+
+
+def groups(name, which="choose", clear=.7, cpus=4):
+    with ProcessPoolExecutor(int(cpus)) as p:
+        R = [r for r in p.map(grouped, [(d, name, float(clear)) for d in chosen(which)]) if r]
+    s = np.array([r[0] for r in R])
+    m = np.mean([np.mean([r[1] for r in R if r[0] == t], 0) for t in np.unique(s)], 0)
+    for n, x in zip(("share of the unsure field in groups", "right inside a group, were its way round known", "groups the right way round by the net's own signs", "today inside these groups: right", "today, were each group turned the better way"), m):
+        print(f"{n:50} {x:.3f}")
+
+
 if __name__ == "__main__":
-    dict(gather=gather, teach=teach, maps=maps, mean=mean, test=test, whole=whole)[sys.argv[1]](*sys.argv[2:])
+    dict(gather=gather, teach=teach, maps=maps, mean=mean, test=test, whole=whole, groups=groups)[sys.argv[1]](*sys.argv[2:])
