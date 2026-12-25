@@ -10,6 +10,8 @@ PROTOCOL, written on 25 December 2026 before any line was scored.
   full or a third). A line may also be left out where the pairs across it do not say "opposite" (share of opposite among pairs that cross it, limit chosen too).
 - Score: found = share of the measured line with a drawn line within 10,000 km; true = share of the drawn line with a measured line within 10,000 km; F = 2 found true / (found + true). Lengths of all days of a stretch
   are added up first, then the mean over stretches; 95 % interval of the difference to "today" from drawing stretches anew. By chance: the drawn lines of the day laid over the measured ones of another day.
+- CHOSEN on 127 days in 12 stretches (limits 6 to 110 G, crossing 0 to .85): today's map, 30 G on both sides, and at least .65 "opposite" across the line by the pairs: F .755 (found .766, true .748), against
+  today's own best (45 G, no pairs) .700. The solved maps are close behind (.751). So the pairs serve to strike out lines that are not there. To the test: test today 30 .65 45
 - The setting with the best F on the days for choosing goes to the test days, once, against "today" with its own best limit. The pairs are taken for lines if the interval lies above 0.
 """
 import sys
@@ -21,9 +23,9 @@ from scipy import ndimage
 import full_disk_pairs as A
 
 DISK = np.hypot(*np.mgrid[-3:4, -3:4]) <= 3.2
-LIMITS = (6., 10., 15., 20., 30., 45.)
+LIMITS = (30., 45., 60., 80., 110.)  # first tried 6 to 45; the best was at the end
 WAYS = {"today": None, "one image": None, "pairs 4": (4., 1.), "pairs 12": (12., 1.), "pairs 12, own a third": (12., .33)}
-CROSS = (0., .3, .5)
+CROSS = (0., .5, .65)
 
 
 def line(f, limit):
