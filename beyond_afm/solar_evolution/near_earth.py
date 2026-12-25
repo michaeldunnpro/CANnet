@@ -24,6 +24,8 @@ The rules, written on 25 December 2026 before this was scored on any test day:
 - Film: the mean map of a day as full_disk_two_films.py scores it (networks "more", all days kept aside), with the hint times its weight over the second model's weight, as learnt in question 2. Nothing is learnt or chosen
   on film. Only days on which the satellites measured something of the hint's fortnight count for the main score.
 
+Days for choosing, weights learnt without the stretch rated (127 days, 12 stretches): past with pairs .852 -> .855 (+.003 [.000, +.007], 7 of 12), a week alone .823 -> .830 (+.007 [+.001, +.013], 8 of 12).
+
 OMNI: NASA/GSFC Space Physics Data Facility, OMNIWeb, from the public copy at s3://gov-nasa-hdrl-data1 (HelioCloud). Greenland's magnetometers: DTU Space, through THEMIS and CDAWeb.
 """
 import datetime as dt
@@ -260,8 +262,9 @@ def _told_sun(q):
 
 def _told_film(day):
     import full_disk_two_films as F
-    v = np.nan_to_num(F.field(day)) * (-1 if F.swapped(day) else 1)
-    return F.number(day) // 28, told(v, dt.datetime.fromisoformat(F.times()[day]), (LAG,))[None]
+    v, t = np.nan_to_num(F.field(day)) * (-1 if F.swapped(day) else 1), dt.datetime.fromisoformat(F.times()[day])
+    v0 = np.median(v[P.R < .9])  # these files' zero is off by a few gauss, much for a sum over a wide patch
+    return F.number(day) // 28, np.stack([told(a, t, (LAG,)) for a in (v, v - v0, v * (np.abs(v) > 30))])
 
 
 def foretell():
@@ -278,7 +281,7 @@ def foretell():
         say(f"SDO, teaching days, lags {lags}", list(p.map(_told_sun, [(d, lags, False) for d in T.measured() if T.stretch(d)[0] % 5], chunksize=8)), ["magnetogram"])
         say("days for choosing", list(p.map(_told_sun, [(d, (LAG,), True) for d in H.days("choose")])), ["magnetogram", "our map, one image", "a week", "past two months"])
         L = sorted(d for d in F.times() if F.number(d) // 28 % 5 and (F.T.STORE / "field" / f"{d}.npy").exists() and F.times()[d])
-        say("Kitt Peak 1974 to 1992, teaching days", list(p.map(_told_film, L, chunksize=8)), ["magnetogram"])
+        say("Kitt Peak 1974 to 1992, teaching days", list(p.map(_told_film, L, chunksize=8)), ["as in the file", "its zero put right", "only above 30 G"])
 
 
 def ground():
@@ -296,8 +299,8 @@ def ground():
         with ThreadPoolExecutor(4) as p:
             R = list(p.map(one, [(s, k) for y in (2024, 2025, 2026) for k in listed(f"{GREENLAND}{s}/{y}/")]))
         G[s] = {d: a for d, a in R}
-    np.savez_compressed(GROUND, **{f"{s}_{n}": np.array(x) for s in G for n, x in (("day", list(G[s])), ("needle", list(G[s].values())))})
     h0, sat, _ = spiral()
+    keep = {f"{s}_{n}": np.array(x) for s in G for n, x in (("day", list(G[s])), ("needle", list(G[s].values())))}
     for name, use in (("Thule", ("thl",)), ("Godhavn", ("gdh",)), ("both", ("thl", "gdh"))):
         D = np.array(sorted(set.intersection(*[set(G[s]) for s in use])))
         X = []
@@ -313,7 +316,9 @@ def ground():
             i = b != t
             x[~i] = X[~i] @ np.linalg.solve((X[i] * np.abs(y[i])[:, None]).T @ X[i] + 60 * np.eye(X.shape[1]), X[i].T @ y[i])
         good = (x > 0) == (y > 0)
+        keep |= {f"{name}_told": np.stack([D[ok], x, y])}
         print(f"{name}: {len(y)} days, polarity as the satellites have it on {good.mean():.3f}; on the half where the needle is clearest {good[np.abs(x) > np.median(np.abs(x))].mean():.3f}", flush=True)
+    np.savez_compressed(GROUND, **keep)
 
 
 if __name__ == "__main__":
