@@ -878,3 +878,5 @@ whose magnetograms were fetched for this and had never been looked at; with the 
 
 `python beyond_afm/solar_magnetograms/full_disk_added.py sun 20261219 20261216` draws the map of a day, here with SDO's magnetogram of three days before; without the second date, from images alone. Weights:
 `data/full_disk_added_net` (plain, light, older, both; two of each).
+
+What comes after this network, a second model that follows the Sun through a week of its maps, is in [`../solar_evolution/`](../solar_evolution/README.md). The network itself stays at one H-alpha image, optical light only.

@@ -36,6 +36,10 @@ scoring code. On unseen synthetic tiles at 0.5 false detections per tile the U-N
 (for sparks, even with the LoG given the true resting fluorescence). The classifier adds little
 on these generators. No real data yet for dusty plasma and sparks.
 
+## Following the Sun through a week of estimated magnetograms ([solar_evolution/](solar_evolution/README.md))
+
+A second model after the H-alpha identification network ([solar_magnetograms/](solar_magnetograms/README.md)): one estimated map per day in, the field at any moment out, by rotation, flow and what lasts and what does not.
+
 ## Solar bright points on real Hinode data ([solar_bright_points/](solar_bright_points/README.md))
 
 Scored against the Stokes V magnetogram taken seconds from each G-band frame (detectors see only

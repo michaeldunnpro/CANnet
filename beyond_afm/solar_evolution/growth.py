@@ -4,8 +4,10 @@
 
 A region is a connected patch where the measured field, on either day, blurred over about 40 arcsec, is above 40 G; within .85 radii on both days. Its flux is the sum of the upright field in it.
 """
+import csv
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
@@ -43,9 +45,13 @@ def main(which, cpus=4):
     with ProcessPoolExecutor(int(cpus)) as p:
         R = [r for q in p.map(pair, J) for r in q]
     s, m = np.array([r[2] for r in R]), len(names) + 1
+    with open(Path(__file__).with_name("growth.csv"), "w", newline="") as f:
+        c = csv.writer(f)
+        c.writerow(["day", "later", "stretch", "days", "pixels", *(f"{n} {w}" for w in ("flux", "flux later") for n in ("measured", *names))])
+        c.writerows([*r[:3], round(r[3], 3), r[4], *(round(x) for x in r[5:])] for r in R)
     F, H = np.array([r[5:5 + m] for r in R]), np.array([r[5 + m:] for r in R])
     c = np.log2(H / F)
-    print(len(J), "pairs of days,", len(R), "regions,", len(np.unique(s)), "stretches; measured change of flux by a factor: middle half", (2 ** np.percentile(c[:, 0], [25, 75])).round(2), "to")
+    print(len(J), "pairs of days,", len(R), "regions,", len(np.unique(s)), "stretches; measured change of flux by a factor: middle half of all", (2 ** np.percentile(c[:, 0], [25, 75])).round(2))
     rng, u = np.random.default_rng(0), np.unique(s)
     big = np.abs(c[:, 0]) > np.log2(1.25)
     for i, n in enumerate(names, 1):
