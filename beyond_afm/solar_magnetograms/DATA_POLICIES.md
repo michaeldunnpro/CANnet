@@ -4,7 +4,7 @@ Read on 24 December 2026 unless noted. "Programs" is what the site's `robots.txt
 
 | Archive | Use | Credit asked for | Programs |
 |---|---|---|---|
-| Kanzelhöhe, `cesar.kso.ac.at` (H-alpha, 1973 to today) | non-profit; send a copy of papers before publishing (read earlier) | "H-alpha data were provided by the Kanzelhöhe Observatory, University of Graz, Austria" | asked to stay out, except `.php` pages |
+| Kanzelhöhe, `cesar.kso.ac.at` (H-alpha, 1973 to today; calcium K since July 2010; white light) | non-profit; send a copy of papers before publishing (read earlier) | "H-alpha data were provided by the Kanzelhöhe Observatory, University of Graz, Austria" | asked to stay out, except `.php` pages |
 | NSO / Kitt Peak, `nispdata.nso.edu` (magnetograms 1974 to 2003, Sacramento Peak H-alpha) | "freely available with one restriction": the credit | "NSO/Kitt Peak data used here are produced cooperatively by NSF/NOAO, NASA/GSFC, and NOAA/SEL" | asked to stay out altogether |
 | Meudon, `bass2000.obspm.fr` (H-alpha since 1909) | CC BY-NC-SA 4.0: science and education, not commercial, results built on it shared under the same licence; ask the providers before publishing | "We acknowledge Paris Observatory for the use of spectroheliograms", provided by BASS2000 | asked to stay out of `/piwigo*` (all images before 1980), `/bass2000/data/`, `/cgi-bin/` and every address with a `?` |
 | Mitaka (Tokyo), `solarwww.mtk.nao.ac.jp` (H-alpha 1957 to today, calcium K and white light since 1917, magnetic maps since 2010) | free to use with credit, also for research; tell them before publishing an article | "Credit: NAOJ" | no `robots.txt` found |
@@ -21,4 +21,6 @@ time, only what is needed, no second try after a refusal, folders that answer 40
 site asks. For a few hours on that day the scripts stopped before these sites instead; the first 164 Kitt Peak files of `kitt_peak_downloads.md` were fetched in that time by the owner, with
 `get_kitt_peak.py`. On 25 December 2,005 daily film images of Kanzelhöhe (1974 to 1992) and 67 more Kitt Peak files were fetched, two at a time with a pause after each; later that day
 840 more images of Kanzelhöhe and 1,684 more Kitt Peak files, in the same way, then 962 images of 2010 to 2026 and 593 of SDO/HMI's
-magnetograms (`jsoc1.stanford.edu`, no robots.txt found there), fetched again after they had been lost with a restart.
+magnetograms (`jsoc1.stanford.edu`, no robots.txt found there), fetched again after they had been lost with a restart. In the afternoon 225 more of SDO/HMI's magnetograms, and
+for the 966 days that have an H-alpha image Kanzelhöhe's calcium K image (`caiis/FITS/synoptic/`, 904 files) and white-light picture (`phokads/JPEG/synoptic/`, 961 files, linked from the open page
+`synoptic/con_days.php`; the folder of the white-light FITS files answers 403 and was left alone). Mitaka's archive is switched off from 25 December 2026 to 4 January 2027.

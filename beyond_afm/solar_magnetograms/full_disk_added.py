@@ -21,6 +21,9 @@ How it is judged, written down on 25 December 2026 before any of these networks 
   plain (H-alpha only, so that further teaching alone is not taken for a gain), light (calcium and white light as well), older (a magnetogram 1 to 10 days old as well), both.
   Added when light had been scored on the days for choosing, before any score on the test days: even, as light but with the contrast of the calcium images, which changed with camera and
   filter, brought to one scale (light draws regions 1.2 to 1.5 times too large in 2013 to 2017).
+  CHOSEN on 87 days in 12 stretches: "plain+light", signs averaged over the two kinds, strength from light (share right .822, overlap .826; plain .822 .807, light .820 .826, plain+even .822
+  .827). On days without a calcium image (6 % of them, most in 2012) the plain networks' map stands in for that of light, and older's for that of both; the overlap of the one stretch
+  concerned was .72 with light as it is and .79 with plain; overlap with the stand-in .832. Even the scale of calcium brought nothing and is dropped.
   In teaching each addition is left out at random, so that one network also serves days without it.
 - Choices (which addition is used, one image or the mean of the images within 3 days, how sure is turned into a chance) are made on the 12 stretches for choosing only.
 - Then each question is asked once on the 24 test stretches. First of all on their fresh days, whose magnetograms were fetched for this and never looked at; then on all their test days,
@@ -317,7 +320,16 @@ def map_some(q):
         if name in ("older", "both"):
             E.append(older_inputs(carried(n, e), Q.number(n) - Q.number(e)))
         o = W.maps(K.read(n), t, M.tilt(t), net, extra=np.concatenate(E) if E else None, signed={"older": (0,), "both": (4,)}.get(name, ()))
-        np.save(K.MAPS / name / (f"{n}_{e}.npy" if e else f"{n}.npy"), o.astype(np.float16))
+        np.save(file(name, n, e), o.astype(np.float16))
+
+
+def file(name, n, e=None):
+    return K.MAPS / name / (f"{n}_{e}.npy" if e else f"{n}.npy")
+
+
+def has_calcium(n):
+    f = K.STORE / f"c_{n}.npz"
+    return f.exists() and np.load(f)["a"][0].max() > 0
 
 
 def maps(which, *names):
@@ -329,9 +341,12 @@ def maps(which, *names):
             L = {(n, e) for d in scored(which) for c, e, _ in youngest(d) for n in (near_by(d) if around and c == (2, 3) else [d]) if 1 <= Q.number(n) - Q.number(e) <= OLDEST}
         else:
             L = {(n, None) for d in scored(which) for n in near_by(d)}
-        if name in ("light", "even", "both"):
-            print(sum(not (K.STORE / f"c_{n}.npz").exists() for n in {n for n, _ in L}), "images without other light")
-        L = sorted((n, e) for n, e in L if not (K.MAPS / name / (f"{n}_{e}.npy" if e else f"{n}.npy")).exists())
+        other = dict(light="plain", even="plain", both="older").get(name)
+        gone = [q for q in L if other and not has_calcium(q[0])]
+        for q in gone:  # the map of the network without calcium stands in, drawn before
+            np.save(file(name, *q), np.load(file(other, *q)))
+        L = sorted((n, e) for n, e in L if not file(name, n, e).exists())
+        print(name, which, len(L), "maps to draw,", len(gone), "taken from", other)
         t0 = dt.datetime.now()
         with ProcessPoolExecutor(4, get_context("spawn")) as p:
             for i, _ in enumerate(p.map(map_some, [(name, L[k:k + 12]) for k in range(0, len(L), 12)])):
