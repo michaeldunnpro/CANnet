@@ -60,3 +60,8 @@ Each of 8,857 files of the three archives (magnetograms, and film as maps of fie
 The rule asked that growth on film follow growth on Kitt Peak's magnetograms with r of .6 before any growth on film counts. It is .08 for Kanzelhöhe and .11 for Mitaka. Within a day the film ranks the regions well (r .87), but its strength scale
 jumps by about half from one day to the next, and growth is the difference of two days. Kitt Peak's own list (`births.csv`) starts with two entries that grow from nothing because the magnetogram before is blank in part (17 Aug 1991, 4 Sep 1982);
 those after them (3 Aug 1988, 12 Feb 1980, 30 Jun 1990) stay below what the same sum gives for region 12673 on 3 to 4 September 2017, 8.8e20 Mx an hour. No record is claimed.
+
+## 4. Maps for days without a Kitt Peak magnetogram (26 December 2026)
+
+1,646 days of 1974 to 1992 with film but no file of Kitt Peak now have a map (`gap_days.py maps`, 50 MB, not in the repository). 718 of them have a magnetogram within 40 hours on either side, a median of 22 hours away. Held against it, 78.5 %
+[77.1, 79.9] of the field has the right sign, and the strength agrees with r .88. The Sun's own change in that day counts against the maps. These are first maps only beside Kitt Peak's: Mount Wilson and Stanford measured the field in those years too.

@@ -43,7 +43,7 @@ A second model after the H-alpha identification network ([solar_magnetograms/](s
 ## Looking for something new in the old film ([solar_history/](solar_history/README.md))
 
 The film networks run over 6,387 images of 1974 to 1992. At equal field, the leading side of a region is much fainter in H-alpha than the following side in the east of the disk and not in the west;
-67 archive files look misdated or turned, and 8 of Kitt Peak's magnetograms have plus and minus swapped.
+67 archive files look misdated or turned, 8 of Kitt Peak's magnetograms have plus and minus swapped, and 1,646 days without a magnetogram there have a map from film.
 
 ## Solar bright points on real Hinode data ([solar_bright_points/](solar_bright_points/README.md))
 
