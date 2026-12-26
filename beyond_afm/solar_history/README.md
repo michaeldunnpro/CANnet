@@ -9,6 +9,9 @@ the film and its maps are held against 2,470 magnetograms of Kitt Peak, in searc
 | `archive_audit.py` | which files of the three archives are misdated, mirrored, turned, or have plus and minus the wrong way round? |
 | `births.py` | which regions grew fastest, and did any beat the record holders of 2014 and 2017? |
 | `gap_days.py` | maps for the days on which Kitt Peak has no magnetogram |
+| `meudon.py`, `lean.py` | why the two sides differ: does H-alpha get brighter where the lines of force lean towards us? On sharp images of Kanzelhöhe and Meudon |
+| `calcium_side.py`, `old_film.py` | was it so between 1948 and 1966, before daily magnetograms? The two sides told apart from calcium pictures alone |
+| `old_maps.py` | the identification network on that film, checked against sunspot polarities measured at the time |
 
 "New" here means: not found in a search of the literature on 26 December 2026. It does not mean that nobody has ever seen it.
 
@@ -31,8 +34,8 @@ Near sunspots it is the same and stronger.
 - **Not a fault of an instrument, as far as can be told:** two observatories, two magnetographs, and an effect that does not turn over where the leading sign does (between hemispheres and cycles), as a zero error would, four sunspot cycles. Moving the
   magnetogram by two pixels (7,000 km) either way changes the slope little. It does change the value at the middle, by about .005 of .05, so that part is less safe.
 - **It goes with the sign, not with the place** (`why`, done after the test). Within a region, places nearer the limb are not brighter by themselves; places of the sign that stands on the limb side are.
-- **It is H-alpha's own doing.** If the field simply leaned, a magnetograph would measure one side too weak and calcium K would show the same. It shows a tenth of it in plage. Our guess, not tested: dark H-alpha threads that lean outwards from
-  the region hide more of one side than of the other, depending on where we stand.
+- **It is H-alpha's own doing.** If the field simply leaned, a magnetograph would measure one side too weak and calcium K would show the same. It shows a tenth of it in plage. The reason is tested in
+  section 5: gas threads that follow the field. (The first guess here, threads leaning outwards, was wrong. They lean inwards.)
 - The network does not live on this: its share of right signs is the same at the middle of the disk as 30 degrees out.
 - Literature: asymmetries of leading and following sides are well known for field, area, lifetime and the slant of the field (Howard 1974; [Shrauner and Scherrer 1994](https://dx.doi.org/10.1007/BF00712496) find the two sides leaning
   towards each other by about 9 degrees), and for averaged ultraviolet images ([2025](https://arxiv.org/pdf/2506.11713)). No paper was found that compares H-alpha on both sides at equal field, or its change across the disk.
@@ -65,3 +68,33 @@ those after them (3 Aug 1988, 12 Feb 1980, 30 Jun 1990) stay below what the same
 
 1,646 days of 1974 to 1992 with film but no file of Kitt Peak now have a map (`gap_days.py maps`, 50 MB, not in the repository). 718 of them have a magnetogram within 40 hours on either side, a median of 22 hours away. Held against it, 78.5 %
 [77.1, 79.9] of the field has the right sign, and the strength agrees with r .88. The Sun's own change in that day counts against the maps. These are first maps only beside Kitt Peak's: Mount Wilson and Stanford measured the field in those years too.
+
+## 5. Why: the gas threads of H-alpha, seen from the end or from the side (26 December 2026)
+
+H-alpha shows gas strung along the lines of force. Where these lean towards us we look along the threads, down between them to the bright plage; where they lean away we see the threads from the side, one in front of the other, and they hide it.
+The field of a region arches from one side to the other, so both sides lean inwards. In the east the following side then leans towards us and the leading side away from us, in the west it is the other way round (figure `why.png`).
+
+The lean was worked out for each region from its magnetogram (field without currents, 12 thousand km up) and held against the brightness of plage in sharp images, with the strength of the field, the angle of view and, as a guard against
+slips and errors of scale, the lean of the same field without its signs in the fit. The rules were stored after exploring half of Kanzelhöhe's days and before the other half, or any image of Meudon, was looked at. Per cent of the mean brightness of plage:
+
+| | Kanzelhöhe, days kept aside | Meudon, middle of the line | Meudon, calcium K |
+|---|---|---|---|
+| regions, 28-day stretches | 1,246, 86 | 838, 77 | 794, 77 |
+| leading less following side, change across the disk (sign x sine of longitude) | +18.6 [+15.5, +21.4] | +16.5 [+13.8, +19.3] | +4.1 [+3.0, +5.3] |
+| lean towards us | +61.6 [+54.4, +69.1] | +48.8 [+43.3, +54.7] | +11.5 [+9.1, +14.0] |
+| its west-east part | +67.5 [+59.9, +75.5] | +53.5 [+48.1, +59.2] | +12.2 [+9.6, +14.8] |
+| its north-south part | +40.6 [+30.8, +49.9] | +34.3 [+26.1, +42.5] | +9.4 [+5.8, +13.3] |
+| first line with the lean in the fit | +9.0 [+6.0, +11.7] | +9.3 [+6.6, +12.2] | +2.4 [+1.2, +3.7] |
+
+- **All rules are met, on both telescopes.** The north-south part matters most as evidence: it has nothing to do with leading and following, east and west or the Sun's turning. The lean also shows within 15 degrees of the middle of the disk.
+- **It explains about half** (.52 at Kanzelhöhe, .44 at Meudon) of the change across the disk. The rest is open. The calculated field is a plain one, without currents, from a magnetogram taken lower down than the gas; leaving it at several
+  heights in the fit instead of one explains hardly more (exploring days: 8.4 to 9.0 left instead of 10.5).
+- **Leading sides are also a little fainter wherever they stand** (about -5), which the lean does not touch. No explanation.
+- **Not moving gas.** Gas moving along the line of sight would make one edge of the line brighter and the other darker. Half that difference is a fifth of the effect in the middle of the line (lean -10.1, sign x sine -3.2; the rule allowed a half).
+- **A side find, without a rule:** that fifth is itself clear, -10.1 [-11.2, -9.0]. Where the lines lean towards us, the line is shifted to the red, as it would be if the gas of plage drains down along them, at about 1 km/s if the Sun's own turning,
+  which shows in the same pictures, is used as the scale. Downflows of that order in plage are known; that they follow the slant of the field across whole regions we have not seen written down, nor searched for thoroughly.
+- **Explored, without rules.** It is there at every strength of field (31 to 49 % of plage's brightness per unit of sine from 40 to 300 gauss) and in small and large regions alike. The same regions seen again 2 to 9 days later change as foretold
+  (440 pairs of days, +21 % [+10, +32]). In close-ups of the Dutch Open Telescope, where the threads can be told apart (21 regions, Hinode's and SOHO's fields), brightness goes with the lean too (+12 % of the quiet Sun [+6, +19]), and the bright
+  grains more (+18) than the dark threads between them (+7).
+- Literature: the ingredients are known. The field of regions leans inwards by about 9 degrees on average ([Shrauner and Scherrer 1994](https://doi.org/10.1007/BF00712496), not read in full), and [Rutten 2007](https://arxiv.org/abs/astro-ph/0701379)
+  explains bright grains of plage by looking along the threads. No paper was found that says H-alpha plage is brighter where the field leans towards us, or that this makes the two sides of a region differ.

@@ -267,6 +267,38 @@ def effect(O, side, least=100, most=1500, draws=4000):
     return {n: [round(100 * float(x), 1) for x in q] for n, q in zip(("middle", "slope", "west", "west x sine"), zip(a, lo, hi))} | dict(regions=sum(q[2] for q in T.values()), stretches=len(T))
 
 
+def across(O, side, edges=np.sin(np.radians([-50, -35, -22, -8, 8, 22, 35, 50])), least=100, most=1500, draws=2000):
+    """For figures: leading less following side in bands of longitude, half the difference between surely leading and surely following: (mean longitude, value, low, high) in % of the mean excess"""
+    T = {}
+    for s, a, e in O:
+        for g in np.unique(a[:, REGION]):
+            k = a[:, REGION] == g
+            q, u, z = a[k, side].astype(float), a[k, WEST].astype(float), a[k, SINE][0]
+            b = int(np.digitize(z, edges)) - 1
+            if k.sum() < least or q.std() < .05 or not 0 <= b < len(edges) - 1:
+                continue
+            A = np.stack([q, u], -1)
+            A, y, w = A - A.mean(0), e[k] - e[k].mean(), min(k.sum(), most) / k.sum()
+            p, r, n, m = T.setdefault(b, {}).get(s, (0, 0, 0, 0))
+            T[b][s] = p + w * A.T @ A, r + w * A.T @ y, n + 1, m + np.degrees(np.arcsin(z))
+    out = []
+    for b in sorted(T):
+        p, r, n, m = (np.stack([q[i] for q in T[b].values()]) for i in range(4))
+        i = np.random.default_rng(0).integers(len(p), size=(draws, len(p)))
+        B = np.linalg.solve(p[i].sum(1), r[i].sum(1)[..., None])[:, 0, 0]
+        out.append([round(float(x), 1) for x in (m.sum() / n.sum(), *(100 * np.r_[np.linalg.solve(p.sum(0), r.sum(0))[0], np.percentile(B, [2.5, 97.5])]))])
+    return out
+
+
+def recent():
+    """Days since 2010 with calcium and a magnetogram, as rows"""
+    import full_disk_today as K
+    import truth as T
+    S = set(T.measured())
+    with ProcessPoolExecutor(3) as p:
+        return [q for q in p.map(look, [d for d in sorted(f.stem[2:] for f in K.STORE.glob("c_*.npz")) if d in S and (K.STORE / f"h_{d}.npy").exists()], chunksize=4) if q]
+
+
 def tell(name, m):
     print(f"{name:34}" + "  ".join(f"{n} {m[n][0]:+.1f} [{m[n][1]:+.1f}, {m[n][2]:+.1f}]" for n in ("middle", "slope", "west", "west x sine")), f" {m['regions']} regions, {m['stretches']} stretches", flush=True)
 
@@ -284,11 +316,7 @@ def look(day):
 
 
 def check():
-    import full_disk_today as K
-    import truth as T
-    S = set(T.measured())
-    with ProcessPoolExecutor(3) as p:
-        D = [q for q in p.map(look, [d for d in sorted(f.stem[2:] for f in K.STORE.glob("c_*.npz")) if d in S and (K.STORE / f"h_{d}.npy").exists()], chunksize=4) if q]
+    D = recent()
     a, O = np.concatenate([q[2] for q in D]), left(D)
     k, right, out = np.abs(a[:, FIELD]) > 30, (a[:, SIDE] > 0) == (a[:, TRUE] > 0), {}
     out["days"], out["right"] = len(D), round(float(right[k].mean()), 3)

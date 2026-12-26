@@ -4,6 +4,7 @@
     python beyond_afm/solar_history/old_film.py get [PART]    the pictures, about 100 kB each, two at a time -> data/mcmath/*.jpg
     python beyond_afm/solar_history/old_film.py lay           all fetched days on the Sun, and rows for the fit -> /dev/shm/calcium_side/film.pkl; how well they lie, nothing about the question
     python beyond_afm/solar_history/old_film.py test          the question, once
+    python beyond_afm/solar_history/old_film.py curves        after the test: the difference across the disk, for the figure
 
 Source: NOAA's National Centers for Environmental Information (former NGDC), scans of prints; positions of plages by the McMath-Hulbert Observatory from the same calcium pictures (NOAA/NASA data rescue).
 
@@ -257,5 +258,13 @@ def test():
     Path(__file__).with_name("old_film.json").write_text(json.dumps(out, indent=0))
 
 
+def curves():
+    """After the test, for the figure: the difference in bands of longitude on this film and since 2010, both with the sides that calcium alone gives"""
+    D, N = pickle.loads((C.SET / "film.pkl").read_bytes()), C.recent()
+    out = {"1948 to 1966": C.across(C.left(D), C.SIDE), "since 2010": C.across(C.left(N), C.SIDE), "since 2010, sides as measured": C.across(C.left(N), C.TRUE)}
+    print(json.dumps(out))
+    Path(__file__).with_name("old_film_curves.json").write_text(json.dumps(out, indent=0))
+
+
 if __name__ == "__main__":
-    dict(list=list_, get=get, lay=lay, test=test)[sys.argv[1]](*sys.argv[2:])
+    dict(list=list_, get=get, lay=lay, test=test, curves=curves)[sys.argv[1]](*sys.argv[2:])
