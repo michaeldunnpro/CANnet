@@ -4,6 +4,7 @@
     python beyond_afm/solar_history/old_film.py get [PART]    the pictures, about 100 kB each, two at a time -> data/mcmath/*.jpg
     python beyond_afm/solar_history/old_film.py lay           all fetched days on the Sun, and rows for the fit -> /dev/shm/calcium_side/film.pkl; how well they lie, nothing about the question
     python beyond_afm/solar_history/old_film.py test          the question, once
+    python beyond_afm/solar_history/old_film.py years FOLDER  the usable days as laid on the Sun, 8 bit, one file a year
     python beyond_afm/solar_history/old_film.py curves        after the test: the difference across the disk, for the figure
 
 Source: NOAA's National Centers for Environmental Information (former NGDC), scans of prints; positions of plages by the McMath-Hulbert Observatory from the same calcium pictures (NOAA/NASA data rescue).
@@ -266,5 +267,27 @@ def curves():
     Path(__file__).with_name("old_film_curves.json").write_text(json.dumps(out, indent=0))
 
 
+SCALE = dict(ha=(-.4, .6), ca=(-.5, 1.5))  # what 0 and 255 stand for in the files of `years`
+
+
+def small(day):
+    I, t, how = pictures_of(day)
+    return day, str(t), how["shift"], [np.round(255 * np.clip((a - lo) / (hi - lo), 0, 1)).astype(np.uint8) for a, (lo, hi) in zip(I, SCALE.values())]
+
+
+def years(folder):
+    """The usable days as laid, one file a year: H-alpha and calcium, 410 x 410, north up (first row south), west right, 200 pixels a solar radius, brightness less its surroundings (undisturbed Sun = 0 before scaling)"""
+    out = Path(folder)
+    out.mkdir(exist_ok=True, parents=True)
+    D = sorted(d for d, how in json.loads((STORE / "laid.json").read_text()).items() if "no" not in how)
+    with ProcessPoolExecutor(4) as p:
+        for y in sorted({d[:4] for d in D}):
+            if (out / f"pictures_{y}.npz").exists():
+                continue
+            Q = list(p.map(small, [d for d in D if d[:4] == y], chunksize=4))
+            np.savez_compressed(out / f"pictures_{y}.npz", day=[q[0] for q in Q], time=[q[1] for q in Q], shift=[q[2] for q in Q], ha=np.stack([q[3][0] for q in Q]), ca=np.stack([q[3][1] for q in Q]), **{f"scale_{c}": v for c, v in SCALE.items()})
+            print(y, len(Q), flush=True)
+
+
 if __name__ == "__main__":
-    dict(list=list_, get=get, lay=lay, test=test, curves=curves)[sys.argv[1]](*sys.argv[2:])
+    dict(list=list_, get=get, lay=lay, test=test, curves=curves, years=years)[sys.argv[1]](*sys.argv[2:])
