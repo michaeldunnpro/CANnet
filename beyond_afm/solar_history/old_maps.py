@@ -1,6 +1,6 @@
 """Maps of the magnetic field for 1948 to 1966, before daily magnetograms: the identification network run on the McMath-Hulbert Observatory's H-alpha film
 
-    python beyond_afm/solar_history/old_maps.py maps              every fetched day of old_film.py -> data/mcmath/maps/DAY.npy
+    python beyond_afm/solar_history/old_maps.py maps              every fetched day of old_film.py -> /dev/shm/old_maps/full/DAY.npy
     python beyond_afm/solar_history/old_maps.py check             the maps against what is known of those days, once -> old_maps.json
     python beyond_afm/solar_history/old_maps.py years [FOLDER]    -> one file a year: signed strength (gauss) and chance of plus (percent), 205 x 205 points, north up, west right
 
@@ -35,7 +35,7 @@ import full_disk_strength as W  # noqa: E402
 import full_disk_two_films as F  # noqa: E402
 import physics as P  # noqa: E402
 
-G, R, MAPS, OUT = ndimage.gaussian_filter, np.hypot(*D.GRID), O.STORE / "maps", Path("/dev/shm/old_maps")
+G, R, MAPS, OUT = ndimage.gaussian_filter, np.hypot(*D.GRID), Path("/dev/shm/old_maps/full"), Path("/dev/shm/old_maps/years")
 
 
 def when(name):
@@ -90,7 +90,7 @@ def one(day):
 
 
 def maps():
-    MAPS.mkdir(exist_ok=True)
+    MAPS.mkdir(exist_ok=True, parents=True)
     L = [d for d in dict.fromkeys([d for d in drawn() if d in O.table("days")] + order()) if there(d) and not (MAPS / f"{d}.npy").exists()]
     with ProcessPoolExecutor(4, get_context("spawn"), start) as p:
         for i, _ in enumerate(p.map(one, L)):

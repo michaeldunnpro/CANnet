@@ -1,0 +1,74 @@
+{
+"sign: sign": [
+-5.3,
+-7.2,
+-3.4
+],
+"sign: sign x sine": [
+18.8,
+13.5,
+24.3
+],
+"lean: lean": [
+54.7,
+43.9,
+65.8
+],
+"parts: west-east": [
+61.4,
+50.9,
+72.2
+],
+"parts: north-south": [
+33.7,
+17.9,
+50.9
+],
+"lean and sign: lean": [
+46.4,
+36.8,
+56.5
+],
+"lean and sign: sign": [
+-5.0,
+-6.9,
+-3.2
+],
+"lean and sign: sign x sine": [
+10.7,
+6.1,
+15.3
+],
+"near the middle: west-east": [
+64.2,
+36.7,
+91.7
+],
+"near the middle: north-south": [
+24.6,
+8.6,
+41.9
+],
+"lean at 3: lean": [
+36.9,
+26.9,
+47.3
+],
+"lean at 6: lean": [
+47.2,
+36.8,
+57.8
+],
+"lean at 20: lean": [
+56.2,
+45.1,
+68.6
+],
+"fall of sign x sine": [
+8.2,
+6.3,
+10.3
+],
+"share that falls": 0.433,
+"excess": 0.0779
+}

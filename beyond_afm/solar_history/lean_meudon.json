@@ -1,0 +1,298 @@
+{
+"middle": {
+"sign: sign": [
+-4.7,
+-6.2,
+-3.1
+],
+"sign: sign x sine": [
+16.5,
+13.8,
+19.3
+],
+"lean: lean": [
+48.8,
+43.3,
+54.7
+],
+"parts: west-east": [
+53.5,
+48.1,
+59.2
+],
+"parts: north-south": [
+34.3,
+26.1,
+42.5
+],
+"lean and sign: lean": [
+42.1,
+36.3,
+47.9
+],
+"lean and sign: sign": [
+-4.5,
+-6.0,
+-2.9
+],
+"lean and sign: sign x sine": [
+9.3,
+6.6,
+12.2
+],
+"near the middle: west-east": [
+72.6,
+50.6,
+93.3
+],
+"near the middle: north-south": [
+22.3,
+8.2,
+36.4
+],
+"lean at 3: lean": [
+40.3,
+33.5,
+47.4
+],
+"lean at 6: lean": [
+46.6,
+40.1,
+53.5
+],
+"lean at 20: lean": [
+47.3,
+42.3,
+52.7
+],
+"fall of sign x sine": [
+7.2,
+6.0,
+8.5
+],
+"share that falls": 0.437,
+"excess": 0.173
+},
+"mean": {
+"sign: sign": [
+-1.5,
+-2.1,
+-0.8
+],
+"sign: sign x sine": [
+6.5,
+5.2,
+7.7
+],
+"lean: lean": [
+22.6,
+20.3,
+24.9
+],
+"parts: west-east": [
+24.9,
+22.6,
+27.2
+],
+"parts: north-south": [
+15.6,
+12.7,
+18.6
+],
+"lean and sign: lean": [
+20.5,
+18.0,
+22.9
+],
+"lean and sign: sign": [
+-1.4,
+-2.0,
+-0.8
+],
+"lean and sign: sign x sine": [
+3.0,
+1.8,
+4.1
+],
+"near the middle: west-east": [
+24.6,
+12.4,
+33.6
+],
+"near the middle: north-south": [
+7.3,
+1.5,
+12.8
+],
+"lean at 3: lean": [
+25.5,
+22.8,
+28.2
+],
+"lean at 6: lean": [
+25.1,
+22.4,
+27.7
+],
+"lean at 20: lean": [
+20.3,
+18.2,
+22.6
+],
+"fall of sign x sine": [
+3.5,
+2.9,
+4.1
+],
+"share that falls": 0.542,
+"excess": 0.173
+},
+"moving": {
+"sign: sign": [
+-0.6,
+-0.8,
+-0.3
+],
+"sign: sign x sine": [
+-3.2,
+-3.8,
+-2.7
+],
+"lean: lean": [
+-10.1,
+-11.2,
+-9.0
+],
+"parts: west-east": [
+-10.8,
+-12.0,
+-9.7
+],
+"parts: north-south": [
+-7.7,
+-9.3,
+-6.2
+],
+"lean and sign: lean": [
+-8.7,
+-9.8,
+-7.6
+],
+"lean and sign: sign": [
+-0.6,
+-0.8,
+-0.4
+],
+"lean and sign: sign x sine": [
+-1.7,
+-2.2,
+-1.3
+],
+"near the middle: west-east": [
+-15.1,
+-18.2,
+-12.0
+],
+"near the middle: north-south": [
+-7.1,
+-8.9,
+-5.6
+],
+"lean at 3: lean": [
+-9.3,
+-10.7,
+-8.0
+],
+"lean at 6: lean": [
+-10.4,
+-11.7,
+-9.2
+],
+"lean at 20: lean": [
+-9.1,
+-10.1,
+-8.0
+],
+"fall of sign x sine": [
+-1.5,
+-1.7,
+-1.3
+],
+"share that falls": 0.462,
+"excess": 0.173
+},
+"calcium": {
+"sign: sign": [
+-2.1,
+-2.6,
+-1.5
+],
+"sign: sign x sine": [
+4.1,
+3.0,
+5.3
+],
+"lean: lean": [
+11.5,
+9.1,
+14.0
+],
+"parts: west-east": [
+12.2,
+9.6,
+14.8
+],
+"parts: north-south": [
+9.4,
+5.8,
+13.3
+],
+"lean and sign: lean": [
+9.8,
+7.0,
+12.5
+],
+"lean and sign: sign": [
+-2.0,
+-2.6,
+-1.4
+],
+"lean and sign: sign x sine": [
+2.4,
+1.2,
+3.7
+],
+"near the middle: west-east": [
+28.5,
+20.8,
+36.1
+],
+"near the middle: north-south": [
+7.9,
+3.2,
+12.7
+],
+"lean at 3: lean": [
+3.8,
+0.5,
+7.2
+],
+"lean at 6: lean": [
+8.1,
+4.9,
+11.2
+],
+"lean at 20: lean": [
+12.4,
+10.3,
+14.5
+],
+"fall of sign x sine": [
+1.7,
+1.2,
+2.2
+],
+"share that falls": 0.413,
+"excess": 1.4127
+}
+}

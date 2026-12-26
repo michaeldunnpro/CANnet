@@ -8,6 +8,7 @@ region arches from one side over to the other, so on both sides it leans inwards
     python beyond_afm/solar_history/lean.py look              days for exploring: 28-day stretches with an even number, Kanzelhoehe
     python beyond_afm/solar_history/lean.py test              the odd stretches, Kanzelhoehe, once
     python beyond_afm/solar_history/lean.py meudon            Meudon, all stretches, once
+    python beyond_afm/solar_history/lean.py curves            after the tests: brightness against the lean, for the figure
 
 How. Each region on a grid of .1 degree of latitude and as many kilometres of longitude (1,215 km), 18 degrees wide. The field above the magnetogram is worked out as that of magnets under the surface without currents
 (potential field), at 3, 6, 12 and 20 thousand km. `lean` = 2 (b.l)(up.l) bz, where b is the direction of the field across, l the direction to us: above 0 where the upward line of force leans towards us, whatever its sign.
@@ -152,6 +153,40 @@ def save(name, out):
     Path(__file__).with_name(f"lean_{name}.json").write_text(json.dumps(out, indent=0))
 
 
+def curves(R, light, bins=9):
+    """For the figure: brightness of plage against the lean, west-east and north-south apart, all else in the fit taken out; per cent of the mean excess. Regions weigh as in the fits"""
+    out, L = {}, []
+    c, _, m, *_ = fits(R, light, PARTS, draws=2)
+    M = {}
+    for r in R:  # the same fit once more, for the coefficients of all terms
+        y = light(r[4])
+        if y is not None:
+            X = r[3].astype(float)
+            A, w, y = np.concatenate([np.stack([f(X, 0) for f in PARTS.values()], -1), beside(X)], 1), min(len(y), 1500) / len(y), y.astype(float)
+            A, y = A - A.mean(0), y - y.mean()
+            a, b = M.get(0, (0, 0))
+            M[0] = a + w * A.T @ A, b + w * A.T @ y
+            L.append((r[0], A.astype(np.float32), y.astype(np.float32), w))
+    A, b = M[0]
+    full = np.linalg.solve(A + 1e-9 * np.diag(np.diag(A)), b)
+    S, W_ = np.concatenate([np.full(len(q[2]), q[0]) for q in L]), np.concatenate([np.full(len(q[2]), q[3]) for q in L])
+    A, y = np.concatenate([q[1] for q in L]), np.concatenate([q[2] for q in L])
+    e, U = y - A @ full.astype(np.float32), np.unique(S)
+    i = np.random.default_rng(0).integers(len(U), size=(1000, len(U)))
+    for j, n in enumerate(PARTS):
+        x, z = A[:, j], (e + A[:, j] * full[j]) / m * 100
+        b = np.digitize(x, np.quantile(x, np.linspace(0, 1, bins + 1)[1:-1]))
+        T = np.array([[[(W_ * q)[(S == u) & (b == k)].sum() for q in (np.ones_like(x), x, z)] for k in range(bins)] for u in U])
+        B = T[i].sum(1)
+        out[n] = dict(lean=(T.sum(0)[:, 1] / T.sum(0)[:, 0]).round(4).tolist(), light=(T.sum(0)[:, 2] / T.sum(0)[:, 0]).round(2).tolist(), interval=np.percentile(B[..., 2] / B[..., 0], [2.5, 97.5], 0).round(2).tolist())
+    return out
+
+
+def draw():
+    """After the tests: the curves of the figure, Kanzelhoehe's odd stretches and Meudon"""
+    save("curves", {"Kanzelhoehe": curves(rows(Q.SHARP, 1), lambda q: q.get("kanz")), "Meudon": curves(rows(Q.OUT), lambda q: q.get("ha"))})
+
+
 def look():
     save("look", tell(rows(Q.SHARP, 0), "H-alpha", lambda q: q.get("kanz")))
 
@@ -170,4 +205,4 @@ def meudon():
 
 
 if __name__ == "__main__":
-    dict(look=look, test=test, meudon=meudon)[sys.argv[1]]()
+    dict(look=look, test=test, meudon=meudon, curves=draw)[sys.argv[1]]()
