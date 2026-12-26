@@ -34,19 +34,21 @@ import full_disk_two_films as F  # noqa: E402
 FILE, G, NEAR, REACH = Path("/dev/shm/audit.npz"), ndimage.gaussian_filter, 3.2, 4.2
 X, Y = B.X[1::4, 1::4], B.Y[1::4, 1::4]
 STEP, HALF, IN = X[0, 1] - X[0, 0], X.shape[0] / 2 - .5, np.hypot(X, Y) < .85
+HERE = X[IN], Y[IN]
 MIRRORS = {"": (1, 1), "east-west": (1, -1)}  # upside down is a turn by 180 degrees, north-south mirrored is both together
 
 
-def moved(a, b0, days, turn=0, mirror=(1, 1)):
-    """The picture as seen `-days` later: what is at a place now came from where the Sun's rotation says; then turned and mirrored. NaN where it was behind the limb"""
+def moved(a, b0, days, turn=0, mirror=(1, 1), points=None):
+    """The picture as seen `-days` later: what is at a place now came from where the Sun's rotation says; then turned and mirrored. NaN where it was behind the limb. points: only there, as a row"""
     c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
-    x, y = mirror[1] * (c * X - s * Y), mirror[0] * (s * X + c * Y)
+    x, y = (X, Y) if points is None else points
+    x, y = mirror[1] * (c * x - s * y), mirror[0] * (s * x + c * y)
     b, z = np.radians(b0), np.sqrt(np.maximum(1 - x**2 - y**2, 0))
     q = np.clip(y * np.cos(b) + z * np.sin(b), -1, 1)
     la, lo = np.arcsin(q), np.arctan2(x, z * np.cos(b) - y * np.sin(b)) + np.radians(14.713 - 2.396 * q**2 - 1.787 * q**4 - .9856) * days
     v, u = np.sin(la) * np.cos(b) - np.cos(la) * np.cos(lo) * np.sin(b), np.cos(la) * np.sin(lo)
     see = np.sin(la) * np.sin(b) + np.cos(la) * np.cos(lo) * np.cos(b) > .3
-    return np.where(see & np.isfinite(a).any(), ndimage.map_coordinates(a, [v / STEP + HALF, u / STEP + HALF], order=1), np.nan).astype(np.float32)
+    return np.where(see, ndimage.map_coordinates(a, [v / STEP + HALF, u / STEP + HALF], order=1), np.nan).astype(np.float32)
 
 
 def picture(q):
@@ -79,9 +81,9 @@ def load():
 
 
 def fit(P, R):
-    """r of every picture of P with every one of R over the points both show, at least a third of the disk"""
-    p, r = (np.nan_to_num(q.reshape(len(q), -1)) for q in (P[:, IN], R[:, IN]))
-    a, b = (np.isfinite(q[:, IN]).astype(np.float32) for q in (P, R))
+    """r of every picture of P with every one of R (rows of points) over the points both show, at least a third of the disk"""
+    p, r = np.nan_to_num(P), np.nan_to_num(R)
+    a, b = (np.isfinite(q).astype(np.float32) for q in (P, R))
     n = a @ b.T
     m, o, pp, rr = p @ b.T / n, a @ r.T / n, p**2 @ b.T / n, a @ (r**2).T / n
     return np.where(n > IN.sum() / 3, (p @ r.T / n - m * o) / np.sqrt(np.maximum((pp - m**2) * (rr - o**2), 1e-9)), np.nan)
@@ -101,8 +103,8 @@ def reference(i, J, slips, t=None):
     """Mean picture of the files J as they stand `slips` days from the time of file i"""
     t, out = D["t"][i] if t is None else t, []
     for s in slips:
-        U = np.stack([moved(D["a"][j], D["b0"][i], D["t"][j] - t - s) for j in J])  # days from the wanted moment to the file's
-        w = np.exp(-np.abs(np.array([D["t"][j] - t - s for j in J])) / 2)[:, None, None] * np.isfinite(U)
+        U = np.stack([moved(D["a"][j], D["b0"][i], D["t"][j] - t - s, points=HERE) for j in J])  # days from the wanted moment to the file's
+        w = np.exp(-np.abs(np.array([D["t"][j] - t - s for j in J])) / 2)[:, None] * np.isfinite(U)
         out.append(np.where(w.sum(0) > 0, np.nansum(np.nan_to_num(U) * w, 0) / np.maximum(w.sum(0), 1e-6), np.nan))
     return np.stack(out)
 
@@ -111,11 +113,11 @@ def judge(a, i, J, t=None, full=False):
     """Best way in order and best way of all of picture a (file i) against the files J: r, r, mirror, turn, days"""
     near = [("", g) for g in ANGLES if abs(g) <= 14]
     if full is False:
-        r = float(np.nan_to_num(fit(np.stack([moved(a, 0, 0, g) for _, g in near]), reference(i, J, SLIPS[np.abs(SLIPS) <= .376], t)), nan=-1).max())
+        r = float(np.nan_to_num(fit(np.stack([moved(a, 0, 0, g, points=HERE) for _, g in near]), reference(i, J, SLIPS[np.abs(SLIPS) <= .376], t)), nan=-1).max())
         if r > .8:  # no other way can beat it by .2
             return r, r, "", 0, 0.
     ways = [(m, g) for m in MIRRORS for g in ANGLES]
-    r = fit(np.stack([moved(a, 0, 0, g, MIRRORS[m]) for m, g in ways]), reference(i, J, SLIPS, t))
+    r = fit(np.stack([moved(a, 0, 0, g, MIRRORS[m], HERE) for m, g in ways]), reference(i, J, SLIPS, t))
     r = np.nan_to_num(r, nan=-1)
     plain = np.array([m == "" and abs(g) <= 14 for m, g in ways])[:, None] & (np.abs(SLIPS) <= .376)[None]
     w, s = np.unravel_index(r.argmax(), r.shape)
