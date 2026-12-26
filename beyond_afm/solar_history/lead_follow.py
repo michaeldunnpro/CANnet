@@ -5,6 +5,7 @@ The network tells leading from following field by the H-alpha image alone, so th
     python beyond_afm/solar_history/lead_follow.py today [EVERY]      Kanzelhoehe's camera since 2010 against SDO, H-alpha and calcium K (teaching days only)
     python beyond_afm/solar_history/lead_follow.py film               Kanzelhoehe's film of 1974 to 1992 against Kitt Peak
     python beyond_afm/solar_history/lead_follow.py mitaka             Mitaka's film (Tokyo) of the same years against Kitt Peak
+    python beyond_afm/solar_history/lead_follow.py why film|today    afterwards: the sign or the side of the region?
 
 How. H-alpha brightness less its surroundings (median over 75 pixels of 3,480 km), in units of the undisturbed Sun, at half resolution; field smoothed by a pixel; within .75 radii, 4 to 40 degrees from the equator,
 40 to 300 gauss. All such places of a year make one least-squares fit: brightness from the field, the field of the surroundings at three widths, and the angle of view, with no word about signs. What is left over is
@@ -184,5 +185,48 @@ def mitaka():
     run(of_mitaka, near_mitaka(), "mitaka")
 
 
+def why(which, every=1):
+    """After the film was scored: is it the sign or the side? Within a region the limb side is also farther from the middle of the disk. All places in one fit of what is left over: sign (leading less following), sign x sine
+    of the region's longitude, and the place's own distance west of the region's middle (per 70,000 km), alone and x that sine. Which carries the slope?"""
+    if which == "film":
+        import full_disk_two_films as F
+        one, L = of_film, sorted(d for d, m in F.mains().items() if m[2] == "kso" and Path(m[1]).exists())
+    else:
+        import full_disk_today as K
+        import truth as T
+        one, L = of_today, [d for d in T.measured() if T.number(d) // 28 % 5 and (K.STORE / f"h_{d}.npy").exists()]
+    with ProcessPoolExecutor(4) as p:
+        R = list(p.map(one, L[::int(every)], chunksize=4))
+    rng = np.random.default_rng(0)
+    for name in ("H-alpha", "calcium K")[:1 + (which == "today")]:
+        for near in (0, 1):
+            sums, years = {}, {}
+            for d, o in R:
+                if name in o:
+                    years.setdefault(d[:4], []).append((d, o[name]))
+            for Q in years.values():
+                A = np.concatenate([a for _, a in Q]).astype(float)
+                b = np.linalg.lstsq(A[:, 1:11].T @ A[:, 1:11], A[:, 1:11].T @ A[:, 0], rcond=None)[0]
+                for d, a in Q:
+                    left = a[:, 0] - a[:, 1:11] @ b
+                    for g in np.unique(a[:, 12]):
+                        k = (a[:, 12] == g) & (a[:, 13] == near)
+                        if min((k & (a[:, 11] > 0)).sum(), (k & (a[:, 11] < 0)).sum()) < LEAST:
+                            continue
+                        S, x = a[k, 14].mean(), (a[k, 14] - a[k, 14].mean()) / .1
+                        X = np.stack([np.ones(k.sum()), a[k, 11] / 2, a[k, 11] / 2 * S, x, x * S], 1).astype(float)
+                        X, y = X - X.mean(0), left[k] - left[k].mean()  # within the region alone
+                        w = min(k.sum(), 1500) / k.sum()
+                        u = dt.datetime.strptime(d, "%Y%m%d").toordinal() // 28
+                        q = sums.setdefault(u, [np.zeros((4, 4)), np.zeros(4)])
+                        q[0] += w * X[:, 1:].T @ X[:, 1:]
+                        q[1] += w * X[:, 1:].T @ y
+            XX, Xy = (np.stack([q[i] for q in sums.values()]) for i in (0, 1))
+            i = rng.integers(len(XX), size=(3000, len(XX)))
+            B = np.percentile(np.linalg.solve(XX[i].sum(1), Xy[i].sum(1)[..., None])[..., 0], [2.5, 97.5], axis=0)
+            m = np.linalg.solve(XX.sum(0), Xy.sum(0))
+            print(which, name, KINDS[near], len(XX), "stretches:", "; ".join(f"{n} {m[j]:+.4f} [{B[0, j]:+.4f}, {B[1, j]:+.4f}]" for j, n in enumerate(("sign", "sign x longitude", "west", "west x longitude"))))
+
+
 if __name__ == "__main__":
-    dict(today=today, film=film, mitaka=mitaka)[sys.argv[1]](*sys.argv[2:])
+    dict(today=today, film=film, mitaka=mitaka, why=why)[sys.argv[1]](*sys.argv[2:])
