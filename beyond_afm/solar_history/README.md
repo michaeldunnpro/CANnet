@@ -139,4 +139,9 @@ was looked at, are met.
 - Seven days are few, and outside active regions the signs are weaker, as on all film (section 4). Magnetic maps have been drawn from old calcium pictures before ([Pevtsov et al. 2016](https://www.aanda.org/articles/aa/abs/2016/01/aa26620-15/aa26620-15.html), not read in full, signs from sunspots); from H-alpha
   of these years, with signs from the picture itself, none was found, though the search was not exhaustive.
 
+## 8. Looking at it (26 December 2026)
+
+`show/` draws the film of 1948 to 1966 and its maps: `butterfly.py` (predicted field by latitude and time above Greenwich's sunspots; r .84 with the square root of spot area, cell by cell, though the network never saw them),
+`synoptic.py` (whole rotations as flat maps), `pack.py`, `strip.py` and `page.html` (a page to flip through all 3,027 days), `movie.py` (the Sun turning). The sign that leads in each hemisphere and cycle is given to the network, so its change in 1964 is no finding.
+
 Older still: Meudon's H-alpha goes back to 1909, but its picture server (`bass2000-gallery.obspm.fr`) breaks off the connection from here. Kodaikanal's goes back to 1912 and has to be asked for by e-mail.

@@ -36,7 +36,7 @@ while d <= end:
         if frame:
             f.paste(frame[j], (x, 80), mask)
         q.text((x + GO / 2, 485), s, "#f7f0f4", font(22), anchor="mm")
-    q.text((W / 2, 40), f"{d.day} {d:%B %Y}" + ("" if k in rows else "  (no picture)"), "#f7f0f4", font(30), anchor="mm")
+    q.text((W / 2, 40), f"{d.day} {d:%B %Y}" + ("" if k in rows else "  (no picture, last one held)"), "#f7f0f4", font(30), anchor="mm")
     q.text((35 + 2.5 * GO + 70, 517), "red plus, blue minus", "#c9b8d3", font(18), anchor="mm")
     p.stdin.write(np.asarray(f).tobytes())
     d += dt.timedelta(1)
