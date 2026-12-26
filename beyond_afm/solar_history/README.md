@@ -151,11 +151,19 @@ was looked at, are met.
 ## 9. Kodaikanal, 1920 to 1924 (26 December 2026)
 
 Michael fetched 1,000 H-alpha previews (800 pixels) of the Kodaikanal Observatory in India, 28 September 1920 to 18 September 1924. `kodaikanal.py` finds the edge, turns each plate north up by the dots the observers scratched beside the poles (or by its neighbours' dots),
-and runs the same network as in section 7. 992 plates could be laid, 798 days are usable. Rules in the file's head, committed before any map was looked at.
+and runs the same network as in section 7. 992 plates could be laid, 798 days have a good one; marks were found on 474 of them, and with three more laid with the help of Greenwich's sunspot groups that makes **477 days** whose north is trusted. Rules in the file's head, committed before any map was looked at.
 
-- **Plus and minus (rule met):** 85.3 % [78.4, 91.0] sunspots with a polarity on Mount Wilson's drawings of 11 days (`kodaikanal_spots.txt`, read by eye before the maps were looked at) are right, the mean of leading and following spots is 85.2 % [78.3, 91.1], where "everything leads" gets 50.
+- **Plus and minus (rule met):** 87.4 % [80.7, 93.3] of 95 sunspots with a polarity on Mount Wilson's drawings of 11 days (`kodaikanal_spots.txt`, read by eye before the maps were looked at) are right, the mean of leading and following spots is 87.4 % [80.7, 93.4], where "everything leads" gets 50.
   It is at least as good as on film of 1957 to 1966. Eleven days with large groups were picked, so quieter days may do worse. The leading sign itself is given to the network. The stretch of contrast changes none of the 95.
-- **Place (no rule):** the strength of the maps by latitude and rotation follows the square root of Greenwich's spot area with r of .54 over 54 rotations (film of 1948 to 1966: .84); .72 until early 1922 while spots were many, .32 after that, towards the minimum, where the plates' stripes weigh as much as the Sun.
+- **Place (no rule):** the strength of the maps by latitude and rotation follows the square root of Greenwich's spot area with r of .53 over 52 rotations (film of 1948 to 1966: .84); .71 until early 1922 while spots were many, .34 after that, towards the minimum, where the plates' stripes weigh as much as the Sun.
+- **Corrected the same evening:** plates without marks took their neighbours' angle, and held against Greenwich's groups that is right on only 17 of 29 busy days (with marks on 37 of 38). They are now left out, but for three. One of the 11 test days, 24 October 1921, was laid 50 degrees wrong and has
+  been turned by Greenwich's groups; the spots right there went from 5 to 7 of 7, and the total from 81 to 83 of 95.
+- **Beside a method without a network** (`kodaikanal_classical.py`, bottom row of the figure): bright patches cut out in five classical ways, 161 settings, chosen on this very film, then Hale's law with the western half of each region leading. Finding active regions is a draw: r with Greenwich's spots up to .53
+  (local threshold), .48 (Laplacian of Gaussian), the network .53. At plus and minus the network is ahead: 83 of 95 against 70 for the Laplacian of Gaussian, 14 points more [6, 24]; the five ways get 55 to 71. By the rule set beforehand the local threshold (55) would have stood for the classical side; the figure
+  shows the Laplacian of Gaussian, which is fairer to it. A segmentation has no strength and no sign of its own. The network pays with weak false streaks along the plates' stripes.
 - **Faults:** stripes across the disk and uneven exposure give weak false streaks (figure `kodaikanal.png`); the previews are half the size of the full scans; 1922 to 1924 is close to the minimum, with little to see.
 
 Not reached from here: the archive's search (kso.iiap.res.in) answers 502 to this machine, and Meudon's picture server (`bass2000-gallery.obspm.fr`, H-alpha from 1909) breaks off the connection.
+
+Film: Kodaikanal Solar Observatory is a facility of the Indian Institute of Astrophysics, Bangalore, India. This data is now available for public use at http://kso.iiap.res.in through a service developed at IUCAA under the Data Driven Initiatives project funded by the National Knowledge Network.
+The H-alpha plates are described in [Chatterjee et al. (2017)](http://iopscience.iop.org/article/10.3847/1538-4357/aa8ad9/meta). The plates themselves are not in this repository, only the figure.

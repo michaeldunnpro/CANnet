@@ -1,0 +1,1290 @@
+[
+[
+0.53,
+"root of area",
+"local",
+6,
+30,
+true
+],
+[
+0.53,
+"root of area",
+"local",
+6,
+20,
+true
+],
+[
+0.53,
+"area",
+"local",
+6,
+10,
+true
+],
+[
+0.508,
+"root of area",
+"local",
+8,
+10,
+true
+],
+[
+0.498,
+"root of area",
+"local",
+5,
+30,
+true
+],
+[
+0.477,
+"root of area",
+"log",
+6,
+20,
+true
+],
+[
+0.477,
+"root of area",
+"log",
+6,
+10,
+true
+],
+[
+0.476,
+"root of area",
+"local",
+8,
+20,
+true
+],
+[
+0.475,
+"root of area",
+"log",
+6,
+30,
+true
+],
+[
+0.466,
+"root of area",
+"log",
+5,
+30,
+true
+],
+[
+0.466,
+"root of area",
+"local",
+8,
+30,
+true
+],
+[
+0.465,
+"root of area",
+"log",
+5,
+20,
+true
+],
+[
+0.465,
+"root of area",
+"log",
+5,
+10,
+true
+],
+[
+0.464,
+"area",
+"otsu",
+3,
+10,
+true
+],
+[
+0.463,
+"area",
+"otsu",
+3,
+20,
+true
+],
+[
+0.46,
+"root of area",
+"otsu",
+3,
+30,
+true
+],
+[
+0.453,
+"root of area",
+"log",
+4,
+100,
+true
+],
+[
+0.45,
+"area",
+"local",
+4,
+30,
+true
+],
+[
+0.442,
+"root of area",
+"local",
+6,
+100,
+true
+],
+[
+0.435,
+"root of area",
+"log",
+4,
+30,
+true
+],
+[
+0.429,
+"root of area",
+"local",
+10,
+10,
+true
+],
+[
+0.421,
+"root of area",
+"local",
+5,
+100,
+true
+],
+[
+0.416,
+"root of area",
+"log",
+8,
+10,
+true
+],
+[
+0.403,
+"root of area",
+"local",
+4,
+100,
+true
+],
+[
+0.401,
+"root of area",
+"log",
+8,
+20,
+true
+],
+[
+0.398,
+"root of area",
+"local",
+10,
+20,
+true
+],
+[
+0.389,
+"root of area",
+"log",
+3,
+100,
+true
+],
+[
+0.388,
+"root of area",
+"log",
+8,
+30,
+true
+],
+[
+0.376,
+"root of area",
+"local",
+10,
+30,
+true
+],
+[
+0.373,
+"root of area",
+"log",
+6,
+100,
+true
+],
+[
+0.366,
+"area",
+"otsu",
+2,
+30,
+true
+],
+[
+0.365,
+"area",
+"otsu",
+2,
+20,
+true
+],
+[
+0.357,
+"root of area",
+"log",
+10,
+10,
+true
+],
+[
+0.35,
+"root of area",
+"log",
+10,
+20,
+true
+],
+[
+0.35,
+"area",
+"log",
+3,
+30,
+true
+],
+[
+0.349,
+"root of area",
+"local",
+3,
+30,
+true
+],
+[
+0.349,
+"area",
+"otsu",
+2,
+10,
+true
+],
+[
+0.348,
+"area",
+"otsu",
+2,
+100,
+true
+],
+[
+0.333,
+"root of area",
+"log",
+10,
+30,
+true
+],
+[
+0.332,
+"root of area",
+"local",
+5,
+30,
+false
+],
+[
+0.331,
+"root of area",
+"log",
+6,
+30,
+false
+],
+[
+0.327,
+"root of area",
+"local",
+3,
+100,
+true
+],
+[
+0.326,
+"root of area",
+"log",
+4,
+30,
+false
+],
+[
+0.322,
+"root of area",
+"local",
+13,
+10,
+true
+],
+[
+0.316,
+"root of area",
+"local",
+4,
+30,
+false
+],
+[
+0.315,
+"root of area",
+"local",
+6,
+30,
+false
+],
+[
+0.313,
+"root of area",
+"local",
+13,
+20,
+true
+],
+[
+0.313,
+"root of area",
+"grow",
+5,
+30,
+true
+],
+[
+0.309,
+"root of area",
+"log",
+4,
+100,
+false
+],
+[
+0.306,
+"root of area",
+"level",
+3,
+30,
+true
+],
+[
+0.303,
+"root of area",
+"log",
+13,
+10,
+true
+],
+[
+0.303,
+"root of area",
+"grow",
+6,
+30,
+true
+],
+[
+0.298,
+"root of area",
+"grow",
+4,
+30,
+true
+],
+[
+0.294,
+"root of area",
+"level",
+4,
+30,
+true
+],
+[
+0.292,
+"root of area",
+"grow",
+5,
+100,
+true
+],
+[
+0.285,
+"root of area",
+"log",
+13,
+20,
+true
+],
+[
+0.281,
+"root of area",
+"log",
+3,
+100,
+false
+],
+[
+0.279,
+"root of area",
+"grow",
+4,
+100,
+true
+],
+[
+0.276,
+"root of area",
+"log",
+13,
+30,
+true
+],
+[
+0.273,
+"root of area",
+"local",
+13,
+30,
+true
+],
+[
+0.269,
+"root of area",
+"grow",
+6,
+100,
+true
+],
+[
+0.268,
+"area",
+"otsu",
+1.5,
+100,
+true
+],
+[
+0.267,
+"root of area",
+"level",
+2,
+30,
+true
+],
+[
+0.266,
+"root of area",
+"log",
+3,
+30,
+false
+],
+[
+0.263,
+"area",
+"otsu",
+1.5,
+30,
+true
+],
+[
+0.258,
+"root of area",
+"level",
+3,
+100,
+true
+],
+[
+0.254,
+"root of area",
+"local",
+3,
+30,
+false
+],
+[
+0.252,
+"root of area",
+"level",
+5,
+30,
+true
+],
+[
+0.252,
+"root of area",
+"level",
+2,
+100,
+true
+],
+[
+0.251,
+"root of area",
+"local",
+4,
+100,
+false
+],
+[
+0.248,
+"root of area",
+"log",
+8,
+30,
+false
+],
+[
+0.248,
+"root of area",
+"grow",
+8,
+30,
+true
+],
+[
+0.246,
+"root of area",
+"grow",
+3,
+30,
+true
+],
+[
+0.235,
+"root of area",
+"local",
+5,
+100,
+false
+],
+[
+0.233,
+"root of area",
+"grow",
+3,
+100,
+true
+],
+[
+0.232,
+"root of area",
+"local",
+2,
+30,
+true
+],
+[
+0.228,
+"root of area",
+"level",
+4,
+100,
+true
+],
+[
+0.222,
+"area",
+"otsu",
+2,
+300,
+true
+],
+[
+0.221,
+"root of area",
+"local",
+3,
+100,
+false
+],
+[
+0.221,
+"root of area",
+"local",
+2,
+100,
+true
+],
+[
+0.219,
+"root of area",
+"grow",
+8,
+100,
+true
+],
+[
+0.218,
+"root of area",
+"level",
+6,
+30,
+true
+],
+[
+0.214,
+"root of area",
+"log",
+6,
+100,
+false
+],
+[
+0.208,
+"root of area",
+"log",
+8,
+100,
+true
+],
+[
+0.206,
+"root of area",
+"log",
+3,
+300,
+true
+],
+[
+0.205,
+"root of area",
+"local",
+6,
+100,
+false
+],
+[
+0.181,
+"root of area",
+"local",
+3,
+300,
+true
+],
+[
+0.179,
+"root of area",
+"otsu",
+2,
+30,
+false
+],
+[
+0.173,
+"root of area",
+"local",
+4,
+300,
+true
+],
+[
+0.171,
+"root of area",
+"local",
+2,
+30,
+false
+],
+[
+0.167,
+"root of area",
+"level",
+5,
+100,
+true
+],
+[
+0.165,
+"root of area",
+"grow",
+5,
+30,
+false
+],
+[
+0.164,
+"root of area",
+"grow",
+4,
+300,
+true
+],
+[
+0.162,
+"root of area",
+"level",
+3,
+30,
+false
+],
+[
+0.16,
+"root of area",
+"grow",
+4,
+30,
+false
+],
+[
+0.158,
+"area",
+"local",
+6,
+300,
+true
+],
+[
+0.156,
+"root of area",
+"local",
+2,
+100,
+false
+],
+[
+0.156,
+"root of area",
+"level",
+2,
+300,
+true
+],
+[
+0.156,
+"root of area",
+"grow",
+6,
+30,
+false
+],
+[
+0.149,
+"root of area",
+"grow",
+3,
+300,
+true
+],
+[
+0.147,
+"root of area",
+"level",
+4,
+30,
+false
+],
+[
+0.146,
+"root of area",
+"otsu",
+2,
+100,
+false
+],
+[
+0.143,
+"root of area",
+"grow",
+5,
+100,
+false
+],
+[
+0.143,
+"root of area",
+"grow",
+4,
+100,
+false
+],
+[
+0.143,
+"root of area",
+"grow",
+3,
+30,
+false
+],
+[
+0.139,
+"root of area",
+"level",
+2,
+30,
+false
+],
+[
+0.135,
+"area",
+"otsu",
+1.5,
+300,
+true
+],
+[
+0.134,
+"root of area",
+"otsu",
+1,
+100,
+true
+],
+[
+0.132,
+"root of area",
+"log",
+4,
+300,
+true
+],
+[
+0.132,
+"root of area",
+"grow",
+5,
+300,
+true
+],
+[
+0.131,
+"root of area",
+"otsu",
+1,
+30,
+true
+],
+[
+0.129,
+"root of area",
+"grow",
+3,
+100,
+false
+],
+[
+0.127,
+"root of area",
+"level",
+6,
+100,
+true
+],
+[
+0.126,
+"root of area",
+"grow",
+6,
+100,
+false
+],
+[
+0.123,
+"root of area",
+"local",
+2,
+300,
+true
+],
+[
+0.122,
+"root of area",
+"grow",
+8,
+30,
+false
+],
+[
+0.121,
+"root of area",
+"level",
+2,
+100,
+false
+],
+[
+0.119,
+"root of area",
+"local",
+5,
+300,
+true
+],
+[
+0.117,
+"root of area",
+"level",
+3,
+100,
+false
+],
+[
+0.114,
+"root of area",
+"grow",
+6,
+300,
+true
+],
+[
+0.113,
+"root of area",
+"otsu",
+1.5,
+30,
+false
+],
+[
+0.109,
+"root of area",
+"level",
+5,
+30,
+false
+],
+[
+0.107,
+"root of area",
+"level",
+3,
+300,
+true
+],
+[
+0.098,
+"root of area",
+"otsu",
+1.5,
+100,
+false
+],
+[
+0.097,
+"root of area",
+"log",
+8,
+100,
+false
+],
+[
+0.096,
+"root of area",
+"grow",
+8,
+100,
+false
+],
+[
+0.089,
+"root of area",
+"level",
+4,
+100,
+false
+],
+[
+0.083,
+"root of area",
+"log",
+3,
+300,
+false
+],
+[
+0.083,
+"root of area",
+"local",
+3,
+300,
+false
+],
+[
+0.079,
+"root of area",
+"otsu",
+1,
+300,
+true
+],
+[
+0.078,
+"root of area",
+"level",
+6,
+30,
+false
+],
+[
+0.061,
+"root of area",
+"local",
+4,
+300,
+false
+],
+[
+0.058,
+"root of area",
+"otsu",
+1,
+30,
+false
+],
+[
+0.056,
+"root of area",
+"local",
+2,
+300,
+false
+],
+[
+0.053,
+"root of area",
+"otsu",
+1,
+100,
+false
+],
+[
+0.052,
+"root of area",
+"level",
+4,
+300,
+true
+],
+[
+0.052,
+"root of area",
+"grow",
+8,
+300,
+true
+],
+[
+0.052,
+"root of area",
+"grow",
+3,
+300,
+false
+],
+[
+0.044,
+"root of area",
+"level",
+5,
+100,
+false
+],
+[
+0.043,
+"root of area",
+"grow",
+4,
+300,
+false
+],
+[
+0.034,
+"root of area",
+"level",
+2,
+300,
+false
+],
+[
+0.029,
+"root of area",
+"log",
+4,
+300,
+false
+],
+[
+0.014,
+"root of area",
+"grow",
+5,
+300,
+false
+],
+[
+0.013,
+"root of area",
+"log",
+8,
+300,
+true
+],
+[
+0.012,
+"root of area",
+"local",
+6,
+300,
+false
+],
+[
+0.012,
+"root of area",
+"level",
+6,
+100,
+false
+],
+[
+0.008,
+"root of area",
+"local",
+5,
+300,
+false
+],
+[
+0.003,
+"root of area",
+"grow",
+6,
+300,
+false
+],
+[
+-0.0,
+"root of area",
+"otsu",
+2,
+300,
+false
+],
+[
+0.0,
+"root of area",
+"log",
+6,
+300,
+true
+],
+[
+-0.003,
+"root of area",
+"level",
+3,
+300,
+false
+],
+[
+-0.006,
+"root of area",
+"otsu",
+1,
+300,
+false
+],
+[
+-0.01,
+"root of area",
+"level",
+5,
+300,
+true
+],
+[
+-0.016,
+"area",
+"log",
+8,
+300,
+false
+],
+[
+-0.023,
+"area",
+"log",
+6,
+300,
+false
+],
+[
+-0.025,
+"root of area",
+"otsu",
+1.5,
+300,
+false
+],
+[
+-0.027,
+"root of area",
+"grow",
+8,
+300,
+false
+],
+[
+-0.03,
+"root of area",
+"level",
+6,
+300,
+true
+],
+[
+-0.038,
+"root of area",
+"level",
+4,
+300,
+false
+],
+[
+-0.07,
+"area",
+"level",
+6,
+300,
+false
+],
+[
+-0.072,
+"area",
+"level",
+5,
+300,
+false
+]
+]

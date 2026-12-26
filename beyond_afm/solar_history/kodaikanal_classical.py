@@ -15,7 +15,10 @@ A segmentation has no plus and minus. The sunspot rule adds them: patches closer
 
 RULE, written on 26 December 2026 before any of this was run. The setting is the one with the highest r of bright area by latitude and rotation with the square root of Greenwich's spot area (show/butterfly.py), on this very film: an advantage
 that the network did not have. REACH is the one with the most of the 95 spots right, again in its favour. A spot belongs to the nearest region within 10 pixels; a spot outside every region counts as wrong, and the share among the others is given
-beside it. Network minus classical: days drawn anew, 95 %."""
+beside it. Network minus classical: days drawn anew, 95 %.
+
+Changed after the first run: (1) the best settings lay at the edge of what was tried, so MORE adds stricter thresholds and smaller patches; (2) its picture of 24 October 1921 showed a plate laid 50 degrees wrong, because no marks were found on it.
+Held against Greenwich's groups, plates with marks are right on 37 of 38 busy days, those without on only 17 of 29. So the choice, and every r, is now made on the plates with marks alone, and that plate was turned."""
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -30,6 +33,7 @@ V = (np.arange(410) - 204.5) / 200
 R = np.hypot(V[:, None], V)
 IN, REACH = R < .9, (4, 8, 12, 16)
 SETTINGS = [(w, k, a, thin) for w, ks in (("level", (2, 3, 4, 5, 6)), ("grow", (3, 4, 5, 6, 8)), ("local", (2, 3, 4, 5, 6)), ("log", (3, 4, 6, 8)), ("otsu", (1, 1.5, 2))) for k in ks for a in (30, 100, 300) for thin in (False, True)]
+MORE = [(w, k, a, True) for w, ks in (("local", (6, 8, 10, 13)), ("log", (5, 6, 8, 10, 13)), ("otsu", (2, 3))) for k in ks for a in (10, 20, 30)]
 
 
 def scatter(p):
@@ -76,13 +80,10 @@ def tidy(b, least, thin):
 def cells(b0):
     """Row of latitude (degrees from 60 south) of each point, -1 outside 50 degrees of the middle and .9 radii"""
     b, z = np.radians(b0), np.sqrt(np.maximum(1 - R**2, 0))
-    y, x = V[:, None], -V[None] * SIDE
+    y, x = V[:, None], V[None]                              # rows from south, columns from east
     lat = np.degrees(np.arcsin(np.clip(y * np.cos(b) + z * np.sin(b), -1, 1)))
     lon = np.degrees(np.arctan2(x * np.ones_like(y), z * np.cos(b) - y * np.sin(b)))
     return np.where(IN & (np.abs(lon) < 50) & (np.abs(lat) < 60), np.floor(lat).astype(int) + 60, -1), lat
-
-
-SIDE = -1                                                  # columns run from east to west
 
 
 def rows(q):
@@ -107,6 +108,8 @@ def signs(m, t, b0, reach):
     for i, s in enumerate(ndimage.find_objects(lab), 1):
         k = lab[s] == i
         x = np.broadcast_to(np.arange(410), m.shape)[s]
+        if not (k & m[s]).any():
+            continue
         west = x >= x[k & m[s]].mean()
         out[s] = np.where(k, np.where(west, 1, -1) * lead[s], out[s])
     return out
@@ -144,9 +147,11 @@ def main(what, arg):
         return
     Y, spots = places(arg)
     if what == "choose":
+        SETTINGS.extend(o for o in MORE if o not in SETTINGS)
         with ProcessPoolExecutor(4) as e:
-            N = np.array(list(e.map(rows, enumerate(tilt), chunksize=8)))
-        c = np.array([int((Y.year_fraction(q["t"]) - 1920) * 365.2422 / 27.2753) for q in Q])
+            use = [i for i, q in enumerate(Q) if q["known"]]         # plates with marks only
+            N = np.array(list(e.map(rows, [(i, tilt[i]) for i in use], chunksize=8)))
+        c = np.array([int((Y.year_fraction(q["t"]) - 1920) * 365.2422 / 27.2753) for q in (Q[i] for i in use)])
         S = np.zeros((c.max() + 1, *N.shape[1:]))
         np.add.at(S, c, N)
         H, out = Y.spots(spots, len(S)), []
@@ -154,9 +159,9 @@ def main(what, arg):
             A = np.where(S[:, 0] > 200, S[:, j] / np.maximum(S[:, 0], 1), np.nan).T
             r = max((Y.agree(f(A), H)[0], n) for f, n in ((np.asarray, "area"), (np.sqrt, "root of area")))
             out.append((round(r[0], 3), r[1], *s))
-        out.sort(reverse=True)
+        out = sorted(out, reverse=True)
         OUT.write_text(json.dumps(out, indent=0))
-        print(len(Q), "days", len(S), "rotations", *out[:8], "...", *out[-2:], sep="\n")
+        print(len(use), "days", len(S), "rotations", *out[:8], "...", *out[-2:], sep="\n")
         for w in ("level", "grow", "local", "log", "otsu"):
             print("best", next(o for o in out if o[2] == w))
         return

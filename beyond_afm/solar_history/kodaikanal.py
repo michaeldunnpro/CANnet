@@ -6,7 +6,8 @@
     python beyond_afm/solar_history/kodaikanal.py join OUT                  maps in the form of old_maps.py -> OUT/field_from_film_YEAR.npz, for show/; rule 2: show/butterfly.py OUT GREENWICH
 
 Laying. The edge is an ellipse: a circle where brightness falls outwards all round, then the edge near it. The observers scratched marks beside the edge: two dots at the north pole and one at the south; the scans are mirrored
-(Greenwich's sunspot groups fall on bright plage that way round and in none of the three others). Where the dots are not found, the median of the nine nearest plates' dots is used.
+(Greenwich's sunspot groups fall on bright plage that way round and in none of the three others). Where the dots are not found, the median of the nine nearest plates' dots is used;
+that is often wrong, so `join` leaves such plates out unless they were checked against Greenwich's groups (CHECKED).
 
 The network is that of old_maps.py, unchanged. Many plates have much less contrast than the film it knows, so each is stretched about its usual brightness until its fine texture (quarter-width of the 1.5 to 10 pixel band within .8 radii)
 is that of the McMath-Hulbert prints (.011), by a factor of 1 to 3. Set before any map was looked at.
@@ -29,6 +30,8 @@ G, HOME = ndimage.gaussian_filter, Path(__file__).resolve().parents[1] / "data" 
 
 
 OFF = {1920: 54, 1921: 53, 1922: 51, 1923: 51, 1924: 48}    # usual angle of the northern mark less the Sun's tilt in the sky, read off the marks themselves
+TURNED = {"1921-10-24": -50}                                   # plates without marks laid by Greenwich's groups instead: degrees added to the neighbours' angle
+CHECKED = {"1920-10-12", "1921-06-29", *TURNED}                 # plates without marks whose bright regions lie on Greenwich's groups
 SPOTS = Path(__file__).with_name("kodaikanal_spots.txt")
 Yg, Xg = (np.mgrid[:410, :410] - 204.5) / 200.
 
@@ -154,6 +157,9 @@ def table():
         near = float(np.median(A[np.argsort(np.abs(T - q["t"].timestamp()))[:9]]))
         q["known"] = q["own"] is not None and abs(q["own"] - near) < 12
         q["g"] = q["P"] + (q["own"] if q["known"] else near)
+        if not q["known"]:
+            q["g"] += TURNED.get(str(q["t"].date()), 0)
+        q["sure"] = q["known"] or str(q["t"].date()) in CHECKED
         days.setdefault(q["t"].date(), []).append(q)
     return [max(v, key=lambda q: (q["inside"] > .98, q["known"], q["ok"])) for v in days.values()]
 
@@ -253,7 +259,7 @@ def join(folder):
     import calcium_side as C
     import physics as P
     by = {}
-    for q in sorted(table(), key=lambda q: q["t"]):
+    for q in sorted((q for q in table() if q["sure"]), key=lambda q: q["t"]):
         f = HOME / "maps" / f"{q['t']:%Y%m%d}.npy"
         if f.exists():
             o, s = np.load(f).astype(np.float32)
