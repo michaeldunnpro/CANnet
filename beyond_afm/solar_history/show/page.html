@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Solar film 1948–1966</title>
+<meta name="claude:search" content="Browser for 3,027 days of old solar film from 1948 to 1966. Shows three pictures of the Sun side by side for each day: an H-alpha print, a calcium print and the magnetic field a neural network predicts. A coloured butterfly diagram is the timeline; step, play or pick a date, and mark recorded sunspots. Dark violet page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1a0b2b;--up:#2b1642;--ink:#f7f0f4;--soft:#c9b8d3;--hot:#ff8573}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Jost,Futura,"Century Gothic",sans-serif;overflow-x:clip}
+main,section{max-width:1240px;margin:auto;padding:20px max(16px,3vw)}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.05;font-weight:600;margin:0}
+h2{font-size:24px;line-height:1.15;font-weight:600;margin:0 0 8px}
+p{max-width:68ch;margin:6px 0 14px}a{color:var(--hot)}
+.head{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:end;justify-content:space-between}
+#when{font-size:clamp(22px,3vw,30px);font-weight:500;font-variant-numeric:tabular-nums;margin:0}
+.suns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,2vw,28px);margin:18px 0 6px}
+figure{margin:0;text-align:center}
+.sun{position:relative}
+canvas{display:block;width:100%;aspect-ratio:1;border-radius:50%;background:var(--up)}
+.sun svg{position:absolute;inset:0;width:100%;height:100%}
+.sun circle{fill:none;stroke:var(--hot);stroke-width:.014}
+#field+svg circle{stroke:#111}
+figcaption{margin-top:8px;line-height:1.25}figcaption small{display:block;color:var(--soft);font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+button,input,select{font:inherit;color:var(--ink);background:var(--up);border:1px solid #5a3f75;border-radius:8px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:hover{background:#3b2158}button[aria-pressed=true],#play{background:var(--hot);color:#1a0b2b;border-color:var(--hot);font-weight:500}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+label{display:flex;gap:8px;align-items:center}input[type=checkbox]{width:20px;min-height:20px;accent-color:var(--hot)}
+#time{position:relative;height:clamp(110px,15vw,170px);cursor:pointer;touch-action:pan-y;background:repeating-linear-gradient(135deg,#2b1642 0 5px,#21103400 5px 10px)}
+#time img{width:100%;height:100%;display:block}
+#now{position:absolute;top:-5px;bottom:-5px;width:2px;background:#fff;box-shadow:0 0 0 1px #0008;pointer-events:none}
+#time span{position:absolute;right:6px;font-size:13px;color:#fff;text-shadow:0 0 3px #000;pointer-events:none}
+#years{position:relative;height:24px;font-size:13px;color:var(--soft)}#years span{position:absolute;transform:translateX(-50%)}
+#picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+#picks button{text-align:start;line-height:1.3;padding:10px 14px}#picks b{display:block;font-weight:600}
+#picks span{color:var(--soft);font-size:14px}
+.pic{background:#fff;border-radius:6px;padding:10px;overflow-x:auto}.pic img{display:block;width:100%;min-width:680px}
+.note{color:var(--soft)}#bad{color:var(--hot);min-height:0}
+@media(max-width:560px){.suns{grid-template-columns:1fr 1fr}.suns figure:last-child{grid-row:1;grid-column:1/-1}figcaption{font-size:14px}figcaption small{font-size:13px}#years span:nth-child(even){display:none}}
+</style></head><body>
+<main>
+<div class="head"><h1>The Sun on film, 1948 to 1966</h1><p id="when" aria-live="polite">Loading</p></div>
+<div class="suns">
+<figure><div class="sun"><canvas id="ha" width="300" height="300"></canvas><svg viewBox="-1 -1 2 2"></svg></div><figcaption>H-alpha print<small>what the network sees</small></figcaption></figure>
+<figure><div class="sun"><canvas id="ca" width="300" height="300"></canvas><svg viewBox="-1 -1 2 2"></svg></div><figcaption>Calcium print<small>same hour, not shown to it</small></figcaption></figure>
+<figure><div class="sun"><canvas id="field" width="300" height="300"></canvas><svg viewBox="-1 -1 2 2"></svg></div><figcaption>Predicted magnetic field<small>red plus, blue minus</small></figcaption></figure>
+</div><div id="bad" role="status"></div>
+<div class="bar"><button id="back" aria-label="Previous day">◀ Day</button><button id="play" aria-pressed="false">Play</button><button id="next" aria-label="Next day">Day ▶</button>
+<label>Go to <input type="date" id="date" min="1948-02-18" max="1966-06-30"></label>
+<label>Speed <select id="speed"><option value="600">slow</option><option value="250" selected>medium</option><option value="110">fast</option></select></label>
+<label><input type="checkbox" id="mark">Circle sunspots recorded at Greenwich</label></div>
+<div id="time" title="Click to jump to a date"><img src="strip.png" alt="Predicted field strength by latitude and time: active bands move towards the equator in each sunspot cycle"><span style="top:4px">50° north</span><span style="top:calc(50% - 10px)">equator</span><span style="bottom:4px">50° south</span><i id="now"></i></div>
+<div id="years"></div>
+<p class="note">Bright bands show where the predicted field was strong. Click or drag to jump. Hatched stretches have no usable pictures.</p>
+</main>
+<section><h2>Days worth a look</h2><div id="picks"></div></section>
+<section><h2>The network finds the sunspot cycle that Greenwich recorded</h2>
+<p>Top: field strength predicted from H-alpha film alone. Bottom: sunspots drawn up at Greenwich, which the network never saw. The two follow each other with a correlation of 0.84 across latitude and time (against the square root of spot area).</p>
+<div class="pic"><img src="butterfly.png" alt="Two diagrams of latitude against time, 1948 to 1966, predicted field above and Greenwich sunspots below, with matching bands"></div></section>
+<section><h2>Eight turns of the Sun, laid flat</h2>
+<p>Each map joins 15 to 26 days of predictions into one full rotation, about 27 days.</p>
+<div class="pic"><img src="synoptic.png" alt="Eight flat maps of the predicted magnetic field, from 1948 to 1966"></div></section>
+<section><h2>How far to trust the field maps</h2>
+<p>These are predictions. No daily magnetograms exist to check them against. Plus and minus were right for 74 % of 141 sunspots measured at Mount Wilson on 7 of these days.</p>
+<p>The network is told which sign leads in each hemisphere and cycle, so the swap of colours between north and south, and in 1964, is put in and not discovered. It decides for itself which side of a region leads.</p>
+<p>Scratches on a print can leave false streaks in the map. Contrast is stretched day by day, so brightness can't be compared between days.</p>
+<p class="note">Pictures: McMath-Hulbert Observatory, University of Michigan, from NOAA's National Centers for Environmental Information. Sunspots: Royal Greenwich Observatory, from the same archive.</p></section>
+<script>{
+const $=i=>document.getElementById(i),C=300,A=1948,SPAN=18.6,cache=new Map();
+const M='January February March April May June July August September October November December'.split(' ');
+const PICKS=[["19480508", "Cycle 18, soon after its maximum"], ["19510519", "The largest sunspot group of all these days"], ["19571009", "27 of 37 measured sunspots right in sign"], ["19580211", "The day of a great magnetic storm and auroras"], ["19580331", "The largest total sunspot area of all these days"], ["19601113", "Between the great flares of 12 and 15 November"], ["19640709", "Cycle minimum, no sunspot recorded"], ["19660317", "The new cycle 20, signs swapped"]];
+let D=[],k=0,timer=0,seen=0;
+const iso=d=>d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6),frac=d=>{const y=+d.slice(0,4),t=Date.UTC(y,d.slice(4,6)-1,+d.slice(6));return y+(t-Date.UTC(y,0,1))/(Date.UTC(y+1,0,1)-Date.UTC(y,0,1))};
+const words=d=>+d.slice(6)+' '+M[d.slice(4,6)-1]+' '+d.slice(0,4);
+const month=m=>{if(!cache.has(m)){const i=new Image();cache.set(m,new Promise((ok,no)=>{i.onload=()=>ok(i);i.onerror=()=>{cache.delete(m);no()}}));i.src='m/'+m+'.webp';if(cache.size>8)cache.delete(cache.keys().next().value)}return cache.get(m)};
+async function show(n){
+ k=Math.max(0,Math.min(D.length-1,n));const me=++seen,r=D[k],m=r.day.slice(0,6);
+ $('when').textContent=words(r.day);$('date').value=iso(r.day);$('now').style.left=(frac(r.day)-A)/SPAN*100+'%';
+ try{const i=await month(m);if(me!==seen)return;$('bad').textContent='';
+  ['ha','ca','field'].forEach((c,j)=>$(c).getContext('2d').drawImage(i,j*C,r.row*C,C,C,0,0,C,C));
+  const s=$('mark').checked?r.spots.map(([x,y,a])=>`<circle cx="${x/.93}" cy="${-y/.93}" r="${.035+Math.sqrt(a)*.0022}"/>`).join(''):'';
+  document.querySelectorAll('.sun svg').forEach(e=>e.innerHTML=s);
+  const nx=D[Math.min(k+12,D.length-1)].day.slice(0,6);if(nx!==m)month(nx).catch(()=>{});
+ }catch{if(me===seen)$('bad').textContent='The pictures for this month did not load. Try the day again.'}
+}
+const stop=()=>{clearTimeout(timer);timer=0;$('play').textContent='Play';$('play').setAttribute('aria-pressed',false)};
+const step=async()=>{if(k>=D.length-1)return stop();await show(k+1);if(timer)timer=setTimeout(step,+$('speed').value)};
+const near=y=>{let b=0;D.forEach((r,i)=>{if(Math.abs(r.f-y)<Math.abs(D[b].f-y))b=i});return b};
+fetch('days.json').then(r=>r.json()).then(L=>{
+ let m='',row=0;D=L.map(r=>{const q=r.day.slice(0,6);row=q===m?row+1:0;m=q;return{...r,row,f:frac(r.day)}});
+ const go=d=>{stop();show(near(frac(d)))};
+ $('back').onclick=()=>{stop();show(k-1)};$('next').onclick=()=>{stop();show(k+1)};
+ $('play').onclick=()=>{if(timer)return stop();$('play').textContent='Pause';$('play').setAttribute('aria-pressed',true);timer=setTimeout(step,0)};
+ $('date').onchange=e=>{const v=e.target.value.replaceAll('-','');if(v.length===8&&v>'1947')go(v)};
+ $('mark').onchange=()=>show(k);
+ const at=e=>{const b=$('time').getBoundingClientRect();stop();show(near(A+(e.clientX-b.left)/b.width*SPAN))};
+ $('time').onpointerdown=e=>{e.preventDefault();$('time').setPointerCapture(e.pointerId);at(e)};
+ $('time').onpointermove=e=>{if(e.buttons)at(e)};
+ addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;if(e.key==='ArrowLeft')$('back').click();if(e.key==='ArrowRight')$('next').click()});
+ $('picks').innerHTML=PICKS.map(p=>`<button data-d="${p[0]}"><b>${words(p[0])}</b><span>${p[1]}</span></button>`).join('');
+ $('picks').onclick=e=>{const b=e.target.closest('button');if(b){go(b.dataset.d);scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}};
+ $('years').innerHTML=Array.from({length:9},(_,i)=>1949+2*i).map(y=>`<span style="left:${(y-A)/SPAN*100}%">${y}</span>`).join('');
+ go('19571009');
+}).catch(()=>$('when').textContent='The list of days did not load. Reload the page.');
+}</script></body></html>
