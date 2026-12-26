@@ -23,7 +23,7 @@ def leading(when, lat):
     """Leading sign, as full_disk_net.cycle but with the two cycles side by side round a minimum: for 1.3 years after it regions within 14 degrees of the equator are still the
     old cycle's, and from .6 years before it those further out are the new one's. Set on 268 regions of the teaching days of 1975-78 and 1985-88: right in 96.6 % of them, by the older rule 95.1 %"""
     y, high = when.year + (when.month - .5) / 12, np.abs(lat) >= 14
-    n = 19 + sum(np.where(high, y >= m - .6, y >= m + 1.3) for m in (1964.8, 1976.2, 1986.7, 1996.6, 2008.9, 2019.9))
+    n = 13 + sum(np.where(high, y >= m - .6, y >= m + 1.3) for m in (1901.7, 1913.6, 1923.6, 1933.8, 1944.1, 1954.3, 1964.8, 1976.2, 1986.7, 1996.6, 2008.9, 2019.9))
     return np.where(np.asarray(lat) >= 0, 1, -1) * np.where(n % 2, 1, -1)
 
 

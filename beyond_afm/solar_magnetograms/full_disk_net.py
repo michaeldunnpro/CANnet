@@ -26,7 +26,7 @@ WIDTH, BEND = 32, False
 def cycle(when, lat):
     """Leading sign (Hale): plus in the north in cycle 23, turned over from cycle to cycle. A new cycle starts at high latitudes. lat may be an array."""
     y, high = when.year + (when.month - 1) / 12, np.abs(lat) >= 20
-    n = 19 + sum(np.where(high, y >= h, y >= a) for h, a in ((1964.2, 1965.2), (1975.6, 1976.6), (1986.1, 1987.1), (1996, 1997), (2008, 2009), (2019, 2020.5)))
+    n = 13 + sum(np.where(high, y >= h, y >= a) for h, a in ((1901, 1902.2), (1913, 1914.1), (1923, 1924.1), (1933.2, 1934.3), (1943.5, 1944.6), (1953.7, 1954.8), (1964.2, 1965.2), (1975.6, 1976.6), (1986.1, 1987.1), (1996, 1997), (2008, 2009), (2019, 2020.5)))
     return np.where(lat >= 0, 1, -1) * np.where(n % 2, 1, -1)
 
 
