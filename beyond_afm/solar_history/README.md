@@ -138,6 +138,9 @@ was looked at, are met.
 - **Sides:** where the network that sees calcium alone is at least 80 % sure, the two agree in 87 % of plage (by chance 50).
 - Seven days are few, and outside active regions the signs are weaker, as on all film (section 4). Magnetic maps have been drawn from old calcium pictures before ([Pevtsov et al. 2016](https://www.aanda.org/articles/aa/abs/2016/01/aa26620-15/aa26620-15.html), not read in full, signs from sunspots); from H-alpha
   of these years, with signs from the picture itself, none was found, though the search was not exhaustive.
+- **Corrected on 26 December 2026, evening:** the first maps of 1948 to mid-1955 had plus and minus the wrong way round, because the table of leading signs began in 1954 and gave cycle 19's sign to cycle 18. A Mount Wilson drawing of 18 May 1951
+  showed it. `full_disk_strength.leading` and `full_disk_net.cycle` now reach back to 1901, and the yearly files were replaced; strengths are the same. No number in sections 1 to 7 changes: the spots checked are from 1957 on, and sections 5 and 6
+  and the comparison with the calcium network use leading and following, not plus and minus.
 
 ## 8. Looking at it (26 December 2026)
 
