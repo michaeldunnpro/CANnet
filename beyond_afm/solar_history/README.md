@@ -10,7 +10,7 @@ the film and its maps are held against 2,470 magnetograms of Kitt Peak, in searc
 | `births.py` | which regions grew fastest, and did any beat the record holders of 2014 and 2017? |
 | `gap_days.py` | maps for the days on which Kitt Peak has no magnetogram |
 | `meudon.py`, `lean.py` | why the two sides differ: does H-alpha get brighter where the lines of force lean towards us? On sharp images of Kanzelhöhe and Meudon |
-| `calcium_side.py`, `old_film.py` | was it so between 1948 and 1966, before daily magnetograms? The two sides told apart from calcium pictures alone |
+| `calcium_side.py`, `old_film.py`, `old_lean.py` | was it so between 1948 and 1966, before daily magnetograms? The two sides told apart from calcium pictures alone |
 | `old_maps.py` | the identification network on that film, checked against sunspot polarities measured at the time |
 
 "New" here means: not found in a search of the literature on 26 December 2026. It does not mean that nobody has ever seen it.
@@ -75,7 +75,8 @@ H-alpha shows gas strung along the lines of force. Where these lean towards us w
 The field of a region arches from one side to the other, so both sides lean inwards. In the east the following side then leans towards us and the leading side away from us, in the west it is the other way round (figure `why.png`).
 
 The lean was worked out for each region from its magnetogram (field without currents, 12 thousand km up) and held against the brightness of plage in sharp images, with the strength of the field, the angle of view and, as a guard against
-slips and errors of scale, the lean of the same field without its signs in the fit. The rules were stored after exploring half of Kanzelhöhe's days and before the other half, or any image of Meudon, was looked at. Per cent of the mean brightness of plage:
+slips and errors of scale, the lean of the same field without its signs in the fit. The rules were stored after exploring half of Kanzelhöhe's days and before the other half, or any image of Meudon, was looked at. Per cent of the mean brightness of plage. The sign counts
++1 on the leading and -1 on the following side, so the whole difference of the two sides, as in section 1 and in the figures, is twice the first and last lines: it grows by 37 % (Kanzelhöhe) and 33 % (Meudon) from the middle of the disk to its western edge.
 
 | | Kanzelhöhe, days kept aside | Meudon, middle of the line | Meudon, calcium K |
 |---|---|---|---|
@@ -93,7 +94,7 @@ slips and errors of scale, the lean of the same field without its signs in the f
 - **Not moving gas.** Gas moving along the line of sight would make one edge of the line brighter and the other darker. Half that difference is a fifth of the effect in the middle of the line (lean -10.1, sign x sine -3.2; the rule allowed a half).
 - **A side find, without a rule:** that fifth is itself clear, -10.1 [-11.2, -9.0]. Where the lines lean towards us, the line is shifted to the red, as it would be if the gas of plage drains down along them, at about 1 km/s if the Sun's own turning,
   which shows in the same pictures, is used as the scale. Downflows of that order in plage are known; that they follow the slant of the field across whole regions we have not seen written down, nor searched for thoroughly.
-- **Explored, without rules.** It is there at every strength of field (31 to 49 % of plage's brightness per unit of sine from 40 to 300 gauss) and in small and large regions alike. The same regions seen again 2 to 9 days later change as foretold
+- **Explored, without rules.** It is there at every strength of field (the whole difference grows by 31 to 49 % of plage's brightness from middle to edge, for five bands from 40 to 300 gauss) and in small and large regions alike. The same regions seen again 2 to 9 days later change as foretold
   (440 pairs of days, +21 % [+10, +32]). In close-ups of the Dutch Open Telescope, where the threads can be told apart (21 regions, Hinode's and SOHO's fields), brightness goes with the lean too (+12 % of the quiet Sun [+6, +19]), and the bright
   grains more (+18) than the dark threads between them (+7).
 - Literature: the ingredients are known. The field of regions leans inwards by about 9 degrees on average ([Shrauner and Scherrer 1994](https://doi.org/10.1007/BF00712496), not read in full), and [Rutten 2007](https://arxiv.org/abs/astro-ph/0701379)
@@ -104,7 +105,7 @@ slips and errors of scale, the lean of the same field without its signs in the f
 The McMath-Hulbert Observatory in Michigan photographed the Sun in H-alpha and in calcium K in the same minute; NOAA keeps scans of the prints, both lines on 3,675 days between February 1948 and June 1966. There is no magnetogram for them. So
 calcium K, which follows the strength of the field and hardly shows the effect, is the ruler, and a small network that sees calcium alone says which places lead and which follow (taught on 1974 to 2026, right for 78 % of plage on days it
 did not learn from, and honest about its doubts). It never sees H-alpha, so it cannot carry the answer in. Rules stored before the fit was run on any film (figure `old_film.png`). Leading less following side, change across the disk (sign x
-sine of longitude), per cent of the mean brightness of plage:
+sine of longitude), per cent of the mean brightness of plage (as in section 5, the whole difference of the two sides is twice this):
 
 | | change across the disk | at the middle | regions |
 |---|---|---|---|
@@ -119,7 +120,23 @@ sine of longitude), per cent of the mean brightness of plage:
 - **The weak spot:** the network's sides rest partly on where a place stands within its region (west leads). On this film H-alpha is also fainter towards the limb within a region (-8 per 10 degrees), which recent images do not show, perhaps from
   the prints or from the shift between the two pictures. Both are in the fit together. Looked at after the test: with any smooth or stepped curve of place in the fit the change is +17.7 [+14.3, +21.0], with none +10.8 [+7.7, +13.9], and simply calling
   the western half leading gives +3.9 [+2.4, +5.4]. The part of the sides that rests on the shape of regions alone gives +7.1 [-1.0, +15.4]: the right way, not proven by itself (since 2010 +18.4 [+2.7, +34.3]).
-LEANTEXT
+- **The leaning threads show there too, without any magnetogram** (`old_lean.py`, rule stored before it was run on the film). With calcium's brightness as the strength of the field and the network's sides as its sign, H-alpha is brighter where the
+  field so worked out leans towards us: +25.1 [+21.5, +28.7] on 15,380 regions of 1948 to 1966 (since 2010 by the same steps +32.4 [+26.1, +38.7]). Its north-south part alone, which the rule was about, gives +22.0 [+17.3, +26.9]. That part owes nothing
+  to which end of a region is the western one, and fainter limb sides would push it the other way, so it answers most of the doubt above. A third of the change across the disk goes with the lean.
 - **Days left out:** 568 of 3,595, by rules that do not look at the question: the edge not found (49), H-alpha unlike calcium (454, mostly quiet or poor prints), calcium unlike the observatory's own list of plages (65).
 - **Prints that lie wrongly in NOAA's archive** (calcium, clear cases): upside down 20 Feb 1957, 29 Aug 1960, 4 Feb 1961; turned by 12 to 24 degrees 24 May 1949, 24 Nov 1952, 1 Jan 1958, 27 Sep 1960; mirrored 23 Jul 1957, 12 Jun 1958; one
   day off 5 Nov 1964, which fits the list of the 6th.
+
+## 7. Magnetic maps for 1948 to 1966 from H-alpha film (26 December 2026)
+
+The identification network for film (H-alpha alone, one picture at a time, taught on 1974 to 1992) was run on the same prints with nothing adjusted: 3,027 days, one file a year, signed strength and chance of plus. Both rules, stored before any of the maps
+was looked at, are met.
+
+- **Plus and minus:** 74.5 % [69.6, 80.6] of 141 sunspots whose polarity Mount Wilson measured on 7 of these days are right; the mean of leading and following spots is 74.3 % [69.8, 80.1], where "everything leads" gets 50. That is what the network reached
+  on Tokyo's film of 1957 to 1973 (73 % of 541). Cutting each group in half, western half leading, gets 77 % [68, 86], but needs the spots and groups that people drew.
+- **Strength:** the maps follow calcium K, which the network never sees, with r of .79 on the median day (.59 to .90 between the 10th and the 90th percentile; the rule asked for .6).
+- **Sides:** where the network that sees calcium alone is at least 80 % sure, the two agree in 87 % of plage (by chance 50).
+- Seven days are few, and outside active regions the signs are weaker, as on all film (section 4). Magnetic maps have been drawn from old calcium pictures before ([Pevtsov et al. 2016](https://www.aanda.org/articles/aa/abs/2016/01/aa26620-15/aa26620-15.html), not read in full, signs from sunspots); from H-alpha
+  of these years, with signs from the picture itself, none was found, though the search was not exhaustive.
+
+Older still: Meudon's H-alpha goes back to 1909, but its picture server (`bass2000-gallery.obspm.fr`) breaks off the connection from here. Kodaikanal's goes back to 1912 and has to be asked for by e-mail.
