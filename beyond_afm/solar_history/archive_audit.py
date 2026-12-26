@@ -70,14 +70,15 @@ def patterns():
     L += [("mitaka" if p.stem.startswith("hm") else "kanzelhoehe", p.stem) for p in sorted((F.MAPS / "more").glob("*.npy"))]
     with ProcessPoolExecutor(4) as p:
         R = list(p.map(picture, L, chunksize=16))
-    np.savez(FILE, kind=[r[0] for r in R], name=[r[1] for r in R], t=[r[2] for r in R], b0=[r[3] for r in R], a=np.stack([r[4] for r in R]), s=np.stack([r[5] for r in R]))
+    np.savez(FILE, kind=[r[0] for r in R], name=[r[1] for r in R], t=[r[2] for r in R], b0=[r[3] for r in R])
+    for k, x in ((4, "a"), (5, "s")):  # apart, so that all processes share them
+        np.save(FILE.with_name(f"audit_{x}.npy"), np.stack([r[k] for r in R]))
     print({k: sum(r[0] == k for r in R) for k in ("kitt peak", "kanzelhoehe", "mitaka")})
 
 
 def load():
     global D
-    D = dict(np.load(FILE))
-    D["t"] = D["t"].astype(float)
+    D = dict(np.load(FILE)) | {x: np.load(FILE.with_name(f"audit_{x}.npy"), mmap_mode="r") for x in "as"}
 
 
 def fit(P, R):

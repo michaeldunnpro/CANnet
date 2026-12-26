@@ -40,6 +40,11 @@ on these generators. No real data yet for dusty plasma and sparks.
 
 A second model after the H-alpha identification network ([solar_magnetograms/](solar_magnetograms/README.md)): one estimated map per day in, the field at any moment out, by rotation, flow and what lasts and what does not.
 
+## Looking for something new in the old film ([solar_history/](solar_history/README.md))
+
+The film networks run over 6,387 images of 1974 to 1992. At equal field, the leading side of a region is much fainter in H-alpha than the following side in the east of the disk and not in the west;
+67 archive files look misdated or turned, and 8 of Kitt Peak's magnetograms have plus and minus swapped.
+
 ## Solar bright points on real Hinode data ([solar_bright_points/](solar_bright_points/README.md))
 
 Scored against the Stokes V magnetogram taken seconds from each G-band frame (detectors see only
