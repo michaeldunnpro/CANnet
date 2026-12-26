@@ -1,10 +1,11 @@
 """Nineteen years of the Sun in one picture: the predicted field by latitude and time, held against the sunspots Greenwich drew
 
-    python beyond_afm/solar_history/show/butterfly.py MAPS GREENWICH OUT.png
+    python beyond_afm/solar_history/show/butterfly.py MAPS GREENWICH [OUT.png]
 
 Strength: mean over the disk's middle (within 50 degrees of the central meridian and .9 radii) for each degree of latitude and solar rotation, less the year's level of the quiet Sun (its 20th percentile at 45 to 60 degrees),
 since the network never answers zero. Greenwich's spots are not used by the network. The Pearson r it prints compares both on the same cells of latitude and rotation, 50 south to 50 north."""
 import sys
+from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
@@ -12,7 +13,7 @@ import matplotlib.pyplot as plt
 from common import R, greenwich, maps, np, places, sun, year_fraction
 from scipy import ndimage
 
-BINS = np.arange(-60, 61)
+BINS, START = np.arange(-60, 61), 1948
 
 
 def grid(folder):
@@ -20,7 +21,7 @@ def grid(folder):
     for _, t, F, _ in maps(folder):
         a, l = places(sun(t)[0])
         k = (R < .9) & (np.abs(l) < 50) & (np.abs(a) < 60)
-        j, c = np.floor(a[k]).astype(int) + 60, int((year_fraction(t) - 1948) * 365.2422 / 27.2753)
+        j, c = np.floor(a[k]).astype(int) + 60, int((year_fraction(t) - START) * 365.2422 / 27.2753)
         S[c] = S.get(c, 0) + np.bincount(j, np.abs(F[k]), 120)
         N[c] = N.get(c, 0) + np.bincount(j, minlength=120)
     A = np.full((120, max(S) + 1), np.nan)
@@ -34,10 +35,17 @@ def grid(folder):
 def spots(rows, n):
     H = np.zeros((120, n))
     for t, area, _, lat, cmd in rows:
-        c = int((year_fraction(t) - 1948) * 365.2422 / 27.2753)
+        c = int((year_fraction(t) - START) * 365.2422 / 27.2753)
         if c < n and abs(lat) < 60 and abs(cmd) < 50:
             H[int(np.floor(lat)) + 60, c] += area
     return H
+
+
+def agree(A, H):
+    """r of strength with the square root of spot area, and how many rotations have maps"""
+    ok = np.isfinite(A).any(0)
+    a, h = (ndimage.gaussian_filter(np.nan_to_num(q), (1.5, 0))[10:110][:, ok] for q in (A, H))
+    return float(np.corrcoef(a.ravel(), np.sqrt(h).ravel())[0, 1]), int(ok.sum())
 
 
 def draw(A, H, r, out):
@@ -67,10 +75,11 @@ def draw(A, H, r, out):
 
 
 if __name__ == "__main__":
-    A, rows = grid(sys.argv[1]), greenwich(sys.argv[2])
+    START = min(int(f.stem[-4:]) for f in Path(sys.argv[1]).glob("field_from_film_*.npz"))
+    A, rows = grid(sys.argv[1]), [r for r in greenwich(sys.argv[2]) if r[0].year >= START]
     n = A.shape[1]
-    H, ok = spots(rows, n), np.isfinite(A).any(0)
-    a, h = ndimage.gaussian_filter(np.nan_to_num(A), (1.5, 0))[10:110][:, ok], ndimage.gaussian_filter(H, (1.5, 0))[10:110][:, ok]
-    r = np.corrcoef(a.ravel(), np.sqrt(h).ravel())[0, 1]
-    print("rotations with maps", int(ok.sum()), "of", n, "; r with the square root of spot area", round(r, 3))
-    draw(A, H, r, sys.argv[3])
+    H = spots(rows, n)
+    r, k = agree(A, H)
+    print("rotations with maps", k, "of", n, "; r with the square root of spot area", round(r, 3))
+    if len(sys.argv) > 3:                      # drawn for 1948 to 1966 only
+        draw(A, H, r, sys.argv[3])

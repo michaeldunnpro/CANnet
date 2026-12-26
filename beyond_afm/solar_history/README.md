@@ -12,6 +12,7 @@ the film and its maps are held against 2,470 magnetograms of Kitt Peak, in searc
 | `meudon.py`, `lean.py` | why the two sides differ: does H-alpha get brighter where the lines of force lean towards us? On sharp images of Kanzelhöhe and Meudon |
 | `calcium_side.py`, `old_film.py`, `old_lean.py` | was it so between 1948 and 1966, before daily magnetograms? The two sides told apart from calcium pictures alone |
 | `old_maps.py` | the identification network on that film, checked against sunspot polarities measured at the time |
+| `kodaikanal.py` | the same on plates of 1920 to 1924 |
 
 "New" here means: not found in a search of the literature on 26 December 2026. It does not mean that nobody has ever seen it.
 
@@ -142,6 +143,19 @@ was looked at, are met.
 ## 8. Looking at it (26 December 2026)
 
 `show/` draws the film of 1948 to 1966 and its maps: `butterfly.py` (predicted field by latitude and time above Greenwich's sunspots; r .84 with the square root of spot area, cell by cell, though the network never saw them),
-`synoptic.py` (whole rotations as flat maps), `pack.py`, `strip.py` and `page.html` (a page to flip through all 3,027 days), `movie.py` (the Sun turning). The sign that leads in each hemisphere and cycle is given to the network, so its change in 1964 is no finding.
+`synoptic.py` (whole rotations as flat maps), `pack.py`, `strip.py` and `page.html` (a page to flip through all 3,027 days), `movie.py` (the Sun turning). The sign that leads in each hemisphere and cycle is given to the network, so its changes in 1954 and 1964 are no finding.
 
-Older still: Meudon's H-alpha goes back to 1909, but its picture server (`bass2000-gallery.obspm.fr`) breaks off the connection from here. Kodaikanal's goes back to 1912 and has to be asked for by e-mail.
+**Corrected the same evening:** the rule for the leading sign stopped at cycle 19 (from 1954), so all maps of cycle 18's regions, 1948 to mid-1955, had plus and minus the wrong way round. A drawing of Mount Wilson of 18 May 1951 showed it. `leading()` and `cycle()` in
+`../solar_magnetograms/` now know the minima back to 1901, and the maps were made again. Strengths, the check of section 7 (days of 1957 and later) and sections 5 and 6 (which ask which side leads, not which sign) do not change.
+
+## 9. Kodaikanal, 1920 to 1924 (26 December 2026)
+
+Michael fetched 1,000 H-alpha previews (800 pixels) of the Kodaikanal Observatory in India, 28 September 1920 to 18 September 1924. `kodaikanal.py` finds the edge, turns each plate north up by the dots the observers scratched beside the poles (or by its neighbours' dots),
+and runs the same network as in section 7. 992 plates could be laid, 798 days are usable. Rules in the file's head, committed before any map was looked at.
+
+- **Plus and minus (rule met):** 85.3 % [78.4, 91.0] sunspots with a polarity on Mount Wilson's drawings of 11 days (`kodaikanal_spots.txt`, read by eye before the maps were looked at) are right, the mean of leading and following spots is 85.2 % [78.3, 91.1], where "everything leads" gets 50.
+  It is at least as good as on film of 1957 to 1966. Eleven days with large groups were picked, so quieter days may do worse. The leading sign itself is given to the network. The stretch of contrast changes none of the 95.
+- **Place (no rule):** the strength of the maps by latitude and rotation follows the square root of Greenwich's spot area with r of .54 over 54 rotations (film of 1948 to 1966: .84); .72 until early 1922 while spots were many, .32 after that, towards the minimum, where the plates' stripes weigh as much as the Sun.
+- **Faults:** stripes across the disk and uneven exposure give weak false streaks (figure `kodaikanal.png`); the previews are half the size of the full scans; 1922 to 1924 is close to the minimum, with little to see.
+
+Not reached from here: the archive's search (kso.iiap.res.in) answers 502 to this machine, and Meudon's picture server (`bass2000-gallery.obspm.fr`, H-alpha from 1909) breaks off the connection.
