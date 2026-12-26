@@ -98,3 +98,28 @@ slips and errors of scale, the lean of the same field without its signs in the f
   grains more (+18) than the dark threads between them (+7).
 - Literature: the ingredients are known. The field of regions leans inwards by about 9 degrees on average ([Shrauner and Scherrer 1994](https://doi.org/10.1007/BF00712496), not read in full), and [Rutten 2007](https://arxiv.org/abs/astro-ph/0701379)
   explains bright grains of plage by looking along the threads. No paper was found that says H-alpha plage is brighter where the field leans towards us, or that this makes the two sides of a region differ.
+
+## 6. Was it so before daily magnetograms? The film of 1948 to 1966 (26 December 2026)
+
+The McMath-Hulbert Observatory in Michigan photographed the Sun in H-alpha and in calcium K in the same minute; NOAA keeps scans of the prints, both lines on 3,675 days between February 1948 and June 1966. There is no magnetogram for them. So
+calcium K, which follows the strength of the field and hardly shows the effect, is the ruler, and a small network that sees calcium alone says which places lead and which follow (taught on 1974 to 2026, right for 78 % of plage on days it
+did not learn from, and honest about its doubts). It never sees H-alpha, so it cannot carry the answer in. Rules stored before the fit was run on any film (figure `old_film.png`). Leading less following side, change across the disk (sign x
+sine of longitude), per cent of the mean brightness of plage:
+
+| | change across the disk | at the middle | regions |
+|---|---|---|---|
+| since 2010, sides from magnetograms | +16.9 [+14.8, +19.0] | -3.9 [-4.8, -3.0] | 4,076 |
+| since 2010, sides from calcium alone | +17.8 [+12.5, +23.0] | +1.3 [-0.5, +3.0] | 4,211 |
+| **1948 to 1966, sides from calcium alone** | **+16.4 [+13.1, +19.7]** | -4.0 [-5.5, -2.5] | 16,991 on 3,027 days |
+| 1948 to 1953 | +13.8 [+7.6, +20.1] | -2.4 [-5.4, +0.5] | 4,921 |
+| 1954 to 1960 | +18.4 [+13.4, +23.3] | -3.9 [-5.9, -1.9] | 7,510 |
+| 1961 to 1966 | +15.1 [+8.5, +21.7] | -6.3 [-9.4, -3.5] | 4,560 |
+
+- **The rule is met: the effect is there on the oldest film we could get, and as large as today.** With sections 1 and 5 it now stands for 1948 to 1966, 1974 to 1992 and 2010 to 2026.
+- **The weak spot:** the network's sides rest partly on where a place stands within its region (west leads). On this film H-alpha is also fainter towards the limb within a region (-8 per 10 degrees), which recent images do not show, perhaps from
+  the prints or from the shift between the two pictures. Both are in the fit together. Looked at after the test: with any smooth or stepped curve of place in the fit the change is +17.7 [+14.3, +21.0], with none +10.8 [+7.7, +13.9], and simply calling
+  the western half leading gives +3.9 [+2.4, +5.4]. The part of the sides that rests on the shape of regions alone gives +7.1 [-1.0, +15.4]: the right way, not proven by itself (since 2010 +18.4 [+2.7, +34.3]).
+LEANTEXT
+- **Days left out:** 568 of 3,595, by rules that do not look at the question: the edge not found (49), H-alpha unlike calcium (454, mostly quiet or poor prints), calcium unlike the observatory's own list of plages (65).
+- **Prints that lie wrongly in NOAA's archive** (calcium, clear cases): upside down 20 Feb 1957, 29 Aug 1960, 4 Feb 1961; turned by 12 to 24 degrees 24 May 1949, 24 Nov 1952, 1 Jan 1958, 27 Sep 1960; mirrored 23 Jul 1957, 12 Jun 1958; one
+  day off 5 Nov 1964, which fits the list of the 6th.
